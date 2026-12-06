@@ -5,7 +5,9 @@ include(Catch)
 
 add_executable(ZennyTests
     audio_utils_test.cpp
+    clean_text_test.cpp
     ${PROJECT_SOURCE_DIR}/src/audio_utils.cpp
+    ${PROJECT_SOURCE_DIR}/src/clean_text.cpp
 )
 
 target_link_libraries(ZennyTests

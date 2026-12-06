@@ -101,7 +101,12 @@ QCoro::Task<void> LlmPostProcessor::sendCompletion(PendingRequest request)
 {
     QStringList lines = request.text.split('\n', Qt::SkipEmptyParts);
     const QString formattedInput = lines.join(", ");
-    const QString cleanedContext = extractOcrWords(request.contextText);
+    // OCR context filtering: optionally drop Chinese words and keep only
+    // English words with 3+ letters instead of the default noise filtering.
+    const QString cleanedContext =
+        appConfig().settings.ocrEnglishWordsOnly
+            ? extractEnglishWords(request.contextText)
+            : extractOcrWords(request.contextText);
 
     QString systemPrompt =
         QString::fromStdString(appConfig().settings.llmSystemPrompt);

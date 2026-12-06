@@ -581,4 +581,31 @@ QString extractOcrWords(const QString &text)
     return result.join(QLatin1Char(' '));
 }
 
+QString extractEnglishWords(const QString &text)
+{
+    // Minimum number of letters for a word to be kept.
+    constexpr int kMinWordLength = 3;
+
+    const auto isAsciiLetter = [](QChar ch) {
+        const ushort u = ch.unicode();
+        return (u >= u'a' && u <= u'z') || (u >= u'A' && u <= u'Z');
+    };
+
+    QStringList words;
+    QString current;
+    const int size = text.size();
+    for (int i = 0; i <= size; ++i) {
+        if (i < size && isAsciiLetter(text[i])) {
+            current += text[i];
+            continue;
+        }
+        if (current.size() >= kMinWordLength) {
+            words.append(current);
+        }
+        current.clear();
+    }
+
+    return words.join(QLatin1Char(' '));
+}
+
 } // namespace zenny

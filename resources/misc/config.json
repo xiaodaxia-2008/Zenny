@@ -16,6 +16,7 @@
     "copyToClipboard": false,
     "restoreClipboard": true,
     "saveOcrScreenshot": false,
+    "ocrEnglishWordsOnly": false,
     "saveAsrAudio": false,
     "pasteDelayMs": 200,
     "overlayOpacity": 0.8,

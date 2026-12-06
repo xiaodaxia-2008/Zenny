@@ -77,6 +77,11 @@ void SttSettingsWidget::buildUi()
                 appConfig().settings.saveOcrScreenshot = checked;
                 markConfigDirty();
             });
+    connect(m_ui->ocrEnglishWordsOnlyCheck, &QCheckBox::toggled, this,
+            [](bool checked) {
+                appConfig().settings.ocrEnglishWordsOnly = checked;
+                markConfigDirty();
+            });
     connect(m_ui->saveAsrAudioCheck, &QCheckBox::toggled, this,
             [](bool checked) {
                 appConfig().settings.saveAsrAudio = checked;
@@ -158,6 +163,7 @@ void SttSettingsWidget::refreshFromConfig()
     const QSignalBlocker b3(m_ui->restoreClipboardCheck);
     const QSignalBlocker b4(m_ui->saveOcrScreenshotCheck);
     const QSignalBlocker b5(m_ui->saveAsrAudioCheck);
+    const QSignalBlocker b6(m_ui->ocrEnglishWordsOnlyCheck);
     m_ui->useClipboardCheck->setChecked(appConfig().settings.useClipboard);
     m_ui->copyToClipboardCheck->setChecked(
         appConfig().settings.copyToClipboard);
@@ -166,6 +172,8 @@ void SttSettingsWidget::refreshFromConfig()
     m_ui->saveOcrScreenshotCheck->setChecked(
         appConfig().settings.saveOcrScreenshot);
     m_ui->saveAsrAudioCheck->setChecked(appConfig().settings.saveAsrAudio);
+    m_ui->ocrEnglishWordsOnlyCheck->setChecked(
+        appConfig().settings.ocrEnglishWordsOnly);
 }
 
 void SttSettingsWidget::initActiveMode()

@@ -196,52 +196,52 @@ POST /v1/audio/speech —— 文字转语音（JSON）</translation>
 <context>
     <name>LlmSettingsWidget</name>
     <message>
-        <location filename="llm_settings_widget.ui" line="21"/>
+        <location filename="llm_settings_widget.ui" line="25"/>
         <source>Provider</source>
         <translation type="unfinished">服务商</translation>
     </message>
     <message>
-        <location filename="llm_settings_widget.ui" line="23"/>
+        <location filename="llm_settings_widget.ui" line="27"/>
         <source>Endpoint</source>
         <translation type="unfinished">接口地址</translation>
     </message>
     <message>
-        <location filename="llm_settings_widget.ui" line="24"/>
+        <location filename="llm_settings_widget.ui" line="28"/>
         <source>https://api.openai.com</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="llm_settings_widget.ui" line="25"/>
+        <location filename="llm_settings_widget.ui" line="29"/>
         <source>API Key</source>
         <translation type="unfinished">API 密钥</translation>
     </message>
     <message>
-        <location filename="llm_settings_widget.ui" line="26"/>
+        <location filename="llm_settings_widget.ui" line="30"/>
         <source>sk-...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="llm_settings_widget.ui" line="27"/>
+        <location filename="llm_settings_widget.ui" line="31"/>
         <source>Model</source>
         <translation type="unfinished">模型</translation>
     </message>
     <message>
-        <location filename="llm_settings_widget.ui" line="31"/>
+        <location filename="llm_settings_widget.ui" line="35"/>
         <source>Model name sent to the LLM service</source>
         <translation type="unfinished">发送给 LLM 服务的模型名称</translation>
     </message>
     <message>
-        <location filename="llm_settings_widget.ui" line="32"/>
+        <location filename="llm_settings_widget.ui" line="36"/>
         <source>Fetch models from the configured endpoint</source>
         <translation type="unfinished">从配置的接口获取模型列表</translation>
     </message>
     <message>
-        <location filename="llm_settings_widget.ui" line="32"/>
+        <location filename="llm_settings_widget.ui" line="36"/>
         <source>Refresh models</source>
         <translation type="unfinished">刷新模型</translation>
     </message>
     <message>
-        <location filename="llm_settings_widget.ui" line="41"/>
+        <location filename="llm_settings_widget.ui" line="45"/>
         <source>&lt;b&gt;Prompt&lt;/b&gt;&lt;br&gt;&lt;small&gt;Available variables: {{input}}, {{context}}, {{hotwords}}&lt;/small&gt;</source>
         <translation>&lt;b&gt;提示词&lt;/b&gt;&lt;br&gt;&lt;small&gt;可用变量：{{input}}、{{context}}、{{hotwords}}&lt;/small&gt;</translation>
     </message>
@@ -262,18 +262,18 @@ POST /v1/audio/speech —— 文字转语音（JSON）</translation>
         <translation>Zenny</translation>
     </message>
     <message>
-        <location filename="main_window.ui" line="211"/>
-        <location filename="main_window.ui" line="214"/>
+        <location filename="main_window.ui" line="91"/>
+        <location filename="main_window.ui" line="94"/>
         <source>Start recognition</source>
         <translation>开始识别</translation>
     </message>
     <message>
-        <location filename="main_window.ui" line="223"/>
+        <location filename="main_window.ui" line="103"/>
         <source>Recognize file</source>
         <translation>识别文件</translation>
     </message>
     <message>
-        <location filename="main_window.ui" line="226"/>
+        <location filename="main_window.ui" line="106"/>
         <source>Import an audio file for recognition</source>
         <translation>导入音频文件进行识别</translation>
     </message>
@@ -377,8 +377,8 @@ Reset configuration to defaults?</source>
 <context>
     <name>ScrollTextDisplay</name>
     <message>
-        <location filename="scroll_text_display.cpp" line="22"/>
-        <location filename="scroll_text_display.cpp" line="62"/>
+        <location filename="scroll_text_display.cpp" line="23"/>
+        <location filename="scroll_text_display.cpp" line="64"/>
         <source>Recording...</source>
         <oldsource>Listening...</oldsource>
         <translation>正在录音...</translation>
@@ -427,92 +427,102 @@ Reset configuration to defaults?</source>
 <context>
     <name>SttSettingsWidget</name>
     <message>
-        <location filename="stt_settings_widget.ui" line="9"/>
+        <location filename="stt_settings_widget.ui" line="67"/>
         <source>Model:</source>
         <translation type="unfinished">模型：</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="9"/>
+        <location filename="stt_settings_widget.ui" line="84"/>
         <source>Open download page in browser</source>
         <translation type="unfinished">在浏览器中打开下载页面</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="9"/>
+        <location filename="stt_settings_widget.ui" line="104"/>
         <source>Import downloaded model archive</source>
         <translation type="unfinished">导入已下载的模型压缩包</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="9"/>
+        <location filename="stt_settings_widget.ui" line="124"/>
         <source>Use this model</source>
         <translation type="unfinished">使用此模型</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="10"/>
+        <location filename="stt_settings_widget.ui" line="151"/>
         <source>Mode:</source>
         <translation type="unfinished">模式：</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="11"/>
+        <location filename="stt_settings_widget.ui" line="187"/>
         <source>💡</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="11"/>
-        <source>&lt;b&gt;Hot Words&lt;/b&gt; — one per line. Saved hot words are applied by reloading the speech recognition model.</source>
-        <translation type="unfinished">&lt;b&gt;热词&lt;/b&gt; —— 每行一个热词，保存热词后会重新加载语音识别模型使其生效。</translation>
+        <location filename="stt_settings_widget.ui" line="197"/>
+        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-weight:700;&quot;&gt;Hot Words &lt;/span&gt;——&lt;span style=&quot; font-weight:700;&quot;/&gt;one per line&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="11"/>
+        <location filename="stt_settings_widget.ui" line="219"/>
         <source>Save hot words and reload model</source>
         <translation type="unfinished">保存热词并重新加载模型</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="308"/>
         <source>Use clipboard to paste text</source>
         <translation type="unfinished">使用剪贴板粘贴文本</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="311"/>
         <source>Use Clipboard</source>
         <translation type="unfinished">使用剪贴板</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="318"/>
         <source>Copy result to clipboard</source>
         <translation type="unfinished">将结果复制到剪贴板</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="321"/>
         <source>Copy to Clipboard</source>
         <translation type="unfinished">复制到剪贴板</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="328"/>
         <source>Restore original clipboard content after paste</source>
         <translation type="unfinished">粘贴后还原剪贴板原有内容</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="331"/>
         <source>Restore Clipboard</source>
         <translation type="unfinished">还原剪贴板</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="338"/>
         <source>Save OCR context screenshot locally for debugging</source>
         <translation type="unfinished">将 OCR 上下文截图保存到本地以供调试</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="341"/>
         <source>Save Screenshot</source>
         <translation type="unfinished">保存截图</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="348"/>
+        <source>When OCR provides context, filter OCR results: remove Chinese words and keep only English words with 3 or more letters</source>
+        <translation type="unfinished">使用 OCR 提供上下文时，过滤 OCR 结果：移除中文词语，只保留 3 个字母以上的英文词汇</translation>
+    </message>
+    <message>
+        <location filename="stt_settings_widget.ui" line="351"/>
+        <source>OCR: keep only English words (3+ letters)</source>
+        <translation type="unfinished">OCR：仅保留 3 个字母以上的英文词汇</translation>
+    </message>
+    <message>
+        <location filename="stt_settings_widget.ui" line="358"/>
         <source>Save recorded audio to disk for debugging</source>
         <translation type="unfinished">将录音保存到磁盘以供调试</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="15"/>
+        <location filename="stt_settings_widget.ui" line="361"/>
         <source>Save Audio</source>
         <translation type="unfinished">保存音频</translation>
     </message>
@@ -568,32 +578,32 @@ Reset configuration to defaults?</source>
 <context>
     <name>zenny::HistoryWidget</name>
     <message>
-        <location filename="history_widget.cpp" line="225"/>
+        <location filename="history_widget.cpp" line="236"/>
         <source>Updated</source>
         <translation>已更新</translation>
     </message>
     <message>
-        <location filename="history_widget.cpp" line="246"/>
+        <location filename="history_widget.cpp" line="257"/>
         <source>Copied</source>
         <translation>已复制</translation>
     </message>
     <message>
-        <location filename="history_widget.cpp" line="270"/>
+        <location filename="history_widget.cpp" line="281"/>
         <source>Deleted</source>
         <translation>已删除</translation>
     </message>
     <message>
-        <location filename="history_widget.cpp" line="280"/>
+        <location filename="history_widget.cpp" line="291"/>
         <source>Clear History</source>
         <translation>清除历史</translation>
     </message>
     <message>
-        <location filename="history_widget.cpp" line="281"/>
+        <location filename="history_widget.cpp" line="292"/>
         <source>Are you sure you want to clear all recognition history?</source>
         <translation>确定要清除所有识别历史吗？</translation>
     </message>
     <message>
-        <location filename="history_widget.cpp" line="289"/>
+        <location filename="history_widget.cpp" line="300"/>
         <source>History cleared</source>
         <translation>历史已清除</translation>
     </message>
@@ -601,12 +611,12 @@ Reset configuration to defaults?</source>
 <context>
     <name>zenny::LlmPostProcessor</name>
     <message>
-        <location filename="llm_post_processor.cpp" line="182"/>
+        <location filename="llm_post_processor.cpp" line="185"/>
         <source>LLM post-processing failed; using original text.</source>
         <translation>LLM 后处理失败；使用原始文本。</translation>
     </message>
     <message>
-        <location filename="llm_post_processor.cpp" line="184"/>
+        <location filename="llm_post_processor.cpp" line="187"/>
         <source>LLM post-processing complete.</source>
         <translation>LLM 后处理完成。</translation>
     </message>
@@ -663,72 +673,72 @@ Reset configuration to defaults?</source>
 <context>
     <name>zenny::MainWindow</name>
     <message>
-        <location filename="main_window.cpp" line="595"/>
+        <location filename="main_window.cpp" line="576"/>
         <source>About Zenny</source>
         <translation>关于 Zenny</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="596"/>
+        <location filename="main_window.cpp" line="577"/>
         <source>&lt;h3&gt;Zenny %1&lt;/h3&gt;&lt;p&gt;Local voice input method.&lt;/p&gt;&lt;table&gt;&lt;tr&gt;&lt;td&gt;Commit&lt;/td&gt;&lt;td&gt;%2&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Date&lt;/td&gt;&lt;td&gt;%3&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</source>
         <translation>&lt;h3&gt;Zenny %1&lt;/h3&gt;&lt;p&gt;本地语音输入法。&lt;/p&gt;&lt;table&gt;&lt;tr&gt;&lt;td&gt;提交&lt;/td&gt;&lt;td&gt;%2&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;日期&lt;/td&gt;&lt;td&gt;%3&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="423"/>
+        <location filename="main_window.cpp" line="393"/>
         <source>Show Window</source>
         <translation>显示窗口</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="426"/>
+        <location filename="main_window.cpp" line="396"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="500"/>
+        <location filename="main_window.cpp" line="470"/>
         <source>Speech recognition</source>
         <translation>语音识别</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="449"/>
-        <location filename="main_window.cpp" line="450"/>
+        <location filename="main_window.cpp" line="419"/>
+        <location filename="main_window.cpp" line="420"/>
         <source>Stop recognition</source>
         <translation>停止识别</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="292"/>
-        <location filename="main_window.cpp" line="335"/>
+        <location filename="main_window.cpp" line="262"/>
+        <location filename="main_window.cpp" line="305"/>
         <source>Text Recognition (OCR)</source>
         <translation>OCR 文字识别</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="295"/>
-        <location filename="main_window.cpp" line="336"/>
+        <location filename="main_window.cpp" line="265"/>
+        <location filename="main_window.cpp" line="306"/>
         <source>LLM Configuration</source>
         <translation>LLM 大模型配置</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="298"/>
-        <location filename="main_window.cpp" line="337"/>
+        <location filename="main_window.cpp" line="268"/>
+        <location filename="main_window.cpp" line="307"/>
         <source>Speech Synthesis (TTS)</source>
         <translation>TTS 语音合成</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="452"/>
+        <location filename="main_window.cpp" line="422"/>
         <source>Listening...</source>
         <translation>正在听写...</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="453"/>
+        <location filename="main_window.cpp" line="423"/>
         <source>Listening — %1</source>
         <translation>正在听写 — %1</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="458"/>
-        <location filename="main_window.cpp" line="459"/>
+        <location filename="main_window.cpp" line="428"/>
+        <location filename="main_window.cpp" line="429"/>
         <source>Start recognition</source>
         <translation>开始识别</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="501"/>
+        <location filename="main_window.cpp" line="471"/>
         <source>Speech recognition model is still loading.
 
 Please wait for it to load, then try again.</source>
@@ -737,97 +747,97 @@ Please wait for it to load, then try again.</source>
 请等待加载完成后重试。</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="461"/>
+        <location filename="main_window.cpp" line="431"/>
         <source>No speech recognition model selected</source>
         <translation>未选择语音识别模型</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="289"/>
-        <location filename="main_window.cpp" line="334"/>
+        <location filename="main_window.cpp" line="259"/>
+        <location filename="main_window.cpp" line="304"/>
         <source>Speech Recognition (STT)</source>
         <oldsource>Speech Recognition</oldsource>
         <translation>STT 语音识别</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="288"/>
-        <location filename="main_window.cpp" line="333"/>
+        <location filename="main_window.cpp" line="258"/>
+        <location filename="main_window.cpp" line="303"/>
         <source>Services</source>
         <translation>服务</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="301"/>
-        <location filename="main_window.cpp" line="338"/>
+        <location filename="main_window.cpp" line="271"/>
+        <location filename="main_window.cpp" line="308"/>
         <source>API Server</source>
         <translation>API 服务器</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="305"/>
-        <location filename="main_window.cpp" line="339"/>
+        <location filename="main_window.cpp" line="275"/>
+        <location filename="main_window.cpp" line="309"/>
         <source>Shortcuts</source>
         <translation>快捷键</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="308"/>
-        <location filename="main_window.cpp" line="340"/>
+        <location filename="main_window.cpp" line="278"/>
+        <location filename="main_window.cpp" line="310"/>
         <source>Appearance</source>
         <translation>外观</translation>
     </message>
     <message>
+        <location filename="main_window.cpp" line="281"/>
         <location filename="main_window.cpp" line="311"/>
-        <location filename="main_window.cpp" line="341"/>
         <source>History</source>
         <translation>历史</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="313"/>
-        <location filename="main_window.cpp" line="342"/>
+        <location filename="main_window.cpp" line="283"/>
+        <location filename="main_window.cpp" line="312"/>
         <source>Log</source>
         <translation>日志</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="315"/>
-        <location filename="main_window.cpp" line="343"/>
+        <location filename="main_window.cpp" line="285"/>
+        <location filename="main_window.cpp" line="313"/>
         <source>General</source>
         <translation>常规</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="464"/>
+        <location filename="main_window.cpp" line="434"/>
         <source>Speech recognition model: %1</source>
         <translation>语音识别模型：%1</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="512"/>
+        <location filename="main_window.cpp" line="482"/>
         <source>Select Audio File</source>
         <translation>选择音频文件</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="513"/>
+        <location filename="main_window.cpp" line="483"/>
         <source>Audio Files (*.wav *.mp3 *.ogg *.flac *.m4a *.aac *.opus);;All Files (*)</source>
         <translation>音频文件 (*.wav *.mp3 *.ogg *.flac *.m4a *.aac *.opus);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="519"/>
+        <location filename="main_window.cpp" line="489"/>
         <source>Decoding audio...</source>
         <translation>正在解码音频...</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="524"/>
+        <location filename="main_window.cpp" line="494"/>
         <source>Failed to decode audio file.</source>
         <translation>音频文件解码失败。</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="540"/>
+        <location filename="main_window.cpp" line="507"/>
         <source>Recognition sent to ASR engine</source>
         <translation>已发送到 ASR 引擎</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="560"/>
-        <location filename="main_window.cpp" line="571"/>
+        <location filename="main_window.cpp" line="541"/>
+        <location filename="main_window.cpp" line="552"/>
         <source>Reset Settings</source>
         <translation>重置设置</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="561"/>
+        <location filename="main_window.cpp" line="542"/>
         <source>Reset all user settings in this file to bundled defaults?
 
 %1
@@ -840,12 +850,12 @@ Model downloads and recognition history will not be deleted.</source>
 模型下载和识别历史不会被删除。</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="572"/>
+        <location filename="main_window.cpp" line="553"/>
         <source>Failed to reset settings.</source>
         <translation>重置设置失败。</translation>
     </message>
     <message>
-        <location filename="main_window.cpp" line="590"/>
+        <location filename="main_window.cpp" line="571"/>
         <source>Settings reset to defaults</source>
         <translation>设置已重置为默认</translation>
     </message>
@@ -853,39 +863,39 @@ Model downloads and recognition history will not be deleted.</source>
 <context>
     <name>zenny::OcrSettingsWidget</name>
     <message>
-        <location filename="ocr_settings_widget.cpp" line="192"/>
-        <location filename="ocr_settings_widget.cpp" line="214"/>
-        <location filename="ocr_settings_widget.cpp" line="321"/>
+        <location filename="ocr_settings_widget.cpp" line="193"/>
+        <location filename="ocr_settings_widget.cpp" line="215"/>
+        <location filename="ocr_settings_widget.cpp" line="322"/>
         <source>OCR image preview will appear here</source>
         <translation>OCR 图片预览将显示在这里</translation>
     </message>
     <message>
-        <location filename="ocr_settings_widget.cpp" line="251"/>
+        <location filename="ocr_settings_widget.cpp" line="252"/>
         <source>The clipboard does not contain an image.</source>
         <translation>剪贴板中没有图像</translation>
     </message>
     <message>
-        <location filename="ocr_settings_widget.cpp" line="260"/>
+        <location filename="ocr_settings_widget.cpp" line="261"/>
         <source>Open image</source>
         <translation>打开图片</translation>
     </message>
     <message>
-        <location filename="ocr_settings_widget.cpp" line="261"/>
+        <location filename="ocr_settings_widget.cpp" line="262"/>
         <source>Images (*.png *.jpg *.jpeg *.bmp *.webp *.gif);;All files (*)</source>
         <translation>图像 (*.png *.jpg *.jpeg *.bmp *.webp *.gif);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="ocr_settings_widget.cpp" line="268"/>
+        <location filename="ocr_settings_widget.cpp" line="269"/>
         <source>Failed to open image.</source>
         <translation>打开图片失败</translation>
     </message>
     <message>
-        <location filename="ocr_settings_widget.cpp" line="278"/>
+        <location filename="ocr_settings_widget.cpp" line="279"/>
         <source>OCR provider is not available.</source>
         <translation>OCR 服务不可用。</translation>
     </message>
     <message>
-        <location filename="ocr_settings_widget.cpp" line="313"/>
+        <location filename="ocr_settings_widget.cpp" line="314"/>
         <source>OCR result copied</source>
         <translation>OCR 结果已复制</translation>
     </message>
@@ -906,98 +916,98 @@ Model downloads and recognition history will not be deleted.</source>
 <context>
     <name>zenny::SttSettingsWidget</name>
     <message>
-        <location filename="stt_settings_widget.cpp" line="119"/>
+        <location filename="stt_settings_widget.cpp" line="123"/>
         <source>ASR only</source>
         <translation type="unfinished">仅语音识别</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="120"/>
+        <location filename="stt_settings_widget.cpp" line="124"/>
         <source>ASR + AI Polish</source>
         <translation type="unfinished">语音识别 + AI 润色</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="122"/>
+        <location filename="stt_settings_widget.cpp" line="126"/>
         <source>ASR + OCR context + AI Polish</source>
         <translation type="unfinished">语音识别 + OCR 上下文 + AI 润色</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="178"/>
+        <location filename="stt_settings_widget.cpp" line="185"/>
         <source>Active mode changed to %1</source>
         <translation type="unfinished">当前模式已切换为 %1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="216"/>
+        <location filename="stt_settings_widget.cpp" line="223"/>
         <source>Model not installed: %1</source>
         <translation type="unfinished">模型未安装：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="229"/>
+        <location filename="stt_settings_widget.cpp" line="242"/>
         <source>ASR model loaded: %1</source>
         <translation type="unfinished">语音识别模型已加载：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="233"/>
+        <location filename="stt_settings_widget.cpp" line="246"/>
         <source>ASR model load failed: %1</source>
         <translation type="unfinished">语音识别模型加载失败：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="251"/>
+        <location filename="stt_settings_widget.cpp" line="264"/>
         <source> (Using)</source>
         <translation type="unfinished">（使用中）</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="255"/>
+        <location filename="stt_settings_widget.cpp" line="268"/>
         <source> (Installed)</source>
         <translation type="unfinished">（已安装）</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="258"/>
+        <location filename="stt_settings_widget.cpp" line="271"/>
         <source> (Not Installed)</source>
         <translation type="unfinished">（未安装）</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="275"/>
+        <location filename="stt_settings_widget.cpp" line="288"/>
         <source>Model preset is invalid.</source>
         <translation type="unfinished">模型预设无效。</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="293"/>
+        <location filename="stt_settings_widget.cpp" line="306"/>
         <source>ASR model download failed: %1</source>
         <translation type="unfinished">语音识别模型下载失败：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="323"/>
+        <location filename="stt_settings_widget.cpp" line="336"/>
         <source>Model Already Loaded</source>
         <translation type="unfinished">模型已加载</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="324"/>
+        <location filename="stt_settings_widget.cpp" line="337"/>
         <source>This model is already loaded. Do you want to reload it?</source>
         <translation type="unfinished">该模型已加载。是否重新加载？</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="357"/>
-        <location filename="stt_settings_widget.cpp" line="379"/>
+        <location filename="stt_settings_widget.cpp" line="370"/>
+        <location filename="stt_settings_widget.cpp" line="392"/>
         <source>No download URL for this model.</source>
         <translation type="unfinished">该模型没有可用的下载地址。</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="386"/>
+        <location filename="stt_settings_widget.cpp" line="399"/>
         <source>Import Model Archive</source>
         <translation type="unfinished">导入模型压缩包</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="388"/>
+        <location filename="stt_settings_widget.cpp" line="401"/>
         <source>Archives (%1);;All files (*)</source>
         <translation type="unfinished">压缩包 (%1);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="397"/>
+        <location filename="stt_settings_widget.cpp" line="410"/>
         <source>Invalid File</source>
         <translation type="unfinished">无效文件</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="398"/>
+        <location filename="stt_settings_widget.cpp" line="411"/>
         <source>The selected file must be named:
 %1
 
@@ -1010,32 +1020,32 @@ Selected:
 %2</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="405"/>
+        <location filename="stt_settings_widget.cpp" line="418"/>
         <source>Failed to create model cache directory.</source>
         <translation type="unfinished">无法创建模型缓存目录。</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="415"/>
+        <location filename="stt_settings_widget.cpp" line="428"/>
         <source>Failed to import model archive.</source>
         <translation type="unfinished">模型压缩包导入失败。</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="420"/>
+        <location filename="stt_settings_widget.cpp" line="433"/>
         <source>Extracting ASR model: %1</source>
         <translation type="unfinished">正在解压语音识别模型：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="425"/>
+        <location filename="stt_settings_widget.cpp" line="438"/>
         <source>ASR model extraction failed: %1</source>
         <translation type="unfinished">语音识别模型解压失败：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="429"/>
+        <location filename="stt_settings_widget.cpp" line="442"/>
         <source>ASR model imported: %1</source>
         <translation type="unfinished">语音识别模型已导入：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="455"/>
+        <location filename="stt_settings_widget.cpp" line="468"/>
         <source>Hot words saved, reloading speech recognition model...</source>
         <translation type="unfinished">热词已保存，正在重新加载语音识别模型…</translation>
     </message>
@@ -1192,13 +1202,11 @@ Selected:
     <message>
         <location filename="voice_pipeline_controller.cpp" line="223"/>
         <location filename="voice_pipeline_controller.cpp" line="421"/>
-        <location filename="voice_pipeline_controller.cpp" line="672"/>
         <source>Recognition is still processing.</source>
         <translation type="unfinished">识别仍在处理中。</translation>
     </message>
     <message>
         <location filename="voice_pipeline_controller.cpp" line="231"/>
-        <location filename="voice_pipeline_controller.cpp" line="681"/>
         <source>Speech recognition model not loaded yet. Please wait or select a model.</source>
         <translation type="unfinished">语音识别模型尚未加载。请等待或选择模型。</translation>
     </message>
@@ -1245,41 +1253,41 @@ Selected:
         <translation type="unfinished">语音识别模型加载失败：%1</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="720"/>
+        <location filename="voice_pipeline_controller.cpp" line="680"/>
         <source>ASR engine is busy.</source>
         <translation type="unfinished">ASR 引擎正忙。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="724"/>
+        <location filename="voice_pipeline_controller.cpp" line="684"/>
         <source>Speech recognition model not loaded yet.</source>
         <translation type="unfinished">语音识别模型尚未加载。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="747"/>
+        <location filename="voice_pipeline_controller.cpp" line="707"/>
         <source>Speech recognition model was unloaded.</source>
         <translation type="unfinished">语音识别模型已被卸载。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="792"/>
-        <location filename="voice_pipeline_controller.cpp" line="808"/>
+        <location filename="voice_pipeline_controller.cpp" line="752"/>
+        <location filename="voice_pipeline_controller.cpp" line="768"/>
         <source>OCR provider was unloaded.</source>
         <translation type="unfinished">OCR 服务已卸载。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="831"/>
-        <location filename="voice_pipeline_controller.cpp" line="858"/>
+        <location filename="voice_pipeline_controller.cpp" line="791"/>
+        <location filename="voice_pipeline_controller.cpp" line="818"/>
         <source>OCR engine is busy.</source>
         <translation type="unfinished">OCR 引擎正忙。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="835"/>
-        <location filename="voice_pipeline_controller.cpp" line="862"/>
+        <location filename="voice_pipeline_controller.cpp" line="795"/>
+        <location filename="voice_pipeline_controller.cpp" line="822"/>
         <source>OCR provider is not available.</source>
         <translation type="unfinished">OCR 服务不可用。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="839"/>
-        <location filename="voice_pipeline_controller.cpp" line="866"/>
+        <location filename="voice_pipeline_controller.cpp" line="799"/>
+        <location filename="voice_pipeline_controller.cpp" line="826"/>
         <source>The image is empty.</source>
         <translation type="unfinished">图片为空。</translation>
     </message>

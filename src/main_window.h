@@ -32,6 +32,7 @@ enum class SettingsPage : int
     History,
     Log,
     General,
+    AiChat,
 };
 
 class ApiServerSettingsWidget;

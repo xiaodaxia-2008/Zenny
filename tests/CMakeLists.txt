@@ -7,6 +7,7 @@ add_executable(ZennyTests
     audio_utils_test.cpp
     clean_text_test.cpp
     hotkey_keys_test.cpp
+    config_api_test.cpp
     ${PROJECT_SOURCE_DIR}/src/audio_utils.cpp
     ${PROJECT_SOURCE_DIR}/src/clean_text.cpp
     ${PROJECT_SOURCE_DIR}/src/hotkey_keys.cpp
@@ -15,6 +16,7 @@ add_executable(ZennyTests
 target_link_libraries(ZennyTests
     PRIVATE
     Catch2::Catch2WithMain
+    zenny_core
     Qt6::Core
     Qt6::Multimedia
     spdlog::spdlog_header_only

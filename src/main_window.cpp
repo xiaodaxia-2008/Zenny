@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "ai_chat_widget.h"
 #include "api_server_settings_widget.h"
 #include "app_config.h"
 #include "appearance_settings_widget.h"
@@ -128,6 +129,18 @@ void MainWindow::setupUi()
     SPDLOG_DEBUG("setupUi: creating VoicePipelineController");
     m_voicePipelineController = new VoicePipelineController(this);
     m_sttSettingsWidget->refreshFromConfig();
+
+    auto *chat = new AiChatWidget(this);
+    m_ui->contentStack->addWidget(chat);
+    connect(chat, &AiChatWidget::configurationChanged, this, [this]() {
+        m_voicePipelineController->reregisterTriggerHotkey();
+        m_voicePipelineController->reregisterModeSwitchHotkey();
+        m_voicePipelineController->reregisterRevisionHotkey();
+        onThemeChanged(themeModeFromString(appConfig().settings.theme));
+        onLanguageChanged(
+            QString::fromStdString(appConfig().settings.language));
+        refreshAllSettingsPages();
+    });
 
     // ── Navigation sidebar ─────────────────────────────────────────
     setupNavTree();
@@ -284,6 +297,9 @@ void MainWindow::setupNavTree()
                 static_cast<int>(SettingsPage::Log));
     makeTopItem(tr("General"), QStringLiteral(":/resources/icons/sliders.svg"),
                 static_cast<int>(SettingsPage::General));
+    makeTopItem(tr("AI Assistant"),
+                QStringLiteral(":/resources/icons/message-square.svg"),
+                static_cast<int>(SettingsPage::AiChat));
 
     serviceItem->setExpanded(true);
 
@@ -310,7 +326,8 @@ void MainWindow::retranslateNav()
                                 tr("Appearance"),
                                 tr("History"),
                                 tr("Log"),
-                                tr("General")};
+                                tr("General"),
+                                tr("AI Assistant")};
     for (int i = 0; i < m_navItems.size() && i < labels.size(); ++i) {
         m_navItems.at(i)->setText(0, labels.at(i));
     }

@@ -1,5 +1,22 @@
 qt_standard_project_setup(I18N_TRANSLATED_LANGUAGES zh)
 
+add_library(zenny_core STATIC core/config_api.cpp core/config_api.h
+    core/application_api.cpp core/application_api.h core/config_store.cpp
+    core/config_store.h core/platform_services.h core/miniaudio_capture.h
+    core/miniaudio_capture.cpp)
+find_path(MINIAUDIO_INCLUDE_DIRS "miniaudio.h" REQUIRED)
+target_include_directories(zenny_core PRIVATE ${MINIAUDIO_INCLUDE_DIRS})
+target_include_directories(zenny_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json)
+if(WIN32)
+    target_sources(zenny_core PRIVATE windows/core_file_replace.cpp)
+elseif(APPLE)
+    target_sources(zenny_core PRIVATE macos/core_file_replace.cpp)
+elseif(UNIX)
+    target_sources(zenny_core PRIVATE linux/core_file_replace.cpp)
+endif()
+
+
 add_executable(Zenny WIN32
     ${PROJECT_SOURCE_DIR}/resources/resources.qrc
     main.cpp
@@ -21,6 +38,10 @@ add_executable(Zenny WIN32
     voice_overlay.h
     app_config.cpp
     app_config.h
+    application_service.cpp
+    application_service.h
+    ai_chat_widget.cpp
+    ai_chat_widget.h
     json_utils.cpp
     json_utils.h
     archive_utils.cpp
@@ -114,6 +135,7 @@ endif()
 
 target_link_libraries(Zenny
     PRIVATE
+    zenny_core
     Qt6::Widgets
     Qt6::Core
     Qt6::Gui

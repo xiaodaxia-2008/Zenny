@@ -9,6 +9,7 @@
       "binaryDir": "${sourceDir}/build",
       "installDir": "${sourceDir}/out/${presetName}",
       "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
         "X_VCPKG_APPLOCAL_DEPS_INSTALL": "ON",
         "VCPKG_MANIFEST_MODE": "ON",
         "VCPKG_MANIFEST_INSTALL": "ON",

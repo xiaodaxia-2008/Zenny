@@ -8,6 +8,11 @@
     "spdlog",
     "nlohmann-json",
     "boost-pfr",
+    "boost-asio",
+    "boost-beast",
+    "boost-system",
+    "miniaudio",
+    "cpr",
     "catch2",
     "clipper2"
   ]

@@ -98,6 +98,7 @@ public:
 
     void reregisterTriggerHotkey();
     void reregisterModeSwitchHotkey();
+    void reregisterRevisionHotkey();
     void cyclePipelineMode();
 
     /// Transcribes @p pcm16 on the shared recognizer thread. Runs on the GUI
@@ -133,6 +134,7 @@ public slots:
 
 private:
     QCoro::Task<void> executePipeline();
+    QCoro::Task<void> executeRevision();
     QCoro::Task<void>
     executeApiOcr(QImage image, QPointer<OcrRecognizer> recognizer,
                   std::function<void(const ApiOcrResult &)> callback);
@@ -141,7 +143,9 @@ private:
                        std::function<void(const ApiOcrResult &)> callback);
     void setStage(PipelineStage stage);
     void onResult(const QString &text, bool isFinal);
+    void onTriggerActivated();
     std::expected<void, QString> startAudioCapture();
+    void drainAudioCapture();
     void stopAudioCapture();
     bool isAudioCaptureRunning() const;
     void queueRecognizerReset();

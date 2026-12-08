@@ -20,6 +20,10 @@ Bool XTestFakeKeyEvent(Display *, unsigned int, Bool, unsigned long);
 namespace zenny
 {
 
+void configureNonActivatingOverlay(WId)
+{
+}
+
 void pasteTextToActiveWindow(const QString &text, bool useClipboard,
                              bool copyToClipboard, bool restoreClipboard)
 {
@@ -96,6 +100,17 @@ void pasteTextToActiveWindow(const QString &text, bool useClipboard,
     SPDLOG_WARN("XTest support is unavailable; text was copied to the "
                 "clipboard but could not be pasted");
 #endif
+}
+
+SelectedTextSnapshot readSelectedText()
+{
+    return {};
+}
+
+bool replaceSelectedText(const SelectedTextSnapshot &, const QString &, bool,
+                         bool, bool)
+{
+    return false;
 }
 
 SysWindowInfo nativeWindowInfoAtCursor()

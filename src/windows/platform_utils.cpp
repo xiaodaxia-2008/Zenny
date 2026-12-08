@@ -1,7 +1,11 @@
 #include "../platform_utils.h"
+#include "../logging.h"
 
 #include <QApplication>
 #include <QClipboard>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QMimeData>
 #include <QString>
 #include <QThread>
@@ -11,6 +15,19 @@
 
 namespace zenny
 {
+
+static bool modifiersReleased();
+static HWND focusedWindow(HWND foreground);
+
+void configureNonActivatingOverlay(WId windowId)
+{
+    HWND hwnd = reinterpret_cast<HWND>(windowId);
+    if (!hwnd) {
+        return;
+    }
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE);
+}
 
 static bool tryClipboardPaste(const QString &text)
 {
@@ -74,8 +91,17 @@ static void sendViaSendInput(const QString &text)
 {
     HWND hwnd = GetForegroundWindow();
     if (!hwnd) {
+        SPDLOG_WARN("Text input cancelled: no foreground window");
         return;
     }
+
+    wchar_t windowClass[256] = {};
+    GetClassNameW(hwnd, windowClass, 256);
+    HWND focus = focusedWindow(hwnd);
+    SPDLOG_DEBUG("Text input target: foreground={}, focus={}, class={}",
+                 reinterpret_cast<quintptr>(hwnd),
+                 reinterpret_cast<quintptr>(focus),
+                 QString::fromWCharArray(windowClass));
 
     DWORD tid = GetWindowThreadProcessId(hwnd, nullptr);
     DWORD ourTid = GetCurrentThreadId();
@@ -88,6 +114,8 @@ static void sendViaSendInput(const QString &text)
         ImmSetOpenStatus(himc, FALSE);
     }
 
+    bool inputFailed = false;
+    DWORD inputError = 0;
     for (const QChar ch : text) {
         const ushort code = ch.unicode();
         if (code == 0) {
@@ -105,7 +133,11 @@ static void sendViaSendInput(const QString &text)
         pair[1].ki.wScan = code;
         pair[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
 
-        SendInput(2, pair, sizeof(INPUT));
+        if (SendInput(2, pair, sizeof(INPUT)) != 2) {
+            inputFailed = true;
+            inputError = GetLastError();
+            break;
+        }
 
         if (code < 0x80) {
             Sleep(15);
@@ -120,6 +152,11 @@ static void sendViaSendInput(const QString &text)
     if (attached) {
         AttachThreadInput(ourTid, tid, FALSE);
     }
+    if (inputFailed) {
+        SPDLOG_WARN("Text input failed: SendInput returned an incomplete "
+                    "result (error {})",
+                    inputError);
+    }
 }
 
 static bool isTerminalWindow(HWND hwnd)
@@ -132,10 +169,206 @@ static bool isTerminalWindow(HWND hwnd)
            wcscmp(cls, L"CASCADIA_HOSTING_WINDOW_CLASS") == 0;
 }
 
+static bool sendCtrlChord(WORD keyCode)
+{
+    INPUT keyDown = {};
+    keyDown.type = INPUT_KEYBOARD;
+    keyDown.ki.wVk = keyCode;
+
+    INPUT keyUp = {};
+    keyUp.type = INPUT_KEYBOARD;
+    keyUp.ki.wVk = keyCode;
+    keyUp.ki.dwFlags = KEYEVENTF_KEYUP;
+
+    const bool ctrlDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (ctrlDown) {
+        INPUT keyEvents[2] = {keyDown, keyUp};
+        return SendInput(2, keyEvents, sizeof(INPUT)) == 2;
+    }
+
+    INPUT inputs[4] = {};
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wVk = VK_CONTROL;
+    inputs[1] = keyDown;
+    inputs[2] = keyUp;
+    inputs[3].type = INPUT_KEYBOARD;
+    inputs[3].ki.wVk = VK_CONTROL;
+    inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    return SendInput(4, inputs, sizeof(INPUT)) == 4;
+}
+
+namespace
+{
+HHOOK selectionKeyboardHook = nullptr;
+HHOOK selectionMouseHook = nullptr;
+quint64 selectionInputGeneration = 0;
+
+LRESULT CALLBACK selectionKeyboardProc(int code, WPARAM message, LPARAM data)
+{
+    if (code == HC_ACTION &&
+        (message == WM_KEYDOWN || message == WM_SYSKEYDOWN))
+    {
+        const auto *event = reinterpret_cast<KBDLLHOOKSTRUCT *>(data);
+        if (!(event->flags & LLKHF_INJECTED)) {
+            ++selectionInputGeneration;
+        }
+    }
+    return CallNextHookEx(selectionKeyboardHook, code, message, data);
+}
+
+LRESULT CALLBACK selectionMouseProc(int code, WPARAM message, LPARAM data)
+{
+    if (code == HC_ACTION && message != WM_MOUSEMOVE) {
+        const auto *event = reinterpret_cast<MSLLHOOKSTRUCT *>(data);
+        if (!(event->flags & LLMHF_INJECTED)) {
+            ++selectionInputGeneration;
+        }
+    }
+    return CallNextHookEx(selectionMouseHook, code, message, data);
+}
+
+bool ensureSelectionHooks()
+{
+    if (!selectionKeyboardHook) {
+        selectionKeyboardHook =
+            SetWindowsHookExW(WH_KEYBOARD_LL, selectionKeyboardProc,
+                              GetModuleHandleW(nullptr), 0);
+    }
+    if (!selectionMouseHook) {
+        selectionMouseHook = SetWindowsHookExW(WH_MOUSE_LL, selectionMouseProc,
+                                               GetModuleHandleW(nullptr), 0);
+    }
+    return selectionKeyboardHook && selectionMouseHook;
+}
+} // namespace
+
+static HWND focusedWindow(HWND foreground)
+{
+    GUITHREADINFO info = {sizeof(GUITHREADINFO)};
+    const DWORD thread = GetWindowThreadProcessId(foreground, nullptr);
+    return thread && GetGUIThreadInfo(thread, &info) ? info.hwndFocus : nullptr;
+}
+
+static bool modifiersReleased()
+{
+    for (const int key : {VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN}) {
+        if ((GetAsyncKeyState(key) & 0x8000) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static QString copySelection(HWND hwnd, HWND focus)
+{
+    if (!hwnd || !focus || GetForegroundWindow() != hwnd ||
+        focusedWindow(hwnd) != focus)
+    {
+        return {};
+    }
+
+    QClipboard *clipboard = QApplication::clipboard();
+    if (!clipboard) {
+        return {};
+    }
+
+    auto *originalData = new QMimeData();
+    if (const QMimeData *currentData = clipboard->mimeData()) {
+        for (const QString &format : currentData->formats()) {
+            originalData->setData(format, currentData->data(format));
+        }
+    }
+
+    const DWORD sequenceBefore = GetClipboardSequenceNumber();
+    if (!sendCtrlChord('C')) {
+        SPDLOG_WARN("AI correction: Ctrl+C injection failed");
+        delete originalData;
+        return {};
+    }
+
+    bool clipboardChanged = false;
+    QElapsedTimer timeout;
+    timeout.start();
+    while (timeout.elapsed() < 1500) {
+        if (GetClipboardSequenceNumber() != sequenceBefore) {
+            clipboardChanged = true;
+            break;
+        }
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 10);
+        Sleep(10);
+    }
+
+    QString result;
+    if (clipboardChanged) {
+        result = clipboard->text();
+    }
+
+    if (clipboardChanged) {
+        clipboard->setMimeData(originalData);
+    }
+    else {
+        delete originalData;
+    }
+    if (!clipboardChanged || GetForegroundWindow() != hwnd ||
+        focusedWindow(hwnd) != focus)
+    {
+        SPDLOG_WARN("AI correction: copy failed or focus changed (clipboard "
+                    "changed: {})",
+                    clipboardChanged);
+        result.clear();
+    }
+    return result;
+}
+
+SelectedTextSnapshot readSelectedText()
+{
+    SelectedTextSnapshot selection;
+    const HWND window = GetForegroundWindow();
+    const HWND focus = window ? focusedWindow(window) : nullptr;
+    if (!window || !focus) {
+        return selection;
+    }
+
+    // The shortcut is delivered on key-down; do not inject Ctrl+C while
+    // Ctrl, Alt, Shift or Win is still physically held down.
+    for (int i = 0; i < 150 && !modifiersReleased(); ++i) {
+        Sleep(20);
+    }
+    if (!modifiersReleased()) {
+        return selection;
+    }
+
+    if (!ensureSelectionHooks()) {
+        SPDLOG_WARN("AI correction: input monitoring could not be started");
+        return {};
+    }
+    const quint64 inputGeneration = selectionInputGeneration;
+    selection.text = copySelection(window, focus);
+    if (selection.text.isEmpty() || inputGeneration != selectionInputGeneration)
+    {
+        SPDLOG_WARN(
+            "AI correction: selection is empty or input changed during copy");
+        return {};
+    }
+    selection.window = reinterpret_cast<quintptr>(window);
+    selection.focus = reinterpret_cast<quintptr>(focus);
+    selection.inputGeneration = selectionInputGeneration;
+    return selection;
+}
+
 void pasteTextToActiveWindow(const QString &text, bool useClipboard,
                              bool copyToClipboard, bool restoreClipboard)
 {
     if (text.isEmpty()) {
+        return;
+    }
+
+    // A modifier-only hotkey may still be held after recognition finishes.
+    for (int i = 0; i < 150 && !modifiersReleased(); ++i) {
+        Sleep(20);
+    }
+    if (!modifiersReleased()) {
+        SPDLOG_WARN("Text input cancelled: shortcut modifiers remain pressed");
         return;
     }
 
@@ -194,6 +427,37 @@ void pasteTextToActiveWindow(const QString &text, bool useClipboard,
             clipboard->setText(text);
         }
     }
+}
+
+bool replaceSelectedText(const SelectedTextSnapshot &selection,
+                         const QString &text, bool useClipboard,
+                         bool copyToClipboard, bool restoreClipboard)
+{
+    const HWND hwnd = GetForegroundWindow();
+    const HWND focus = hwnd ? focusedWindow(hwnd) : nullptr;
+    if (text.isEmpty() || !hwnd || !focus ||
+        reinterpret_cast<quintptr>(hwnd) != selection.window ||
+        reinterpret_cast<quintptr>(focus) != selection.focus ||
+        selectionInputGeneration != selection.inputGeneration ||
+        !modifiersReleased())
+    {
+        SPDLOG_WARN("AI correction: target, input or modifier state changed "
+                    "before replacement");
+        return false;
+    }
+
+    // Verify the selected contents again before replacing them.
+    if (copySelection(hwnd, focus) != selection.text ||
+        selectionInputGeneration != selection.inputGeneration ||
+        GetForegroundWindow() != hwnd || focusedWindow(hwnd) != focus)
+    {
+        SPDLOG_WARN(
+            "AI correction: selection or target changed during verification");
+        return false;
+    }
+    pasteTextToActiveWindow(text, useClipboard, copyToClipboard,
+                            restoreClipboard);
+    return true;
 }
 
 SysWindowInfo nativeWindowInfoAtCursor()

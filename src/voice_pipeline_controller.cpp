@@ -13,9 +13,11 @@
 #include <QApplication>
 #include <QAudioDevice>
 #include <QAudioSource>
+#include <QCoreApplication>
 #include <QCoro/QCoroFuture>
 #include <QDateTime>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QIODevice>
 #include <QMediaDevices>
@@ -134,6 +136,13 @@ void VoicePipelineController::reregisterTriggerHotkey()
     }
 }
 
+void VoicePipelineController::reregisterRevisionHotkey()
+{
+    if (m_hotkey) {
+        m_hotkey->reregisterRevisionShortcut();
+    }
+}
+
 void VoicePipelineController::reregisterModeSwitchHotkey()
 {
     if (m_hotkey) {
@@ -168,19 +177,11 @@ VoicePipelineController::VoicePipelineController(QObject *parent)
 
     m_hotkey = std::make_unique<VoiceHotkey>();
 
-    // Unified trigger: start/stop voice input with current active mode
-    connect(m_hotkey.get(), &VoiceHotkey::triggerActivated, this, [this]() {
-        if (m_stage == PipelineStage::Recording ||
-            m_stage == PipelineStage::Recognizing)
-        {
-            stopListening();
-        }
-        else if (m_stage == PipelineStage::Idle) {
-            m_pipelineMode =
-                pipelineModeFromString(appConfig().settings.activeMode);
-            startListening();
-        }
-    });
+    // Unified trigger: start/stop voice input with current active mode.
+    connect(m_hotkey.get(), &VoiceHotkey::triggerActivated, this,
+            &VoicePipelineController::onTriggerActivated);
+    connect(m_hotkey.get(), &VoiceHotkey::revisionActivated, this,
+            [this]() { executeRevision(); });
 
     // Mode switch: cycle mode — works globally at any time, no popup
     connect(m_hotkey.get(), &VoiceHotkey::modeSwitchActivated, this, [this]() {
@@ -215,6 +216,79 @@ VoicePipelineController::~VoicePipelineController()
 }
 
 // ── Pipeline ─────────────────────────────────────────────────────
+
+void VoicePipelineController::onTriggerActivated()
+{
+    if (m_stage == PipelineStage::Recording ||
+        m_stage == PipelineStage::Recognizing)
+    {
+        stopListening();
+        return;
+    }
+
+    if (m_stage != PipelineStage::Idle) {
+        return;
+    }
+
+    m_pipelineMode = pipelineModeFromString(appConfig().settings.activeMode);
+    startListening();
+}
+
+QCoro::Task<void> VoicePipelineController::executeRevision()
+{
+    if (m_stage != PipelineStage::Idle) {
+        STATUSBAR_WARN("{}",
+                       tr("Cannot correct selected text while processing."));
+        co_return;
+    }
+
+    setStage(PipelineStage::Polishing);
+
+    m_overlay->setModeText(QStringLiteral("✨"));
+    m_overlay->setPreviewText(tr("Correcting selected text with AI..."));
+    m_overlay->startAnimation();
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+
+    const SelectedTextSnapshot selection = readSelectedText();
+    if (selection.text.trimmed().isEmpty()) {
+        setStage(PipelineStage::Idle);
+        STATUSBAR_WARN(
+            "{}",
+            tr("Could not copy selected text. Select text and try again."));
+        co_return;
+    }
+
+    QString corrected;
+    try {
+        corrected = co_await m_llmPostProcessor->postProcess(selection.text, {},
+                                                             hotwordsText());
+    }
+    catch (const std::exception &e) {
+        SPDLOG_WARN("Focused-input revision failed: {}", e.what());
+    }
+    catch (...) {
+        SPDLOG_WARN("Focused-input revision failed with unknown error");
+    }
+
+    if (corrected.trimmed().isEmpty() || corrected == selection.text) {
+        setStage(PipelineStage::Idle);
+        STATUSBAR_INFO("{}", tr("AI correction produced no changes."));
+        co_return;
+    }
+
+    const auto &config = appConfig();
+    const bool replaced = replaceSelectedText(
+        selection, corrected.trimmed(), config.settings.useClipboard,
+        config.settings.copyToClipboard, config.settings.restoreClipboard);
+    setStage(PipelineStage::Idle);
+    if (replaced) {
+        STATUSBAR_INFO("{}", tr("AI correction inserted."));
+    }
+    else {
+        STATUSBAR_WARN("{}", tr("Could not verify the selection; AI correction "
+                                "was not inserted."));
+    }
+}
 
 QCoro::Task<void> VoicePipelineController::executePipeline()
 {
@@ -492,28 +566,32 @@ std::expected<void, QString> VoicePipelineController::startAudioCapture()
         return std::unexpected(tr("Failed to start microphone"));
     }
 
-    connect(m_audioDevice, &QIODevice::readyRead, this, [this]() {
-        if (!m_audioDevice) {
-            return;
-        }
-
-        const QByteArray audioData = m_audioDevice->readAll();
-        const QByteArray pcm16 = convertAudioToPcm16(audioData, m_audioFormat);
-        if (pcm16.isEmpty()) {
-            return;
-        }
-
-        m_capturedAudio.append(pcm16);
-        queueRecognizerAudio(pcm16, m_audioFormat.sampleRate(),
-                             m_audioFormat.channelCount());
-    });
+    connect(m_audioDevice, &QIODevice::readyRead, this,
+            &VoicePipelineController::drainAudioCapture);
 
     return {};
+}
+
+void VoicePipelineController::drainAudioCapture()
+{
+    if (!m_audioDevice) {
+        return;
+    }
+    const QByteArray audioData = m_audioDevice->readAll();
+    const QByteArray pcm16 = convertAudioToPcm16(audioData, m_audioFormat);
+    if (pcm16.isEmpty()) {
+        return;
+    }
+    m_capturedAudio.append(pcm16);
+    queueRecognizerAudio(pcm16, m_audioFormat.sampleRate(),
+                         m_audioFormat.channelCount());
 }
 
 void VoicePipelineController::stopAudioCapture()
 {
     if (m_audioSource) {
+        // Consume buffered data before stop() invalidates the QIODevice.
+        drainAudioCapture();
         m_audioSource->stop();
     }
     m_audioDevice = nullptr;

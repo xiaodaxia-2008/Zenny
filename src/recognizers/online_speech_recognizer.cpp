@@ -23,6 +23,11 @@ std::expected<void, QString> OnlineSpeechRecognizer::start()
 {
     stop();
 
+    auto prepResult = prepareRecognizer();
+    if (!prepResult) {
+        return std::unexpected(prepResult.error());
+    }
+
     const auto &params = m_preset.params;
 
     SherpaOnnxOnlineRecognizerConfig recognizerConfig;
@@ -128,6 +133,15 @@ void OnlineSpeechRecognizer::finish()
         return;
     }
 
+    // Flush the streaming model's look-ahead without capturing extra speech.
+    const int sampleRate = m_preset.params.sampleRate;
+    if (sampleRate > 0) {
+        const std::vector<float> silence(static_cast<size_t>(sampleRate / 2),
+                                         0.0f);
+        SherpaOnnxOnlineStreamAcceptWaveform(
+            m_stream, sampleRate, silence.data(),
+            static_cast<int32_t>(silence.size()));
+    }
     SherpaOnnxOnlineStreamInputFinished(m_stream);
     const bool finalAlreadyPublished = decodePending();
     if (!publishResult(true) && !finalAlreadyPublished) {

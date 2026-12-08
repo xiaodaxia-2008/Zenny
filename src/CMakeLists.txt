@@ -10,6 +10,11 @@ add_executable(Zenny WIN32
     main_window.ui
     voice_hotkey.cpp
     voice_hotkey.h
+    hotkey_edit.cpp
+    hotkey_edit.h
+    hotkey_keys.cpp
+    hotkey_keys.h
+    single_key_hotkey.h
     voice_pipeline_controller.cpp
     voice_pipeline_controller.h
     voice_overlay.cpp
@@ -145,17 +150,21 @@ if(ZENNY_PPOCRV6_ORT_TARGET AND ZENNY_PPOCRV6_OPENCV_TARGETS)
 endif()
 
 if(WIN32)
-    target_link_libraries(Zenny PRIVATE windowsapp ole32 uiautomationcore imm32)
+    target_link_libraries(Zenny PRIVATE windowsapp ole32 uiautomationcore imm32 user32)
     target_sources(Zenny PRIVATE
         windows/platform_utils.cpp
+        windows/single_key_hotkey.cpp
+        windows/native_key_event.cpp
     )
 elseif(APPLE)
     target_sources(Zenny PRIVATE
         macos/platform_utils.cpp
+        macos/single_key_hotkey.cpp
     )
 elseif(UNIX)
     target_sources(Zenny PRIVATE
         linux/platform_utils.cpp
+        linux/single_key_hotkey.cpp
     )
     find_package(X11 QUIET)
     find_library(XTST_LIBRARY NAMES Xtst libXtst.so.6)

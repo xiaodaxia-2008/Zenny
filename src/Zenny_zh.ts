@@ -404,12 +404,14 @@ Reset configuration to defaults?</source>
     <message>
         <location filename="shortcut_settings_widget.ui" line="11"/>
         <location filename="shortcut_settings_widget.ui" line="13"/>
+        <location filename="shortcut_settings_widget.ui" line="15"/>
         <source>Apply shortcut</source>
         <translation type="unfinished">应用快捷键</translation>
     </message>
     <message>
         <location filename="shortcut_settings_widget.ui" line="11"/>
         <location filename="shortcut_settings_widget.ui" line="13"/>
+        <location filename="shortcut_settings_widget.ui" line="15"/>
         <source>✓</source>
         <translation type="unfinished"></translation>
     </message>
@@ -422,6 +424,17 @@ Reset configuration to defaults?</source>
         <location filename="shortcut_settings_widget.ui" line="12"/>
         <source>Voice Input Mode</source>
         <translation type="unfinished">语音输入模式</translation>
+    </message>
+    <message>
+        <location filename="shortcut_settings_widget.ui" line="14"/>
+        <source>Correct the selected text using AI</source>
+        <oldsource>Correct all text in the focused input using AI</oldsource>
+        <translation>使用 AI 修正选中的文本</translation>
+    </message>
+    <message>
+        <location filename="shortcut_settings_widget.ui" line="14"/>
+        <source>AI Correction</source>
+        <translation>AI修正</translation>
     </message>
 </context>
 <context>
@@ -508,21 +521,11 @@ Reset configuration to defaults?</source>
     </message>
     <message>
         <location filename="stt_settings_widget.ui" line="348"/>
-        <source>When OCR provides context, filter OCR results: remove Chinese words and keep only English words with 3 or more letters</source>
-        <translation type="unfinished">使用 OCR 提供上下文时，过滤 OCR 结果：移除中文词语，只保留 3 个字母以上的英文词汇</translation>
-    </message>
-    <message>
-        <location filename="stt_settings_widget.ui" line="351"/>
-        <source>OCR: keep only English words (3+ letters)</source>
-        <translation type="unfinished">OCR：仅保留 3 个字母以上的英文词汇</translation>
-    </message>
-    <message>
-        <location filename="stt_settings_widget.ui" line="358"/>
         <source>Save recorded audio to disk for debugging</source>
         <translation type="unfinished">将录音保存到磁盘以供调试</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.ui" line="361"/>
+        <location filename="stt_settings_widget.ui" line="351"/>
         <source>Save Audio</source>
         <translation type="unfinished">保存音频</translation>
     </message>
@@ -903,111 +906,126 @@ Model downloads and recognition history will not be deleted.</source>
 <context>
     <name>zenny::ShortcutSettingsWidget</name>
     <message>
-        <location filename="shortcut_settings_widget.cpp" line="54"/>
+        <location filename="shortcut_settings_widget.cpp" line="43"/>
+        <source>Click here, then press a shortcut</source>
+        <translation>点击此处，然后按下快捷键</translation>
+    </message>
+    <message>
+        <location filename="shortcut_settings_widget.cpp" line="44"/>
+        <source>Click here and press the desired shortcut; use the clear button to remove it.</source>
+        <translation>点击此处并按下所需快捷键；点击清除按钮可移除快捷键。</translation>
+    </message>
+    <message>
+        <location filename="shortcut_settings_widget.cpp" line="66"/>
         <source>Trigger shortcut applied</source>
         <translation>触发快捷键已应用</translation>
     </message>
     <message>
-        <location filename="shortcut_settings_widget.cpp" line="63"/>
+        <location filename="shortcut_settings_widget.cpp" line="75"/>
         <source>Mode switch shortcut applied</source>
         <translation>模式切换快捷键已应用</translation>
+    </message>
+    <message>
+        <location filename="shortcut_settings_widget.cpp" line="84"/>
+        <source>AI correction shortcut applied</source>
+        <translation>AI 修正快捷键已应用</translation>
     </message>
 </context>
 <context>
     <name>zenny::SttSettingsWidget</name>
     <message>
-        <location filename="stt_settings_widget.cpp" line="123"/>
+        <location filename="stt_settings_widget.cpp" line="118"/>
         <source>ASR only</source>
         <translation type="unfinished">仅语音识别</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="124"/>
+        <location filename="stt_settings_widget.cpp" line="119"/>
         <source>ASR + AI Polish</source>
         <translation type="unfinished">语音识别 + AI 润色</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="126"/>
+        <location filename="stt_settings_widget.cpp" line="121"/>
         <source>ASR + OCR context + AI Polish</source>
         <translation type="unfinished">语音识别 + OCR 上下文 + AI 润色</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="185"/>
+        <location filename="stt_settings_widget.cpp" line="177"/>
         <source>Active mode changed to %1</source>
         <translation type="unfinished">当前模式已切换为 %1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="223"/>
+        <location filename="stt_settings_widget.cpp" line="215"/>
         <source>Model not installed: %1</source>
         <translation type="unfinished">模型未安装：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="242"/>
+        <location filename="stt_settings_widget.cpp" line="234"/>
         <source>ASR model loaded: %1</source>
         <translation type="unfinished">语音识别模型已加载：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="246"/>
+        <location filename="stt_settings_widget.cpp" line="238"/>
         <source>ASR model load failed: %1</source>
         <translation type="unfinished">语音识别模型加载失败：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="264"/>
+        <location filename="stt_settings_widget.cpp" line="256"/>
         <source> (Using)</source>
         <translation type="unfinished">（使用中）</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="268"/>
+        <location filename="stt_settings_widget.cpp" line="260"/>
         <source> (Installed)</source>
         <translation type="unfinished">（已安装）</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="271"/>
+        <location filename="stt_settings_widget.cpp" line="263"/>
         <source> (Not Installed)</source>
         <translation type="unfinished">（未安装）</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="288"/>
+        <location filename="stt_settings_widget.cpp" line="280"/>
         <source>Model preset is invalid.</source>
         <translation type="unfinished">模型预设无效。</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="306"/>
+        <location filename="stt_settings_widget.cpp" line="298"/>
         <source>ASR model download failed: %1</source>
         <translation type="unfinished">语音识别模型下载失败：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="336"/>
+        <location filename="stt_settings_widget.cpp" line="328"/>
         <source>Model Already Loaded</source>
         <translation type="unfinished">模型已加载</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="337"/>
+        <location filename="stt_settings_widget.cpp" line="329"/>
         <source>This model is already loaded. Do you want to reload it?</source>
         <translation type="unfinished">该模型已加载。是否重新加载？</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="370"/>
-        <location filename="stt_settings_widget.cpp" line="392"/>
+        <location filename="stt_settings_widget.cpp" line="362"/>
+        <location filename="stt_settings_widget.cpp" line="384"/>
         <source>No download URL for this model.</source>
         <translation type="unfinished">该模型没有可用的下载地址。</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="399"/>
+        <location filename="stt_settings_widget.cpp" line="391"/>
         <source>Import Model Archive</source>
         <translation type="unfinished">导入模型压缩包</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="401"/>
+        <location filename="stt_settings_widget.cpp" line="393"/>
         <source>Archives (%1);;All files (*)</source>
         <translation type="unfinished">压缩包 (%1);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="410"/>
+        <location filename="stt_settings_widget.cpp" line="402"/>
         <source>Invalid File</source>
         <translation type="unfinished">无效文件</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="411"/>
+        <location filename="stt_settings_widget.cpp" line="403"/>
         <source>The selected file must be named:
 %1
 
@@ -1020,32 +1038,32 @@ Selected:
 %2</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="418"/>
+        <location filename="stt_settings_widget.cpp" line="410"/>
         <source>Failed to create model cache directory.</source>
         <translation type="unfinished">无法创建模型缓存目录。</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="428"/>
+        <location filename="stt_settings_widget.cpp" line="420"/>
         <source>Failed to import model archive.</source>
         <translation type="unfinished">模型压缩包导入失败。</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="433"/>
+        <location filename="stt_settings_widget.cpp" line="425"/>
         <source>Extracting ASR model: %1</source>
         <translation type="unfinished">正在解压语音识别模型：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="438"/>
+        <location filename="stt_settings_widget.cpp" line="430"/>
         <source>ASR model extraction failed: %1</source>
         <translation type="unfinished">语音识别模型解压失败：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="442"/>
+        <location filename="stt_settings_widget.cpp" line="434"/>
         <source>ASR model imported: %1</source>
         <translation type="unfinished">语音识别模型已导入：%1</translation>
     </message>
     <message>
-        <location filename="stt_settings_widget.cpp" line="468"/>
+        <location filename="stt_settings_widget.cpp" line="460"/>
         <source>Hot words saved, reloading speech recognition model...</source>
         <translation type="unfinished">热词已保存，正在重新加载语音识别模型…</translation>
     </message>
@@ -1200,94 +1218,130 @@ Selected:
 <context>
     <name>zenny::VoicePipelineController</name>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="223"/>
-        <location filename="voice_pipeline_controller.cpp" line="421"/>
+        <location filename="voice_pipeline_controller.cpp" line="239"/>
+        <source>Cannot correct selected text while processing.</source>
+        <translation>正在处理其他任务，无法进行AI修正。</translation>
+    </message>
+    <message>
+        <location filename="voice_pipeline_controller.cpp" line="250"/>
+        <source>Could not copy selected text. Select text and try again.</source>
+        <translation>无法复制选中的文本，请先选择文本再试。</translation>
+    </message>
+    <message>
+        <location filename="voice_pipeline_controller.cpp" line="255"/>
+        <source>Correcting selected text with AI...</source>
+        <translation>正在使用AI修正选中文本...</translation>
+    </message>
+    <message>
+        <location filename="voice_pipeline_controller.cpp" line="272"/>
+        <source>AI correction produced no changes.</source>
+        <translation>AI修正没有产生变化。</translation>
+    </message>
+    <message>
+        <location filename="voice_pipeline_controller.cpp" line="282"/>
+        <source>AI correction inserted.</source>
+        <translation>AI修正结果已插入。</translation>
+    </message>
+    <message>
+        <location filename="voice_pipeline_controller.cpp" line="282"/>
+        <source>AI correction inserted.</source>
+        <oldsource>Selection changed; AI correction was not inserted.</oldsource>
+        <translation type="unfinished">选区已发生变化，未插入AI修正结果。</translation>
+    </message>
+    <message>
+        <location filename="voice_pipeline_controller.cpp" line="285"/>
+        <source>Could not verify the selection; AI correction was not inserted.</source>
+        <translation>无法确认选区，未插入AI修正结果。</translation>
+    </message>
+    <message>
+        <location filename="voice_pipeline_controller.cpp" line="294"/>
+        <location filename="voice_pipeline_controller.cpp" line="492"/>
         <source>Recognition is still processing.</source>
         <translation type="unfinished">识别仍在处理中。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="231"/>
+        <location filename="voice_pipeline_controller.cpp" line="302"/>
         <source>Speech recognition model not loaded yet. Please wait or select a model.</source>
         <translation type="unfinished">语音识别模型尚未加载。请等待或选择模型。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="358"/>
+        <location filename="voice_pipeline_controller.cpp" line="429"/>
         <source>Recording...</source>
         <translation type="unfinished">正在录音...</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="363"/>
-        <location filename="voice_pipeline_controller.cpp" line="448"/>
+        <location filename="voice_pipeline_controller.cpp" line="434"/>
+        <location filename="voice_pipeline_controller.cpp" line="519"/>
         <source>Recognizing...</source>
         <translation type="unfinished">识别中...</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="368"/>
+        <location filename="voice_pipeline_controller.cpp" line="439"/>
         <source>Reading focused input context...</source>
         <translation type="unfinished">正在读取聚焦输入上下文...</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="373"/>
+        <location filename="voice_pipeline_controller.cpp" line="444"/>
         <source>Post-processing recognition result...</source>
         <translation type="unfinished">正在后处理识别结果...</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="469"/>
+        <location filename="voice_pipeline_controller.cpp" line="540"/>
         <source>No microphone available</source>
         <translation type="unfinished">没有可用的麦克风</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="484"/>
+        <location filename="voice_pipeline_controller.cpp" line="555"/>
         <source>Microphone format not supported.</source>
         <translation type="unfinished">不支持的麦克风音频格式。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="492"/>
+        <location filename="voice_pipeline_controller.cpp" line="563"/>
         <source>Failed to start microphone</source>
         <translation type="unfinished">无法启动麦克风</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="580"/>
-        <location filename="voice_pipeline_controller.cpp" line="608"/>
+        <location filename="voice_pipeline_controller.cpp" line="651"/>
+        <location filename="voice_pipeline_controller.cpp" line="679"/>
         <source>Speech recognition model load failed: %1</source>
         <translation type="unfinished">语音识别模型加载失败：%1</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="680"/>
+        <location filename="voice_pipeline_controller.cpp" line="751"/>
         <source>ASR engine is busy.</source>
         <translation type="unfinished">ASR 引擎正忙。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="684"/>
+        <location filename="voice_pipeline_controller.cpp" line="755"/>
         <source>Speech recognition model not loaded yet.</source>
         <translation type="unfinished">语音识别模型尚未加载。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="707"/>
+        <location filename="voice_pipeline_controller.cpp" line="778"/>
         <source>Speech recognition model was unloaded.</source>
         <translation type="unfinished">语音识别模型已被卸载。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="752"/>
-        <location filename="voice_pipeline_controller.cpp" line="768"/>
+        <location filename="voice_pipeline_controller.cpp" line="823"/>
+        <location filename="voice_pipeline_controller.cpp" line="839"/>
         <source>OCR provider was unloaded.</source>
         <translation type="unfinished">OCR 服务已卸载。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="791"/>
-        <location filename="voice_pipeline_controller.cpp" line="818"/>
+        <location filename="voice_pipeline_controller.cpp" line="862"/>
+        <location filename="voice_pipeline_controller.cpp" line="889"/>
         <source>OCR engine is busy.</source>
         <translation type="unfinished">OCR 引擎正忙。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="795"/>
-        <location filename="voice_pipeline_controller.cpp" line="822"/>
+        <location filename="voice_pipeline_controller.cpp" line="866"/>
+        <location filename="voice_pipeline_controller.cpp" line="893"/>
         <source>OCR provider is not available.</source>
         <translation type="unfinished">OCR 服务不可用。</translation>
     </message>
     <message>
-        <location filename="voice_pipeline_controller.cpp" line="799"/>
-        <location filename="voice_pipeline_controller.cpp" line="826"/>
+        <location filename="voice_pipeline_controller.cpp" line="870"/>
+        <location filename="voice_pipeline_controller.cpp" line="897"/>
         <source>The image is empty.</source>
         <translation type="unfinished">图片为空。</translation>
     </message>

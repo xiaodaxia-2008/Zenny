@@ -108,6 +108,7 @@ struct AppSettings
     std::string activeMode = "asr_llm_ocr";
     std::string triggerHotkey = "Ctrl+Alt+Space";
     std::string modeSwitchHotkey = "Ctrl+Alt+Enter";
+    std::string revisionHotkey;
     bool useClipboard = false;
     bool copyToClipboard = false;
     bool restoreClipboard = true;
@@ -116,6 +117,9 @@ struct AppSettings
     bool saveAsrAudio = false;
     int pasteDelayMs = 200;
     double overlayOpacity = 0.8;
+    bool overlayPositionSaved = false;
+    int overlayPositionX = 0;
+    int overlayPositionY = 0;
     bool apiServerEnabled = false;
     std::string apiServerHost = "127.0.0.1";
     int apiServerPort = 8766;

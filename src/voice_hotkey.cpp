@@ -1,10 +1,13 @@
 #include "voice_hotkey.h"
 #include "app_config.h"
+#include "hotkey_keys.h"
 #include "logging.h"
+#include "single_key_hotkey.h"
 
 #include <QGuiApplication>
 #include <QHotkey>
 #include <QKeySequence>
+#include <QString>
 
 namespace zenny
 {
@@ -37,12 +40,38 @@ void VoiceHotkey::registerShortcuts()
 
     registerTriggerShortcut();
     registerModeSwitchShortcut();
+    registerRevisionShortcut();
 }
 
 void VoiceHotkey::registerTriggerShortcut()
 {
-    const QKeySequence keys(
-        QString::fromStdString(appConfig().settings.triggerHotkey));
+    const QString rawKeys =
+        QString::fromStdString(appConfig().settings.triggerHotkey).trimmed();
+
+    if (rawKeys.isEmpty()) {
+        SPDLOG_DEBUG("Skipping empty trigger hotkey");
+        return;
+    }
+
+    const QString singleKey = canonicalSingleKeyName(rawKeys);
+    if (!singleKey.isEmpty()) {
+        auto hotkey = std::make_unique<SingleKeyHotkey>(this);
+        connect(hotkey.get(), &SingleKeyHotkey::activated, this,
+                [this]() { emit triggerActivated(); });
+
+        if (hotkey->registerKey(singleKey)) {
+            m_triggerSingleKeyHotkey = std::move(hotkey);
+            SPDLOG_INFO("Trigger hotkey registered: {}",
+                        singleKey.toStdString());
+        }
+        else {
+            SPDLOG_WARN("Failed to register trigger hotkey {}",
+                        rawKeys.toStdString());
+        }
+        return;
+    }
+
+    const QKeySequence keys(rawKeys);
 
     if (keys.isEmpty()) {
         SPDLOG_DEBUG("Skipping empty trigger hotkey");
@@ -64,8 +93,33 @@ void VoiceHotkey::registerTriggerShortcut()
 
 void VoiceHotkey::registerModeSwitchShortcut()
 {
-    const QKeySequence keys(
-        QString::fromStdString(appConfig().settings.modeSwitchHotkey));
+    const QString rawKeys =
+        QString::fromStdString(appConfig().settings.modeSwitchHotkey).trimmed();
+
+    if (rawKeys.isEmpty()) {
+        SPDLOG_DEBUG("Skipping empty mode-switch hotkey");
+        return;
+    }
+
+    const QString singleKey = canonicalSingleKeyName(rawKeys);
+    if (!singleKey.isEmpty()) {
+        auto hotkey = std::make_unique<SingleKeyHotkey>(this);
+        connect(hotkey.get(), &SingleKeyHotkey::activated, this,
+                [this]() { emit modeSwitchActivated(); });
+
+        if (hotkey->registerKey(singleKey)) {
+            m_modeSwitchSingleKeyHotkey = std::move(hotkey);
+            SPDLOG_INFO("Mode-switch hotkey registered: {}",
+                        singleKey.toStdString());
+        }
+        else {
+            SPDLOG_WARN("Failed to register mode-switch hotkey {}",
+                        rawKeys.toStdString());
+        }
+        return;
+    }
+
+    const QKeySequence keys(rawKeys);
 
     if (keys.isEmpty()) {
         SPDLOG_DEBUG("Skipping empty mode-switch hotkey");
@@ -86,11 +140,63 @@ void VoiceHotkey::registerModeSwitchShortcut()
     }
 }
 
+void VoiceHotkey::registerRevisionShortcut()
+{
+    const QString rawKeys =
+        QString::fromStdString(appConfig().settings.revisionHotkey).trimmed();
+    if (rawKeys.isEmpty()) {
+        return;
+    }
+
+    const QString singleKey = canonicalSingleKeyName(rawKeys);
+    if (!singleKey.isEmpty()) {
+        auto hotkey = std::make_unique<SingleKeyHotkey>(this);
+        connect(hotkey.get(), &SingleKeyHotkey::activated, this,
+                &VoiceHotkey::revisionActivated);
+        if (hotkey->registerKey(singleKey)) {
+            m_revisionSingleKeyHotkey = std::move(hotkey);
+        }
+        else {
+            SPDLOG_WARN("Failed to register revision hotkey {}",
+                        rawKeys.toStdString());
+        }
+        return;
+    }
+
+    const QKeySequence keys(rawKeys);
+    if (keys.isEmpty()) {
+        return;
+    }
+    m_revisionHotkey = std::make_unique<QHotkey>(keys, true, this);
+    connect(m_revisionHotkey.get(), &QHotkey::activated, this,
+            &VoiceHotkey::revisionActivated);
+    if (!m_revisionHotkey->isRegistered()) {
+        SPDLOG_WARN("Failed to register revision hotkey {}", keys.toString());
+    }
+}
+
+void VoiceHotkey::reregisterRevisionShortcut()
+{
+    if (m_revisionHotkey) {
+        m_revisionHotkey->setRegistered(false);
+        m_revisionHotkey.reset();
+    }
+    if (m_revisionSingleKeyHotkey) {
+        m_revisionSingleKeyHotkey->unregister();
+        m_revisionSingleKeyHotkey.reset();
+    }
+    registerRevisionShortcut();
+}
+
 void VoiceHotkey::reregisterTriggerShortcut()
 {
     if (m_triggerHotkey) {
         m_triggerHotkey->setRegistered(false);
         m_triggerHotkey.reset();
+    }
+    if (m_triggerSingleKeyHotkey) {
+        m_triggerSingleKeyHotkey->unregister();
+        m_triggerSingleKeyHotkey.reset();
     }
     registerTriggerShortcut();
 }
@@ -101,11 +207,23 @@ void VoiceHotkey::reregisterModeSwitchShortcut()
         m_modeSwitchHotkey->setRegistered(false);
         m_modeSwitchHotkey.reset();
     }
+    if (m_modeSwitchSingleKeyHotkey) {
+        m_modeSwitchSingleKeyHotkey->unregister();
+        m_modeSwitchSingleKeyHotkey.reset();
+    }
     registerModeSwitchShortcut();
 }
 
 void VoiceHotkey::unregisterShortcuts()
 {
+    if (m_revisionHotkey) {
+        m_revisionHotkey->setRegistered(false);
+        m_revisionHotkey.reset();
+    }
+    if (m_revisionSingleKeyHotkey) {
+        m_revisionSingleKeyHotkey->unregister();
+        m_revisionSingleKeyHotkey.reset();
+    }
     if (m_triggerHotkey) {
         m_triggerHotkey->setRegistered(false);
         m_triggerHotkey.reset();
@@ -113,6 +231,14 @@ void VoiceHotkey::unregisterShortcuts()
     if (m_modeSwitchHotkey) {
         m_modeSwitchHotkey->setRegistered(false);
         m_modeSwitchHotkey.reset();
+    }
+    if (m_triggerSingleKeyHotkey) {
+        m_triggerSingleKeyHotkey->unregister();
+        m_triggerSingleKeyHotkey.reset();
+    }
+    if (m_modeSwitchSingleKeyHotkey) {
+        m_modeSwitchSingleKeyHotkey->unregister();
+        m_modeSwitchSingleKeyHotkey.reset();
     }
 }
 

@@ -6,8 +6,10 @@ include(Catch)
 add_executable(ZennyTests
     audio_utils_test.cpp
     clean_text_test.cpp
+    hotkey_keys_test.cpp
     ${PROJECT_SOURCE_DIR}/src/audio_utils.cpp
     ${PROJECT_SOURCE_DIR}/src/clean_text.cpp
+    ${PROJECT_SOURCE_DIR}/src/hotkey_keys.cpp
 )
 
 target_link_libraries(ZennyTests
@@ -24,6 +26,12 @@ target_include_directories(ZennyTests PRIVATE
 )
 
 if(WIN32)
+    target_sources(ZennyTests PRIVATE
+        windows_hotkey_test.cpp
+        ${PROJECT_SOURCE_DIR}/src/windows/native_key_event.cpp
+    )
+    target_link_libraries(ZennyTests PRIVATE Qt6::Gui)
+
     add_custom_command(TARGET ZennyTests
         POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

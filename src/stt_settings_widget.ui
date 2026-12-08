@@ -343,16 +343,6 @@
           </widget>
          </item>
          <item>
-          <widget class="QCheckBox" name="ocrEnglishWordsOnlyCheck">
-           <property name="toolTip">
-            <string>When OCR provides context, filter OCR results: remove Chinese words and keep only English words with 3 or more letters</string>
-           </property>
-           <property name="text">
-            <string>OCR: keep only English words (3+ letters)</string>
-           </property>
-          </widget>
-         </item>
-         <item>
           <widget class="QCheckBox" name="saveAsrAudioCheck">
            <property name="toolTip">
             <string>Save recorded audio to disk for debugging</string>

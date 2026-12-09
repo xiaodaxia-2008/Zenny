@@ -32,3 +32,5 @@ with tempfile.TemporaryDirectory() as tmp:
     result = run("--root", str(root), "--port=12345", "--validate")
     assert result.returncode == 0, result.stderr
     assert "configuration is valid" in result.stdout
+    rejected = run("--root", str(root), "--host", "0.0.0.0", "--no-hotkey")
+    assert rejected.returncode != 0 and "loopback" in rejected.stderr

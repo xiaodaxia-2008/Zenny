@@ -82,7 +82,7 @@ def main():
                 db.execute("INSERT INTO recognitions (text, created_at) VALUES (?, ?)", ("已有记录", "2025-01-02T03:04:05"))
         process = subprocess.Popen(
             [str(executable), "--root", str(root), "--config-file",
-             str(user_config), "--history-file", str(history_file), "--models-dir", str(source_root / "models")])
+             str(user_config), "--history-file", str(history_file), "--models-dir", str(source_root / "models"), "--host", "127.0.0.1"])
         try:
             for _ in range(30):
                 try:

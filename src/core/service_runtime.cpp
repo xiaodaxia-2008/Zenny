@@ -106,13 +106,19 @@ int zenny::core::runService(const ServiceOptions &options,
             }
         };
         boost::asio::io_context context;
-        tcp::acceptor acceptor(
-            context,
-            {boost::asio::ip::make_address("127.0.0.1"), options.port});
+        const auto address =
+            boost::asio::ip::make_address(options.listenAddress);
+        if (!address.is_loopback()) {
+            throw std::invalid_argument(
+                "service listen address must be loopback");
+        }
+        tcp::acceptor acceptor(context, {address, options.port});
         std::counting_semaphore<32> requestSlots(32);
         acceptor.non_blocking(true);
         const std::string allowedHost =
-            "127.0.0.1:" + std::to_string(options.port);
+            (address.is_v6() ? "[" + address.to_string() + "]"
+                             : address.to_string()) +
+            ":" + std::to_string(options.port);
         const std::string allowedLocalhost =
             "localhost:" + std::to_string(options.port);
 
@@ -228,8 +234,8 @@ int zenny::core::runService(const ServiceOptions &options,
             hotkeyError = std::move(error);
         };
         refreshHotkey();
-        std::cout << "ZennyHeadless listening on http://127.0.0.1:"
-                  << options.port << " (config: "
+        std::cout << "ZennyHeadless listening on http://" << allowedHost
+                  << " (config: "
                   << options.configFile.value_or(options.root /
                                                  "zenny-data/config.json")
                   << ")\n";

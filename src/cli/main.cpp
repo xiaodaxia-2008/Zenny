@@ -30,6 +30,8 @@ int parseOptions(int argc, char **argv, zenny::core::ServiceOptions &options)
         app.add_option("--history-file", historyFile, "SQLite history file");
     app.add_option("--port", port, "Loopback HTTP port")
         ->check(CLI::Range(1U, 65535U));
+    app.add_option("--host", options.listenAddress,
+                   "Loopback listen address (default: 127.0.0.1)");
     app.add_flag("--print-state", options.printState,
                  "Load and print public state, then exit");
     app.add_flag("--validate", options.validateOnly,

@@ -13,6 +13,7 @@ struct ServiceOptions
     std::optional<std::filesystem::path> modelsDir;
     std::optional<std::filesystem::path> configFile;
     std::optional<std::filesystem::path> historyFile;
+    std::string listenAddress = "127.0.0.1";
     unsigned short port = 8767;
     bool printState = false;
     bool validateOnly = false;

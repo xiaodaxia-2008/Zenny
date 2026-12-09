@@ -223,7 +223,12 @@ TEST_CASE("Config store persists updates and excludes secrets")
     std::string error;
     REQUIRE(store.load(error));
     REQUIRE_FALSE(store.state().contains("apiServerApiKey"));
+    const auto baseline = store.document();
     REQUIRE(store.applyPatch({{"theme", "dark"}}, error));
+    auto stale = baseline;
+    stale["settings"]["theme"] = "light";
+    REQUIRE_FALSE(store.replaceDocumentIfUnchanged(baseline, stale, error));
+    REQUIRE(store.state().at("theme") == "dark");
     REQUIRE(store.applyPatch({{"theme", "system"}}, error));
     zenny::core::ConfigStore reloaded(defaults, user);
     REQUIRE(reloaded.load(error));

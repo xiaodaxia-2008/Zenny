@@ -18,6 +18,9 @@ public:
     bool save(std::string &error);
     nlohmann::json document() const;
     bool replaceDocument(nlohmann::json document, std::string &error);
+    bool replaceDocumentIfUnchanged(const nlohmann::json &expected,
+                                    nlohmann::json document,
+                                    std::string &error);
     nlohmann::json state() const;
     std::string triggerHotkey() const;
     bool applyPatch(const nlohmann::json &patch, std::string &error);

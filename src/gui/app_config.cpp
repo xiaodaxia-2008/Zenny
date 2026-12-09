@@ -1,8 +1,8 @@
 #include "app_config.h"
 #include "../core/config_store.h"
+#include "json_utils.h"
 #include "logging.h"
 #include "utils.h"
-#include "json_utils.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -35,6 +35,7 @@ bool s_loaded = false;
 bool s_dirty = false;
 QTimer *s_saveTimer = nullptr;
 std::unique_ptr<core::ConfigStore> s_configStore;
+nlohmann::json s_configBaseline;
 
 void scheduleSave()
 {
@@ -84,7 +85,8 @@ void ensureLoaded()
         if (!s_configStore->load(error)) {
             throw std::runtime_error(error);
         }
-        s_config = s_configStore->document().get<AppConfigData>();
+        s_configBaseline = s_configStore->document();
+        s_config = s_configBaseline.get<AppConfigData>();
         SPDLOG_INFO("config: loaded {}", appConfigPath());
 
         // Keep the OCR provider list in sync with the supported engine.
@@ -121,10 +123,14 @@ bool saveAppConfig()
         return false;
     }
     std::string error;
-    if (!s_configStore->replaceDocument(nlohmann::json(s_config), error)) {
+    auto document = nlohmann::json(s_config);
+    if (!s_configStore->replaceDocumentIfUnchanged(s_configBaseline, document,
+                                                   error))
+    {
         SPDLOG_WARN("config: cannot write {}: {}", appConfigPath(), error);
         return false;
     }
+    s_configBaseline = std::move(document);
     s_dirty = false;
     SPDLOG_DEBUG("config: saved {}", appConfigPath());
     return true;

@@ -66,6 +66,26 @@ bool ConfigStore::replaceDocument(nlohmann::json document, std::string &error)
     return true;
 }
 
+bool ConfigStore::replaceDocumentIfUnchanged(const nlohmann::json &expected,
+                                             nlohmann::json document,
+                                             std::string &error)
+{
+    if (!document.is_object()) {
+        error = "configuration document must be an object";
+        return false;
+    }
+    std::lock_guard lock(m_mutex);
+    if (m_config != expected) {
+        error = "configuration changed since it was loaded";
+        return false;
+    }
+    if (!saveLocked(document, error)) {
+        return false;
+    }
+    m_config = std::move(document);
+    return true;
+}
+
 bool ConfigStore::save(std::string &error)
 {
     std::lock_guard lock(m_mutex);

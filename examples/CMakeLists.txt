@@ -17,12 +17,12 @@ add_executable(ZennyPpOcrV6Example
 )
 add_executable(ZennyAudioSegmentExample
     audio_segment_example.cpp
-    ${PROJECT_SOURCE_DIR}/src/audio_utils.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/audio_utils.cpp
 )
 if(WIN32)
     add_executable(ZennyOcrCaptureExample
         ocr_capture_example.cpp
-        ${PROJECT_SOURCE_DIR}/src/utils.cpp
+        ${PROJECT_SOURCE_DIR}/src/gui/utils.cpp
     )
     add_executable(ZennyOcrWinRtExample
         ocr_winrt_example.cpp
@@ -32,17 +32,14 @@ if(WIN32)
     )
 endif()
 add_executable(ZennyLongAudioExample
+    ${PROJECT_SOURCE_DIR}/src/gui/core_streaming_speech_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/core_offline_speech_recognizer.cpp
     long_audio_example.cpp
-    ${PROJECT_SOURCE_DIR}/src/audio_utils.cpp
-    ${PROJECT_SOURCE_DIR}/src/app_config.cpp
-    ${PROJECT_SOURCE_DIR}/src/json_utils.cpp
-    ${PROJECT_SOURCE_DIR}/src/speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/utils.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/offline_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/online_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/sense_voice_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/funasr_nano_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/streaming_paraformer_speech_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/audio_utils.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/app_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/json_utils.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/speech_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/utils.cpp
     ${PROJECT_SOURCE_DIR}/resources/misc/config.json
 )
 qt_add_resources(ZennyLongAudioExample "long_audio_resources"
@@ -53,17 +50,14 @@ qt_add_resources(ZennyLongAudioExample "long_audio_resources"
 )
 
 add_executable(ZennyLongAudioBenchmark
+    ${PROJECT_SOURCE_DIR}/src/gui/core_streaming_speech_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/core_offline_speech_recognizer.cpp
     long_audio_benchmark.cpp
-    ${PROJECT_SOURCE_DIR}/src/audio_utils.cpp
-    ${PROJECT_SOURCE_DIR}/src/app_config.cpp
-    ${PROJECT_SOURCE_DIR}/src/json_utils.cpp
-    ${PROJECT_SOURCE_DIR}/src/speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/utils.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/offline_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/online_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/sense_voice_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/funasr_nano_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/streaming_paraformer_speech_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/audio_utils.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/app_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/json_utils.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/speech_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/utils.cpp
     ${PROJECT_SOURCE_DIR}/resources/misc/config.json
 )
 qt_add_resources(ZennyLongAudioBenchmark "long_audio_benchmark_resources"
@@ -74,18 +68,15 @@ qt_add_resources(ZennyLongAudioBenchmark "long_audio_benchmark_resources"
 )
 
 add_executable(ZennyMeetingDiarizationExample
+    ${PROJECT_SOURCE_DIR}/src/gui/core_streaming_speech_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/core_offline_speech_recognizer.cpp
     meeting_diarization_example.cpp
-    ${PROJECT_SOURCE_DIR}/src/audio_utils.cpp
-    ${PROJECT_SOURCE_DIR}/src/app_config.cpp
-    ${PROJECT_SOURCE_DIR}/src/json_utils.cpp
-    ${PROJECT_SOURCE_DIR}/src/speaker_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/utils.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/offline_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/online_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/sense_voice_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/funasr_nano_speech_recognizer.cpp
-    ${PROJECT_SOURCE_DIR}/src/recognizers/streaming_paraformer_speech_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/audio_utils.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/app_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/json_utils.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/speaker_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/speech_recognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/gui/utils.cpp
     ${PROJECT_SOURCE_DIR}/resources/misc/config.json
 )
 qt_add_resources(ZennyMeetingDiarizationExample "meeting_diarization_resources"
@@ -148,40 +139,11 @@ if(WIN32)
     target_compile_definitions(ZennyOcrWinRtExample PRIVATE SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_TRACE)
 endif()
 
-if(ZENNY_PPOCRV6_OPENCV_TARGETS AND NOT TARGET Clipper2::Clipper2)
-    find_package(Clipper2 CONFIG REQUIRED)
-endif()
-
-target_link_libraries(ZennyPpOcrV6Example PRIVATE Qt6::Core Qt6::Gui)
+target_link_libraries(ZennyPpOcrV6Example PRIVATE zenny_core)
 target_include_directories(ZennyPpOcrV6Example PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(ZennyPpOcrV6Example PRIVATE
     ZENNY_PPOCRV6_MODEL_DIR="${PROJECT_SOURCE_DIR}/models/ppocrv6_small"
 )
-if(ZENNY_PPOCRV6_ORT_TARGET)
-    target_compile_definitions(ZennyPpOcrV6Example PRIVATE HAVE_ONNXRUNTIME)
-    target_link_libraries(ZennyPpOcrV6Example PRIVATE
-        ${ZENNY_PPOCRV6_ORT_TARGET})
-    if(WIN32)
-        add_custom_command(TARGET ZennyPpOcrV6Example POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_RUNTIME_DLLS:ZennyPpOcrV6Example>
-            $<TARGET_FILE_DIR:ZennyPpOcrV6Example>
-            COMMAND_EXPAND_LISTS
-        )
-    endif()
-endif()
-if(ZENNY_PPOCRV6_OPENCV_TARGETS)
-    target_compile_definitions(ZennyPpOcrV6Example PRIVATE HAVE_OPENCV)
-    target_link_libraries(ZennyPpOcrV6Example PRIVATE
-        ${ZENNY_PPOCRV6_OPENCV_TARGETS}
-        Clipper2::Clipper2)
-    if(WIN32)
-        add_custom_command(TARGET ZennyPpOcrV6Example POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${ZENNY_OPENCV_WORLD_DLL}"
-            $<TARGET_FILE_DIR:ZennyPpOcrV6Example>)
-    endif()
-endif()
 
 if(WIN32)
     target_link_libraries(ZennyWinRtSpeechExample
@@ -192,6 +154,7 @@ endif()
 
 target_link_libraries(ZennyAudioSegmentExample
     PRIVATE
+    zenny_core
     Qt6::Core
     Qt6::Multimedia
     spdlog::spdlog_header_only
@@ -204,6 +167,7 @@ target_include_directories(ZennyAudioSegmentExample PRIVATE
 
 target_link_libraries(ZennyLongAudioExample
     PRIVATE
+    zenny_core
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
@@ -220,6 +184,7 @@ target_include_directories(ZennyLongAudioExample PRIVATE
 
 target_link_libraries(ZennyLongAudioBenchmark
     PRIVATE
+    zenny_core
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
@@ -236,6 +201,7 @@ target_include_directories(ZennyLongAudioBenchmark PRIVATE
 
 target_link_libraries(ZennyMeetingDiarizationExample
     PRIVATE
+    zenny_core
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets

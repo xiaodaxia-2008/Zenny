@@ -1,0 +1,38 @@
+# /// script
+# requires-python = ">=3.11"
+# ///
+import json, pathlib, subprocess, time, urllib.request, wave, io, sys, tempfile, shutil, socket
+
+executable = pathlib.Path(sys.argv[1]).resolve()
+source = pathlib.Path(sys.argv[2]).resolve()
+models = pathlib.Path(sys.argv[3]).resolve()
+with socket.socket() as sock:
+    sock.bind(('127.0.0.1', 0))
+    port = sock.getsockname()[1]
+temporary = tempfile.TemporaryDirectory(prefix='zenny-melo-')
+root = pathlib.Path(temporary.name)
+config = root / 'resources' / 'misc'
+config.mkdir(parents=True)
+shutil.copy2(source / 'resources' / 'misc' / 'config.json', config / 'config.json')
+url = f'http://127.0.0.1:{port}'
+proc = subprocess.Popen([str(executable), '--root', str(root), '--models-dir', str(models), '--port', str(port), '--no-hotkey'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+try:
+    for _ in range(80):
+        try:
+            with urllib.request.urlopen(url + '/health', timeout=1):
+                pass
+            break
+        except OSError:
+            time.sleep(.1)
+    payload = json.dumps({'text': '你好，这是语音合成测试。', 'provider': 'melo'}).encode()
+    req = urllib.request.Request(url + '/api/speech', payload, {'Content-Type':'application/json'}, method='POST')
+    with urllib.request.urlopen(req, timeout=120) as response:
+        wav = response.read()
+    with wave.open(io.BytesIO(wav)) as audio:
+        assert audio.getnchannels() == 1 and audio.getsampwidth() == 2
+        assert audio.getframerate() > 0 and audio.getnframes() > audio.getframerate() // 4
+        print('MeloTTS WAV:', audio.getframerate(), 'Hz,', audio.getnframes(), 'frames')
+finally:
+    proc.terminate()
+    proc.wait(timeout=10)
+    temporary.cleanup()

@@ -73,6 +73,25 @@ Click "Recognize File" on the toolbar or select it from the menu to import audio
 
 ## Development
 
+### Qt-independent Core and Headless API
+
+The configuration, application API, platform service contracts, and HTTP
+client under `src/core` do not depend on Qt. `ZennyHeadless` can be built as a
+standalone loopback HTTP service for the exposed configuration allowlist. See
+the [Headless API documentation](docs/headless-api.md) for routes, data paths,
+CLI options, and limits. The CLI runs without Qt and supports SenseVoice,
+FunASR Nano and streaming Paraformer speech recognition, PP-OCRv6 image
+recognition, microphone recording, and local MeloTTS. Windows supports the
+configured recording shortcut.
+FFmpeg must be on PATH for MP3, M4A and other non-PCM16 WAV inputs.
+
+```powershell
+cmake --preset windows-static -S headless
+cmake --build build/headless
+build\headless\ZennyHeadless.exe --root . --validate
+build\headless\ZennyHeadless.exe --root . --port 8767
+```
+
 ### Project Structure
 
 ```

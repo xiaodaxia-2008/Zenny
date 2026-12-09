@@ -1,5 +1,5 @@
-#include "audio_utils.h"
-#include "logging.h"
+#include "gui/audio_utils.h"
+#include "../src/gui/logging.h"
 
 #include <QCoreApplication>
 #include <QDateTime>

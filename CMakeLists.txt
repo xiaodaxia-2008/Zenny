@@ -17,64 +17,12 @@ project(Zenny VERSION 0.17.0 DESCRIPTION "Voice input method")
 
 include(GNUInstallDirs)
 
-find_package(Qt6 CONFIG REQUIRED COMPONENTS Widgets Core Gui Multimedia Network Svg Sql WebSockets LinguistTools)
+find_package(Qt6 CONFIG REQUIRED COMPONENTS Widgets Core Gui Multimedia Network Svg WebSockets Concurrent LinguistTools)
 find_package(LibArchive REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
-# Clipper2 is only needed by the PP-OCRv6 polygon post-processing path,
-# which is enabled when both onnxruntime and OpenCV are available.
+# Clipper2 is needed by PP-OCRv6 polygon post-processing.
 find_package(Clipper2 CONFIG QUIET)
-
-if(WIN32)
-    include(cmake/OnnxRuntimeRelease.cmake OPTIONAL)
-    include(cmake/OpenCvRelease.cmake OPTIONAL)
-else()
-    find_package(onnxruntime CONFIG QUIET)
-    if(NOT TARGET onnxruntime
-       AND NOT TARGET onnxruntime::onnxruntime
-       AND NOT TARGET ONNXRuntime::onnxruntime)
-        include(cmake/OnnxRuntimeRelease.cmake OPTIONAL)
-    endif()
-    find_package(OpenCV QUIET COMPONENTS core imgproc)
-endif()
-
-# Normalize package-specific dependency names for the cross-platform provider.
-set(ZENNY_PPOCRV6_ORT_TARGET "")
-if(TARGET onnxruntime)
-    set(ZENNY_PPOCRV6_ORT_TARGET onnxruntime)
-elseif(TARGET onnxruntime::onnxruntime)
-    set(ZENNY_PPOCRV6_ORT_TARGET onnxruntime::onnxruntime)
-elseif(TARGET ONNXRuntime::onnxruntime)
-    set(ZENNY_PPOCRV6_ORT_TARGET ONNXRuntime::onnxruntime)
-elseif(onnxruntime_FOUND AND onnxruntime_LIBRARIES)
-    add_library(zenny_onnxruntime INTERFACE)
-    if(onnxruntime_INCLUDE_DIRS)
-        target_include_directories(zenny_onnxruntime INTERFACE
-            ${onnxruntime_INCLUDE_DIRS})
-    endif()
-    target_link_libraries(zenny_onnxruntime INTERFACE
-        ${onnxruntime_LIBRARIES})
-    set(ZENNY_PPOCRV6_ORT_TARGET zenny_onnxruntime)
-endif()
-
-if(NOT ZENNY_PPOCRV6_OPENCV_TARGETS)
-    if(ZENNY_OPENCV_FOUND)
-        set(ZENNY_PPOCRV6_OPENCV_TARGETS zenny_opencv_world)
-    elseif(TARGET OpenCV::opencv_core AND TARGET OpenCV::opencv_imgproc)
-        set(ZENNY_PPOCRV6_OPENCV_TARGETS
-            OpenCV::opencv_core OpenCV::opencv_imgproc)
-    elseif(TARGET opencv_core AND TARGET opencv_imgproc)
-        set(ZENNY_PPOCRV6_OPENCV_TARGETS opencv_core opencv_imgproc)
-    elseif(OpenCV_FOUND AND OpenCV_LIBS)
-        add_library(zenny_opencv INTERFACE)
-        if(OpenCV_INCLUDE_DIRS)
-            target_include_directories(zenny_opencv INTERFACE
-                ${OpenCV_INCLUDE_DIRS})
-        endif()
-        target_link_libraries(zenny_opencv INTERFACE ${OpenCV_LIBS})
-        set(ZENNY_PPOCRV6_OPENCV_TARGETS zenny_opencv)
-    endif()
-endif()
 
 include(FetchContent)
 FetchContent_Declare(QHotkey
@@ -103,8 +51,7 @@ FetchContent_MakeAvailable(QCoro)
 
 # Clipper2 is required by PP-OCRv6 polygon post-processing. Prefer a system
 # package (vcpkg on Windows); otherwise fetch the upstream sources.
-if(ZENNY_PPOCRV6_ORT_TARGET AND ZENNY_PPOCRV6_OPENCV_TARGETS
-   AND NOT TARGET Clipper2::Clipper2)
+if(NOT TARGET Clipper2::Clipper2)
     FetchContent_Declare(Clipper2
         URL https://codeload.github.com/AngusJohnson/Clipper2/zip/refs/tags/Clipper2_1.5.4
         SOURCE_SUBDIR CPP
@@ -122,6 +69,7 @@ endif()
 
 include(cmake/QtDeploy.cmake)
 include(cmake/SherpaOnnxRelease.cmake)
+include(cmake/OnnxRuntimeHeaders.cmake)
 include(cmake/GitInfo.cmake)
 include(cmake/ModelDownload.cmake)
 
@@ -146,7 +94,7 @@ if(UNIX AND NOT APPLE)
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     set(CPACK_DEBIAN_PACKAGE_DEPENDS
-        "ffmpeg, libqt6multimedia6, libqt6svg6, libqt6sql6-sqlite, libqt6websockets6, libarchive13, libopencv-core410, libopencv-imgproc410, libxtst6")
+        "ffmpeg, libqt6multimedia6, libqt6svg6, libqt6sql6-sqlite, libqt6websockets6, libarchive13, libxtst6")
 else()
     set(CPACK_GENERATOR "NSIS")
 endif()

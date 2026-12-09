@@ -1,4 +1,4 @@
-set(ZENNY_SHERPA_ONNX_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_parties/sherpa-onnx")
+set(ZENNY_SHERPA_ONNX_DIR "${CMAKE_CURRENT_LIST_DIR}/../third_parties/sherpa-onnx")
 
 if(CMAKE_BUILD_TYPE MATCHES "Debug")
     set(ZENNY_SHERPA_ONNX_CONFIG "Debug")
@@ -31,13 +31,7 @@ set(ZENNY_SHERPA_ONNX_INCLUDE_DIR
     "${ZENNY_SHERPA_ONNX_DIR}/include")
 
 if(NOT EXISTS "${ZENNY_SHERPA_ONNX_PACKAGE}")
-    set(ZENNY_SHERPA_ONNX_URL
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.3/${ZENNY_SHERPA_ONNX_PACKAGE_NAME}.tar.bz2")
-    message(STATUS "Downloading sherpa-onnx from ${ZENNY_SHERPA_ONNX_URL}")
-    file(DOWNLOAD "${ZENNY_SHERPA_ONNX_URL}"
-         "${ZENNY_SHERPA_ONNX_PACKAGE}"
-         SHOW_PROGRESS)
-    message(STATUS "Downloaded to ${ZENNY_SHERPA_ONNX_PACKAGE}")
+    message(FATAL_ERROR "Missing sherpa-onnx static release archive: ${ZENNY_SHERPA_ONNX_PACKAGE}")
 endif()
 
 if(NOT EXISTS "${ZENNY_SHERPA_ONNX_ROOT}")

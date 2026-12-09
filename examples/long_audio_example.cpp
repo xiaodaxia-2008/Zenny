@@ -1,7 +1,7 @@
-#include "app_config.h"
-#include "audio_utils.h"
-#include "logging.h"
-#include "speech_recognizer.h"
+#include "../src/gui/speech_recognizer.h"
+#include "gui/app_config.h"
+#include "gui/audio_utils.h"
+#include "../src/gui/logging.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -40,7 +40,8 @@ void runTranscription(const QString &presetId, const QString &audioPath)
 
     auto decoded = zenny::decodeAudioFileToPcm16(audioPath);
     if (!decoded) {
-        SPDLOG_ERROR("Failed to decode audio file: {}", decoded.error().toStdString());
+        SPDLOG_ERROR("Failed to decode audio file: {}",
+                     decoded.error().toStdString());
         return;
     }
 
@@ -49,13 +50,16 @@ void runTranscription(const QString &presetId, const QString &audioPath)
                 decoded->sampleRate, decoded->channels);
 
     // Create speech recognizer from preset using Zenny top-level factory
-    auto recognizerExpected = zenny::SpeechRecognizer::createFromPreset(preset, nullptr, true);
+    auto recognizerExpected =
+        zenny::SpeechRecognizer::createFromPreset(preset, nullptr, true);
     if (!recognizerExpected) {
-        SPDLOG_ERROR("Failed to create recognizer: {}", recognizerExpected.error().toStdString());
+        SPDLOG_ERROR("Failed to create recognizer: {}",
+                     recognizerExpected.error().toStdString());
         return;
     }
 
-    std::unique_ptr<zenny::SpeechRecognizer> recognizer = std::move(*recognizerExpected);
+    std::unique_ptr<zenny::SpeechRecognizer> recognizer =
+        std::move(*recognizerExpected);
 
     QString recognizedText;
     QObject::connect(recognizer.get(), &zenny::SpeechRecognizer::resultChanged,
@@ -66,7 +70,8 @@ void runTranscription(const QString &presetId, const QString &audioPath)
                      });
 
     // Feed audio and finish (triggers VAD/silence segmenting and decoding)
-    recognizer->acceptPcm16(decoded->pcm16, decoded->sampleRate, decoded->channels);
+    recognizer->acceptPcm16(decoded->pcm16, decoded->sampleRate,
+                            decoded->channels);
     recognizer->finish();
 
     SPDLOG_INFO("Result:\n{}\n", recognizedText.toStdString());
@@ -78,18 +83,16 @@ int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
 
-    const QString meetingPath = QDir::current().filePath("data/audio/meeting.m4a");
-    const QString fiberartPath = QDir::current().filePath("data/audio/fiberart.m4a");
+    const QString meetingPath =
+        QDir::current().filePath("data/audio/meeting.m4a");
+    const QString fiberartPath =
+        QDir::current().filePath("data/audio/fiberart.m4a");
 
     const std::vector<std::string> presetIds = {
         "sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
-        "funasr-nano-int8-2025-12-30"
-    };
+        "funasr-nano-int8-2025-12-30"};
 
-    const std::vector<QString> audioFiles = {
-        fiberartPath,
-        meetingPath
-    };
+    const std::vector<QString> audioFiles = {fiberartPath, meetingPath};
 
     for (const auto &presetId : presetIds) {
         for (const auto &audioPath : audioFiles) {

@@ -1,4 +1,4 @@
-#include "logging.h"
+#include "../src/gui/logging.h"
 
 #include <sherpa-onnx/c-api/c-api.h>
 

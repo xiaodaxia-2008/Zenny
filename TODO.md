@@ -1,0 +1,41 @@
+# Qt-Independent Core Migration TODO
+
+The migration is not complete. The current headless service and core interfaces are foundations only; the existing Qt application still owns several runtime service paths.
+
+## Shared Configuration and API
+
+- [x] Connect the Qt application configuration loader and updates to the shared ConfigStore and ApplicationApi.
+- [x] Preserve the Qt typed settings, migration behavior, persistence, defaults, and secrets handling while routing disk access through the shared store.
+- [x] Make headless configuration/default-file behavior explicit and verify first-write behavior against an absent user file.
+- [ ] Add integration tests covering configuration changes through both Qt and headless entry points. Headless endpoint coverage and Qt compilation pass; a Qt runtime configuration test remains.
+
+## Service Runtime Migration
+
+- [x] Route LLM completion, settings assistant, and model-catalog queries through the Qt-independent `CprHttpClient`; preserve headers, a 60-second timeout, HTTP/error handling, and original-text fallback. Model downloads use the core downloader and Edge TTS has its own core WebSocket transport.
+- [x] Add Qt-independent PP-OCRv6 inference to the CLI (`POST /api/ocr`) with PNG/JPEG/BMP input and text bounding boxes.
+- [x] Add a Qt-independent ASR service for SenseVoice, FunASR Nano and streaming Paraformer to the CLI, including configured hotwords, punctuation, VAD/silence segmentation, model selection and WAV/FFmpeg audio decoding.
+- [x] Adapt the Qt ASR recording and file-recognition flows to the shared core ASR service. Physical microphone and GUI workflow validation remain outstanding.
+- [x] Move Edge and Melo TTS synthesis into the Qt-independent core and adapt GUI playback.
+- [x] Migrate default OCR context noise filtering to the core and use it from GUI and CLI.
+- [x] Route GUI file audio decoding through the shared core native/FFmpeg decoder, preserving source sample rate and channels. AAC stereo and a 601-second file are covered; FFmpeg remains an external executable for formats unsupported by miniaudio.
+- [ ] Unify GUI and CLI HTTP service implementations and their supported operations.
+- [ ] Complete core desktop hotkeys for Linux and macOS and context capture for macOS and native Wayland. Linux X11/Xwayland combination hotkeys support registration; WSLg registration and conflict handling pass, but injected key events did not reach the callback. Modifier-only hotkeys and native Wayland remain unsupported. Linux X11/Xwayland capture has been exercised with a WSLg test window; other X11 desktops remain to be validated.
+- [x] Integrate MiniaudioCapture into the active recording path, including PCM16 format, lifecycle, callback handoff, and error reporting. Device selection remains the platform default until an explicit selector is added.
+- [ ] Keep OS-specific hotkey and text-integration implementations behind the core interfaces, with platform sources selected by CMake rather than platform macros in shared source.
+- [x] Keep Qt dynamically linked and vcpkg-managed dependencies statically linked with the selected x64-windows-static-md triplet.
+
+## Headless Service
+
+- [x] Complete and document the supported headless API operations needed by clients: state/config reads, validated updates, reset with explicit confirmation, and tool discovery.
+- [x] Implement request limits, timeout behavior, loopback binding, Host/origin checks, malformed-request handling, bounded concurrent request handling, and precise JSON media-type validation.
+- [x] Add automated socket-level endpoint tests, including valid and invalid configuration updates, origin rejection, secret filtering, and reset behavior.
+- [x] Ensure secrets are never returned or accepted by the exposed configuration allowlist; document service startup, data-root, and loopback requirements.
+
+## Verification and Completion
+
+- [x] Build the full Qt application and the standalone CLI/headless target from the configured build directories. A clean-directory rebuild remains release validation.
+- [x] Run all existing tests plus the new core API reset test. Socket-level endpoint coverage remains.
+- [ ] Exercise OCR, ASR, TTS, recording, networking, configuration, and UI workflows to confirm behavior is preserved. Automated configuration/headless and core tests pass; hardware/model-dependent workflows remain.
+- [x] Confirm the headless core and executable do not include or link Qt; inspect the executable dependency tree as part of verification.
+- [x] Update user/developer documentation with the current architecture, build instructions, API contract, and remaining platform limitations.
+- [x] Stage changes after successful compilation as required by AGENTS.md. Commit creation remains an explicit release action.

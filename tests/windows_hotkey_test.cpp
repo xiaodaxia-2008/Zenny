@@ -1,4 +1,5 @@
-#include "hotkey_keys.h"
+#include "../src/core/desktop_text_input.h"
+#include "../src/gui/hotkey_keys.h"
 
 #include <QKeyEvent>
 #include <QString>
@@ -19,6 +20,15 @@ QString nativeSingleKeyName(int key, quint32 nativeVirtualKey,
 }
 
 } // namespace
+
+TEST_CASE("Windows core text input rejects invalid UTF-8")
+{
+    REQUIRE(zenny::core::typeTextToActiveWindow(""));
+    const auto result =
+        zenny::core::typeTextToActiveWindow(std::string("\xff", 1));
+    REQUIRE_FALSE(result);
+    REQUIRE(result.error() == "text is not valid UTF-8");
+}
 
 TEST_CASE("Windows Qt modifier events preserve single-key identity")
 {

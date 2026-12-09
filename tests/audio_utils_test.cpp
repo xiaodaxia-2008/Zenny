@@ -1,4 +1,4 @@
-#include "audio_utils.h"
+#include "gui/audio_utils.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -80,6 +80,38 @@ TEST_CASE("decodeAudioDataToPcm16 decodes WAV from memory", "[audio_utils]")
     REQUIRE(decoded->pcm16 == sourcePcm);
 }
 
+TEST_CASE("GUI file decoding preserves AAC sample rate and channels",
+          "[audio_utils]")
+{
+    QTemporaryDir tempDir;
+    REQUIRE(tempDir.isValid());
+    const auto path = tempDir.filePath("stereo.m4a");
+    REQUIRE(
+        zenny::savePcm16ToM4a(QByteArray(44100 * 2 * 2, '\0'), 44100, 2, path));
+    const auto decoded = zenny::decodeAudioFileToPcm16(path);
+    REQUIRE(decoded.has_value());
+    REQUIRE(decoded->sampleRate == 44100);
+    REQUIRE(decoded->channels == 2);
+    REQUIRE(decoded->pcm16.size() >= 44100 * 2 * 2);
+}
+
+TEST_CASE("GUI file decoding accepts audio longer than API limit",
+          "[audio_utils]")
+{
+    QTemporaryDir tempDir;
+    REQUIRE(tempDir.isValid());
+    const auto path = tempDir.filePath("long.m4a");
+    constexpr int rate = 8000;
+    constexpr int seconds = 601;
+    REQUIRE(zenny::savePcm16ToM4a(QByteArray(rate * seconds * 2, '\0'), rate, 1,
+                                  path));
+    const auto decoded = zenny::decodeAudioFileToPcm16(path, 120000);
+    REQUIRE(decoded.has_value());
+    REQUIRE(decoded->sampleRate == rate);
+    REQUIRE(decoded->channels == 1);
+    REQUIRE(decoded->pcm16.size() >= rate * seconds * 2);
+}
+
 TEST_CASE("segmentAudioBySilence", "[audio_utils]")
 {
     SECTION("short audio below limit stays single segment")
@@ -112,16 +144,15 @@ TEST_CASE("findSilenceSplits thresholds", "[audio_utils]")
 {
     const std::vector<float> tenFrames(10 * 30, 0.0F);
     const std::vector<float> elevenFrames(11 * 30, 0.0F);
-    REQUIRE(zenny::findSilenceSplits(tenFrames, sampleRate, 30, 305, 0.1F)
-                .empty());
     REQUIRE(
-        zenny::findSilenceSplits(elevenFrames, sampleRate, 30, 305, 0.1F)
-            .size() == 1);
+        zenny::findSilenceSplits(tenFrames, sampleRate, 30, 305, 0.1F).empty());
+    REQUIRE(zenny::findSilenceSplits(elevenFrames, sampleRate, 30, 305, 0.1F)
+                .size() == 1);
 }
 
 TEST_CASE("findBestSilenceSplit returns first valid index", "[audio_utils]")
 {
     const std::vector<float> tenFrames(10 * 30, 0.0F);
     REQUIRE(zenny::findBestSilenceSplit(tenFrames, sampleRate, 10 * 30 + 1,
-                                            11 * 30, 30, 300, 0.1F) == 0);
+                                        11 * 30, 30, 300, 0.1F) == 0);
 }

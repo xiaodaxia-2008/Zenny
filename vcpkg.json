@@ -11,9 +11,13 @@
     "boost-asio",
     "boost-beast",
     "boost-system",
+    "cli11",
+    "utf8proc",
     "miniaudio",
     "cpr",
     "catch2",
-    "clipper2"
+    "clipper2",
+    "leptonica",
+    "sqlite3"
   ]
 }

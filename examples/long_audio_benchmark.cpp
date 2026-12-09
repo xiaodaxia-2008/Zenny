@@ -1,7 +1,7 @@
-#include "app_config.h"
-#include "audio_utils.h"
-#include "logging.h"
-#include "speech_recognizer.h"
+#include "../src/gui/speech_recognizer.h"
+#include "gui/app_config.h"
+#include "gui/audio_utils.h"
+#include "../src/gui/logging.h"
 
 #include <sherpa-onnx/c-api/c-api.h>
 
@@ -174,8 +174,7 @@ QString runBaseline(const zenny::AsrPreset &preset, const QByteArray &pcm16,
     auto recognizer = std::move(*recognizerExpected);
 
     QString text;
-    QObject::connect(recognizer.get(),
-                     &zenny::SpeechRecognizer::resultChanged,
+    QObject::connect(recognizer.get(), &zenny::SpeechRecognizer::resultChanged,
                      [&text](const QString &t, bool isFinal) {
                          if (isFinal) {
                              text = t;
@@ -209,8 +208,7 @@ QString runSmartMergedVad(const zenny::AsrPreset &preset,
     auto recognizer = std::move(*recognizerExpected);
 
     QString piece;
-    QObject::connect(recognizer.get(),
-                     &zenny::SpeechRecognizer::resultChanged,
+    QObject::connect(recognizer.get(), &zenny::SpeechRecognizer::resultChanged,
                      [&piece](const QString &t, bool isFinal) {
                          if (isFinal) {
                              piece = t;

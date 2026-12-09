@@ -1,5 +1,5 @@
-#include "logging.h"
-#include "utils.h"
+#include "../src/gui/logging.h"
+#include "../src/gui/utils.h"
 
 #include <QCursor>
 #include <QDateTime>

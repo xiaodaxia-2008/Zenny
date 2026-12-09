@@ -1,0 +1,1061 @@
+#include "service_runtime.h"
+#include "asr_config_json.h"
+#include "core/application_api.h"
+#include "core/asr_service.h"
+#include "core/audio_decode.h"
+#include "core/config_store.h"
+#include "core/desktop_hotkey.h"
+#include "core/edge_tts.h"
+#include "core/ffmpeg_decode.h"
+#include "core/http_request_parser.h"
+#include "core/llm_service.h"
+#include "core/ocr_service.h"
+#include "core/recognition_history.h"
+#include "core/recording_service.h"
+#include "core/screen_capture.h"
+#include "core/speaker_embedding.h"
+#include "core/text_filter.h"
+#include "core/tts_service.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <boost/asio.hpp>
+#include <boost/beast.hpp>
+#include <cctype>
+#include <chrono>
+#include <csignal>
+#include <format>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <semaphore>
+#include <thread>
+#include <vector>
+
+namespace beast = boost::beast;
+namespace http = beast::http;
+using tcp = boost::asio::ip::tcp;
+using zenny::core::isJsonContentType;
+
+int zenny::core::runService(const ServiceOptions &options,
+                            const std::function<bool()> &stopRequested)
+{
+    std::string error;
+    zenny::core::ConfigStore store(
+        options.root / "resources/misc/config.json",
+        options.configFile.value_or(options.root / "zenny-data/config.json"));
+    if (!store.load(error)) {
+        std::cerr << error << '\n';
+        return 1;
+    }
+
+    zenny::core::ApplicationApi api(
+        [&store] { return store.state(); },
+        [&store](const nlohmann::json &patch) {
+            std::string message;
+            const bool ok = store.applyPatch(patch, message);
+            if (!ok) {
+                return zenny::core::ApiResult(std::unexpected(message));
+            }
+            return zenny::core::ApiResult(
+                zenny::core::ApiResponse{message, store.state()});
+        },
+        [&store] {
+            std::string message;
+            const bool ok = store.reset(message);
+            if (!ok) {
+                return zenny::core::ApiResult(std::unexpected(message));
+            }
+            return zenny::core::ApiResult(
+                zenny::core::ApiResponse{message, store.state()});
+        });
+
+    if (options.printState) {
+        std::cout << store.state().dump(2) << '\n';
+        return 0;
+    }
+    if (options.validateOnly) {
+        std::cout << "configuration is valid\n";
+        return 0;
+    }
+
+    try {
+        const auto configPath = options.configFile.value_or(
+            options.root / "zenny-data/config.json");
+        const auto historyPath = options.historyFile.value_or(
+            configPath.parent_path() / "history.db");
+        auto history = zenny::core::RecognitionHistory::open(historyPath);
+        if (!history) {
+            throw std::runtime_error("Cannot open history: " + history.error());
+        }
+        const auto saveHistory = [&](const std::string &text) {
+            if (text.empty()) {
+                return;
+            }
+            const auto now = std::chrono::floor<std::chrono::seconds>(
+                std::chrono::system_clock::now());
+            const auto saved =
+                (*history)->add(text, std::format("{:%FT%TZ}", now));
+            if (!saved) {
+                std::cerr << "history: " << saved.error() << '\n';
+            }
+        };
+        boost::asio::io_context context;
+        tcp::acceptor acceptor(
+            context,
+            {boost::asio::ip::make_address("127.0.0.1"), options.port});
+        std::counting_semaphore<32> requestSlots(32);
+        acceptor.non_blocking(true);
+        const std::string allowedHost =
+            "127.0.0.1:" + std::to_string(options.port);
+        const std::string allowedLocalhost =
+            "localhost:" + std::to_string(options.port);
+
+        struct Worker
+        {
+            std::thread thread;
+            std::shared_ptr<std::atomic_bool> finished;
+        };
+
+        std::vector<Worker> workers;
+        std::mutex asrMutex;
+        std::unique_ptr<zenny::core::AsrService> asrService;
+        nlohmann::json asrConfig;
+        auto ensureAsr = [&]() -> zenny::core::AsrService & {
+            const auto config = store.document();
+            const auto &settings = config.at("settings");
+            const auto id = settings.at("asrProviderId").get<std::string>();
+            const nlohmann::json signature = {
+                {"id", id},
+                {"preset", config.at("asrPresets").at(id)},
+                {"hotwords",
+                 settings.value("hotwords", nlohmann::json::array())}};
+            if (!asrService || signature != asrConfig) {
+                if (asrService && asrService->streaming()) {
+                    throw std::runtime_error("finish the active stream before "
+                                             "changing the ASR model");
+                }
+                auto next = std::make_unique<zenny::core::AsrService>(
+                    zenny::core::asrConfigFromJson(
+                        config,
+                        options.modelsDir.value_or(options.root / "models")));
+                asrService = std::move(next);
+                asrConfig = signature;
+            }
+            return *asrService;
+        };
+        std::mutex speakerMutex;
+        std::unique_ptr<zenny::core::SpeakerEmbedding> speaker;
+        zenny::core::OcrModelCache ocrService;
+        const auto ocrModelDir =
+            options.modelsDir.value_or(options.root / "models") /
+            "ppocrv6_small";
+        zenny::core::TtsModelCache ttsService;
+        const auto configDocument = store.document();
+        zenny::core::RecordingService recording;
+        std::mutex resultMutex;
+        std::string lastText;
+        std::string lastError;
+        auto finishRecording = [&]() {
+            auto samples = recording.stop();
+            if (!samples) {
+                return samples.error();
+            }
+            try {
+                std::lock_guard lock(asrMutex);
+                auto text = ensureAsr().transcribePcm(*samples, 16000);
+                saveHistory(text);
+                std::lock_guard resultLock(resultMutex);
+                lastText = std::move(text);
+                lastError.clear();
+                return std::string{};
+            }
+            catch (const std::exception &e) {
+                std::lock_guard resultLock(resultMutex);
+                lastError = e.what();
+                return lastError;
+            }
+        };
+        auto hotkey = zenny::core::createDesktopHotkey();
+        std::string hotkeyError;
+        std::optional<std::string> activeShortcut;
+        auto refreshHotkey = [&] {
+            if (options.noHotkey) {
+                return;
+            }
+            const auto shortcut = store.triggerHotkey();
+            if (activeShortcut && *activeShortcut == shortcut) {
+                return;
+            }
+            activeShortcut = shortcut;
+            std::string error;
+            if (!hotkey) {
+                if (!shortcut.empty()) {
+                    error = "global hotkeys are not supported on this platform";
+                }
+            }
+            else if (shortcut.empty()) {
+                hotkey->stop();
+            }
+            else {
+                const auto registered = hotkey->start(shortcut, [&] {
+                    if (recording.recording()) {
+                        const auto error = finishRecording();
+                        if (!error.empty()) {
+                            std::cerr << "recording: " << error << '\n';
+                        }
+                    }
+                    else {
+                        if (auto started = recording.start(); !started) {
+                            std::cerr << "recording: " << started.error()
+                                      << '\n';
+                        }
+                    }
+                });
+                if (!registered) {
+                    error = registered.error();
+                }
+            }
+            if (!error.empty()) {
+                std::cerr << "hotkey: " << error << '\n';
+            }
+            std::lock_guard resultLock(resultMutex);
+            hotkeyError = std::move(error);
+        };
+        refreshHotkey();
+        std::cout << "ZennyHeadless listening on http://127.0.0.1:"
+                  << options.port << " (config: "
+                  << options.configFile.value_or(options.root /
+                                                 "zenny-data/config.json")
+                  << ")\n";
+        while (!stopRequested()) {
+            refreshHotkey();
+            std::erase_if(workers, [](Worker &worker) {
+                if (!worker.finished->load()) {
+                    return false;
+                }
+                worker.thread.join();
+                return true;
+            });
+            tcp::socket socket(context);
+            beast::error_code acceptError;
+            acceptor.accept(socket, acceptError);
+            if (acceptError == boost::asio::error::would_block ||
+                acceptError == boost::asio::error::try_again)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                continue;
+            }
+            if (acceptError) {
+                std::cerr << "accept failed: " << acceptError.message() << '\n';
+                break;
+            }
+            if (!requestSlots.try_acquire()) {
+                beast::error_code ignored;
+                socket.shutdown(tcp::socket::shutdown_both, ignored);
+                socket.close(ignored);
+                continue;
+            }
+            auto finished = std::make_shared<std::atomic_bool>(false);
+            std::thread worker(
+                [&api, &requestSlots, &asrMutex, &asrService, &ocrService,
+                 &ocrModelDir, &speakerMutex, &speaker, &ttsService, &store,
+                 &configDocument, &options, allowedHost, allowedLocalhost,
+                 finished, &recording, &finishRecording, &ensureAsr,
+                 &resultMutex, &lastText, &lastError, &hotkeyError, &history,
+                 &saveHistory](tcp::socket socket) {
+                    try {
+                        beast::tcp_stream stream(std::move(socket));
+                        stream.expires_after(std::chrono::seconds(5));
+                        zenny::core::HttpRequestParser parser(8192,
+                                                              32 * 1024 * 1024);
+                        std::array<char, 16384> buffer;
+                        stream.socket().non_blocking(true);
+                        const auto deadline = std::chrono::steady_clock::now() +
+                                              std::chrono::seconds(5);
+                        while (!parser.complete()) {
+                            if (std::chrono::steady_clock::now() >= deadline) {
+                                throw std::runtime_error("request timed out");
+                            }
+                            beast::error_code readError;
+                            const auto size = stream.read_some(
+                                boost::asio::buffer(buffer), readError);
+                            if (readError == boost::asio::error::would_block ||
+                                readError == boost::asio::error::try_again)
+                            {
+                                std::this_thread::sleep_for(
+                                    std::chrono::milliseconds(10));
+                                continue;
+                            }
+                            if (readError) {
+                                throw boost::system::system_error(readError);
+                            }
+                            const auto parsed =
+                                parser.append({buffer.data(), size});
+                            if (!parsed) {
+                                throw std::runtime_error(parsed.error());
+                            }
+                        }
+                        stream.socket().non_blocking(false);
+                        const auto &request = parser.request();
+                        http::response<http::string_body> response{
+                            http::status::ok, request.version()};
+                        response.set(http::field::content_type,
+                                     "application/json; charset=utf-8");
+                        response.set(http::field::cache_control, "no-store");
+                        nlohmann::json result;
+                        bool binaryResponse = false;
+                        try {
+                            const bool browserOrigin =
+                                request.find(http::field::origin) !=
+                                    request.end() ||
+                                request.find("Sec-Fetch-Site") != request.end();
+                            const auto requestHost =
+                                std::string(request[http::field::host]);
+                            if (browserOrigin || requestHost.empty() ||
+                                (requestHost != allowedHost &&
+                                 requestHost != allowedLocalhost))
+                            {
+                                response.result(http::status::forbidden);
+                                result = {{"success", false},
+                                          {"message", "browser-origin requests "
+                                                      "are not allowed"}};
+                            }
+                            else if (request.method() == http::verb::get &&
+                                     request.target() == "/health")
+                            {
+                                result = {{"success", true},
+                                          {"status", "ok"},
+                                          {"version", options.version}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/polish")
+                            {
+                                if (!isJsonContentType(std::string(
+                                        request[http::field::content_type])))
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "application/json is required"}};
+                                }
+                                else {
+                                    const auto args =
+                                        nlohmann::json::parse(request.body());
+                                    const auto text =
+                                        args.at("text").get<std::string>();
+                                    auto context =
+                                        args.value("context", std::string{});
+                                    if (args.value("capture_context", false)) {
+                                        auto image =
+                                            zenny::core::captureContextWindow();
+                                        if (!image) {
+                                            throw std::runtime_error(
+                                                image.error());
+                                        }
+                                        context =
+                                            ocrService
+                                                .recognize(ocrModelDir, *image)
+                                                .text;
+                                    }
+                                    zenny::core::CprHttpClient http;
+                                    const auto document = store.document();
+                                    const auto &settings =
+                                        document.at("settings");
+                                    if (settings.value("ocrEnglishWordsOnly",
+                                                       false))
+                                    {
+                                        context =
+                                            zenny::core::extractEnglishWords(
+                                                context);
+                                    }
+                                    else {
+                                        auto filtered =
+                                            zenny::core::extractOcrWords(
+                                                context);
+                                        if (!filtered) {
+                                            throw std::runtime_error(
+                                                filtered.error());
+                                        }
+                                        context = std::move(*filtered);
+                                    }
+                                    const auto &provider =
+                                        document.at("llmPresets")
+                                            .at(settings.at("llmProviderId")
+                                                    .get<std::string>());
+                                    zenny::core::LlmConfig llm{
+                                        provider.value("endpoint",
+                                                       std::string{}),
+                                        provider.value("currentModel",
+                                                       std::string{}),
+                                        provider.value("apiKey", std::string{}),
+                                        settings.value("llmSystemPrompt",
+                                                       std::string{}),
+                                        settings.value("llmUserPrompt",
+                                                       std::string{}),
+                                        provider.value("managedLocalService",
+                                                       false)};
+                                    std::string hotwords;
+                                    for (const auto &word : settings.value(
+                                             "hotwords",
+                                             nlohmann::json::array()))
+                                    {
+                                        if (!word.is_string()) {
+                                            continue;
+                                        }
+                                        if (!hotwords.empty()) {
+                                            hotwords += '\n';
+                                        }
+                                        hotwords += word.get<std::string>();
+                                    }
+                                    const auto polished =
+                                        zenny::core::polishText(
+                                            http, llm, text, context, hotwords);
+                                    if (!polished) {
+                                        throw std::runtime_error(
+                                            polished.error());
+                                    }
+                                    result = {{"success", true},
+                                              {"text", polished->text},
+                                              {"context", context}};
+                                }
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/ocr/context")
+                            {
+                                const auto image =
+                                    zenny::core::captureContextWindow();
+                                if (!image) {
+                                    throw std::runtime_error(image.error());
+                                }
+                                const auto recognized =
+                                    ocrService.recognize(ocrModelDir, *image);
+                                nlohmann::json regions =
+                                    nlohmann::json::array();
+                                for (const auto &region : recognized.regions) {
+                                    regions.push_back(
+                                        {{"text", region.text},
+                                         {"x", region.x},
+                                         {"y", region.y},
+                                         {"width", region.width},
+                                         {"height", region.height}});
+                                }
+                                result = {{"success", true},
+                                          {"text", recognized.text},
+                                          {"regions", regions}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/speech")
+                            {
+                                if (!isJsonContentType(std::string(
+                                        request[http::field::content_type])))
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "application/json is required"}};
+                                }
+                                else {
+                                    const auto args =
+                                        nlohmann::json::parse(request.body());
+                                    const auto text =
+                                        args.at("text").get<std::string>();
+                                    const float speed =
+                                        args.value("speed", 1.0F);
+                                    const auto settings =
+                                        store.document().at("settings");
+                                    const auto provider = args.value(
+                                        "provider",
+                                        settings.value("ttsProvider",
+                                                       std::string("edge")));
+                                    if (provider == "edge") {
+                                        const auto voice = args.value(
+                                            "voice",
+                                            settings.value(
+                                                "ttsEdgeVoice",
+                                                std::string(
+                                                    "zh-CN-XiaoxiaoNeural")));
+                                        const auto audio =
+                                            zenny::core::edgeSynthesize(
+                                                text, voice, speed);
+                                        response.set(http::field::content_type,
+                                                     "audio/mpeg");
+                                        response.body().assign(
+                                            reinterpret_cast<const char *>(
+                                                audio.data()),
+                                            audio.size());
+                                        binaryResponse = true;
+                                    }
+                                    else if (provider == "melo") {
+                                        const auto model = settings.value(
+                                            "ttsMeloModelDirName",
+                                            std::string("vits-melo-tts-zh_en"));
+                                        const auto audio =
+                                            ttsService.synthesize(
+                                                options.modelsDir.value_or(
+                                                    options.root / "models") /
+                                                    model,
+                                                text, speed);
+                                        response.set(http::field::content_type,
+                                                     "audio/wav");
+                                        response.body().assign(
+                                            reinterpret_cast<const char *>(
+                                                audio.data()),
+                                            audio.size());
+                                        binaryResponse = true;
+                                    }
+                                    else {
+                                        throw std::invalid_argument(
+                                            "unsupported TTS provider: " +
+                                            provider);
+                                    }
+                                }
+                            }
+                            else if (request.method() == http::verb::get &&
+                                     request.target() == "/api/recording")
+                            {
+                                std::lock_guard lock(resultMutex);
+                                result = {{"success", true},
+                                          {"recording", recording.recording()},
+                                          {"text", lastText},
+                                          {"error", lastError},
+                                          {"hotkey_error", hotkeyError}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/recording/start")
+                            {
+                                const auto started = recording.start();
+                                if (!started) {
+                                    response.result(http::status::conflict);
+                                }
+                                result = {{"success", started.has_value()},
+                                          {"message",
+                                           started ? "" : started.error()}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/recording/stop")
+                            {
+                                const auto error = finishRecording();
+                                if (!error.empty()) {
+                                    response.result(
+                                        http::status::service_unavailable);
+                                }
+                                std::lock_guard lock(resultMutex);
+                                result = {
+                                    {"success", error.empty()},
+                                    {"message", error},
+                                    {"text", error.empty() ? lastText : ""}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() ==
+                                         "/api/transcribe/stream/start")
+                            {
+                                std::lock_guard lock(asrMutex);
+                                ensureAsr().startStream();
+                                result = {{"success", true},
+                                          {"sample_rate", 16000},
+                                          {"channels", 1},
+                                          {"format", "pcm_s16le"}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() ==
+                                         "/api/transcribe/stream/audio")
+                            {
+                                const auto type = std::string(
+                                    request[http::field::content_type]);
+                                if (type != "application/octet-stream") {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "application/octet-stream "
+                                               "is required"}};
+                                }
+                                else {
+                                    std::lock_guard lock(asrMutex);
+                                    if (!asrService ||
+                                        !asrService->streaming()) {
+                                        throw std::runtime_error(
+                                            "no active streaming session");
+                                    }
+                                    const auto *bytes =
+                                        reinterpret_cast<const std::uint8_t *>(
+                                            request.body().data());
+                                    result = {
+                                        {"success", true},
+                                        {"text",
+                                         asrService->acceptStream(
+                                             {bytes, request.body().size()})},
+                                        {"final", false}};
+                                }
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() ==
+                                         "/api/transcribe/stream/cancel")
+                            {
+                                std::lock_guard lock(asrMutex);
+                                if (!asrService || !asrService->streaming()) {
+                                    throw std::runtime_error(
+                                        "no active streaming session");
+                                }
+                                asrService->cancelStream();
+                                result = {{"success", true}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() ==
+                                         "/api/transcribe/stream/finish")
+                            {
+                                std::lock_guard lock(asrMutex);
+                                if (!asrService || !asrService->streaming()) {
+                                    throw std::runtime_error(
+                                        "no active streaming session");
+                                }
+                                auto text = asrService->finishStream();
+                                saveHistory(text);
+                                result = {{"success", true},
+                                          {"text", text},
+                                          {"final", true}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/transcribe")
+                            {
+                                const auto contentType = std::string(
+                                    request[http::field::content_type]);
+                                if (!contentType.starts_with("audio/") &&
+                                    contentType != "application/octet-stream" &&
+                                    contentType != "video/mp4")
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {
+                                        {"success", false},
+                                        {"message",
+                                         "an audio content type is required"}};
+                                }
+                                else {
+                                    try {
+                                        std::lock_guard lock(asrMutex);
+                                        const auto *bytes = reinterpret_cast<
+                                            const std::uint8_t *>(
+                                            request.body().data());
+                                        const auto text =
+                                            ensureAsr().transcribeAudio(
+                                                {bytes, request.body().size()});
+                                        saveHistory(text);
+                                        result = {{"success", true},
+                                                  {"text", text}};
+                                    }
+                                    catch (const std::exception &e) {
+                                        response.result(
+                                            http::status::service_unavailable);
+                                        result = {{"success", false},
+                                                  {"message", e.what()}};
+                                    }
+                                }
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/diarize")
+                            {
+                                const auto contentType = std::string(
+                                    request[http::field::content_type]);
+                                if (!contentType.starts_with("audio/") &&
+                                    contentType != "application/octet-stream" &&
+                                    contentType != "video/mp4")
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {
+                                        {"success", false},
+                                        {"message",
+                                         "an audio content type is required"}};
+                                }
+                                else {
+                                    const auto *bytes =
+                                        reinterpret_cast<const std::uint8_t *>(
+                                            request.body().data());
+                                    const std::span<const std::uint8_t> encoded{
+                                        bytes, request.body().size()};
+                                    const auto decoded =
+                                        zenny::core::decodeRecognitionAudio(
+                                            encoded, 16000);
+                                    if (!decoded) {
+                                        throw std::runtime_error(
+                                            decoded.error());
+                                    }
+                                    std::vector<float> audio;
+                                    audio.reserve(decoded->samples.size());
+                                    for (const auto sample : decoded->samples) {
+                                        audio.push_back(sample / 32768.0F);
+                                    }
+                                    const auto models =
+                                        options.modelsDir.value_or(
+                                            options.root / "models");
+                                    std::lock_guard lock(speakerMutex);
+                                    if (!speaker) {
+                                        auto created = zenny::core::
+                                            SpeakerEmbedding::create(
+                                                models /
+                                                "sherpa-onnx-campplus-zh-cn-"
+                                                "16k-common" /
+                                                "3dspeaker_speech_campplus_sv_"
+                                                "zh-cn_16k-common.onnx");
+                                        if (!created) {
+                                            throw std::runtime_error(
+                                                created.error());
+                                        }
+                                        speaker = std::move(*created);
+                                    }
+                                    const auto vad = models /
+                                                     "sherpa-onnx-silero-vad" /
+                                                     "silero_vad.onnx";
+                                    const auto segments = speaker->diarize(
+                                        audio, 16000, 0.55F,
+                                        std::filesystem::is_regular_file(vad)
+                                            ? std::optional(vad)
+                                            : std::nullopt);
+                                    auto jsonSegments = nlohmann::json::array();
+                                    for (const auto &segment : segments) {
+                                        jsonSegments.push_back(
+                                            {{"startMs", segment.startMs},
+                                             {"endMs", segment.endMs},
+                                             {"speakerId", segment.speakerId}});
+                                    }
+                                    result = {
+                                        {"success", true},
+                                        {"segments", std::move(jsonSegments)}};
+                                }
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/ocr")
+                            {
+                                const auto contentType = std::string(
+                                    request[http::field::content_type]);
+                                if (contentType != "image/png" &&
+                                    contentType != "image/jpeg" &&
+                                    contentType != "image/bmp")
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "image/png, image/jpeg, or "
+                                               "image/bmp is required"}};
+                                }
+                                else {
+                                    try {
+                                        const auto *bytes = reinterpret_cast<
+                                            const std::uint8_t *>(
+                                            request.body().data());
+                                        const auto recognized =
+                                            ocrService.recognize(
+                                                ocrModelDir,
+                                                {bytes, request.body().size()});
+                                        nlohmann::json regions =
+                                            nlohmann::json::array();
+                                        for (const auto &region :
+                                             recognized.regions)
+                                        {
+                                            regions.push_back(
+                                                {{"text", region.text},
+                                                 {"x", region.x},
+                                                 {"y", region.y},
+                                                 {"width", region.width},
+                                                 {"height", region.height}});
+                                        }
+                                        result = {{"success", true},
+                                                  {"text", recognized.text},
+                                                  {"regions", regions}};
+                                    }
+                                    catch (const std::exception &e) {
+                                        response.result(
+                                            http::status::service_unavailable);
+                                        result = {{"success", false},
+                                                  {"message", e.what()}};
+                                    }
+                                }
+                            }
+                            else if (request.method() == http::verb::get &&
+                                     request.target() == "/api/state")
+                            {
+                                const auto r = api.execute("get_app_state", {});
+                                result = {
+                                    {"success", r.has_value()},
+                                    {"data",
+                                     r ? r->data : nlohmann::json::object()}};
+                            }
+                            else if ((request.method() == http::verb::get &&
+                                      request.target() == "/api/history") ||
+                                     (request.method() == http::verb::post &&
+                                      request.target() == "/api/history/list"))
+                            {
+                                int offset = 0;
+                                int limit = 100;
+                                if (request.method() == http::verb::post) {
+                                    if (!isJsonContentType(std::string(
+                                            request
+                                                [http::field::content_type])))
+                                    {
+                                        response.result(
+                                            http::status::
+                                                unsupported_media_type);
+                                        result = {
+                                            {"success", false},
+                                            {"message",
+                                             "application/json is required"}};
+                                    }
+                                    else {
+                                        const auto args = nlohmann::json::parse(
+                                            request.body());
+                                        offset = args.value("offset", 0);
+                                        limit = args.value("limit", 100);
+                                    }
+                                }
+                                if (response.result() == http::status::ok) {
+                                    if (offset < 0 || limit < 1 ||
+                                        limit > 1000) {
+                                        throw std::invalid_argument(
+                                            "history offset must be "
+                                            "nonnegative and limit must be "
+                                            "1..1000");
+                                    }
+                                    auto entries =
+                                        (*history)->entries(offset, limit);
+                                    if (!entries) {
+                                        response.result(
+                                            http::status::
+                                                internal_server_error);
+                                        result = {{"success", false},
+                                                  {"message", entries.error()}};
+                                    }
+                                    else {
+                                        auto rows = nlohmann::json::array();
+                                        for (const auto &entry : *entries) {
+                                            rows.push_back(
+                                                {{"id", entry.id},
+                                                 {"text", entry.text},
+                                                 {"createdAt",
+                                                  entry.createdAt}});
+                                        }
+                                        result = {{"success", true},
+                                                  {"entries", std::move(rows)}};
+                                    }
+                                }
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     (request.target() ==
+                                          "/api/history/update" ||
+                                      request.target() ==
+                                          "/api/history/delete" ||
+                                      request.target() == "/api/history/clear"))
+                            {
+                                if (!isJsonContentType(std::string(
+                                        request[http::field::content_type])))
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "application/json is required"}};
+                                }
+                                else {
+                                    const auto args =
+                                        nlohmann::json::parse(request.body());
+                                    std::expected<void, std::string> changed;
+                                    if (request.target() ==
+                                        "/api/history/clear") {
+                                        if (!args.value("confirmed", false)) {
+                                            throw std::invalid_argument(
+                                                "history clear requires "
+                                                "confirmed=true");
+                                        }
+                                        changed = (*history)->clear();
+                                    }
+                                    else {
+                                        const int id = args.at("id").get<int>();
+                                        if (id <= 0) {
+                                            throw std::invalid_argument(
+                                                "history id must be positive");
+                                        }
+                                        if (request.target() ==
+                                            "/api/history/delete")
+                                        {
+                                            changed = (*history)->remove(id);
+                                        }
+                                        else {
+                                            const auto text =
+                                                args.at("text")
+                                                    .get<std::string>();
+                                            if (text.empty()) {
+                                                throw std::invalid_argument(
+                                                    "history text must not be "
+                                                    "empty");
+                                            }
+                                            changed =
+                                                (*history)->update(id, text);
+                                        }
+                                    }
+                                    if (!changed) {
+                                        response.result(
+                                            http::status::
+                                                internal_server_error);
+                                        result = {{"success", false},
+                                                  {"message", changed.error()}};
+                                    }
+                                    else {
+                                        result = {{"success", true}};
+                                    }
+                                }
+                            }
+                            else if (request.method() == http::verb::get &&
+                                     request.target() == "/api/tools")
+                            {
+                                result = {
+                                    {"success", true},
+                                    {"data",
+                                     {{"get_app_state", "GET /api/state"},
+                                      {"history", "GET /api/history"},
+                                      {"history_list",
+                                       "POST /api/history/list"},
+                                      {"history_update",
+                                       "POST /api/history/update"},
+                                      {"history_delete",
+                                       "POST /api/history/delete"},
+                                      {"history_clear",
+                                       "POST /api/history/clear"},
+                                      {"update_config", "POST /api/config"},
+                                      {"reset_config",
+                                       "POST /api/config/reset"},
+                                      {"transcribe", "POST /api/transcribe"},
+                                      {"stream_start",
+                                       "POST /api/transcribe/stream/start"},
+                                      {"stream_audio",
+                                       "POST /api/transcribe/stream/audio"},
+                                      {"stream_finish",
+                                       "POST /api/transcribe/stream/finish"},
+                                      {"stream_cancel",
+                                       "POST /api/transcribe/stream/cancel"},
+                                      {"ocr", "POST /api/ocr"},
+                                      {"ocr_context", "POST /api/ocr/context"},
+                                      {"diarize", "POST /api/diarize"},
+                                      {"polish", "POST /api/polish"},
+                                      {"speech", "POST /api/speech"},
+                                      {"recording", "GET /api/recording"},
+                                      {"start_recording",
+                                       "POST /api/recording/start"},
+                                      {"stop_recording",
+                                       "POST /api/recording/stop"}}}};
+                            }
+                            else if (request.method() == http::verb::get &&
+                                     request.target() == "/api/config")
+                            {
+                                const auto r = api.execute("get_app_state", {});
+                                result = {
+                                    {"success", r.has_value()},
+                                    {"data",
+                                     r ? r->data : nlohmann::json::object()}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/config")
+                            {
+                                const auto contentType = std::string(
+                                    request[http::field::content_type]);
+                                if (!isJsonContentType(contentType)) {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "application/json is required"}};
+                                }
+                                else {
+                                    const auto r = api.execute(
+                                        "update_config",
+                                        nlohmann::json::parse(request.body()));
+                                    result = {
+                                        {"success", r.has_value()},
+                                        {"message", r ? r->message : r.error()},
+                                        {"data", r ? r->data
+                                                   : nlohmann::json::object()}};
+                                    if (!r) {
+                                        response.result(
+                                            http::status::bad_request);
+                                    }
+                                }
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/config/reset")
+                            {
+                                const auto contentType = std::string(
+                                    request[http::field::content_type]);
+                                if (!isJsonContentType(contentType)) {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "application/json is required"}};
+                                }
+                                else {
+                                    const auto r = api.execute(
+                                        "reset_config",
+                                        nlohmann::json::parse(request.body()));
+                                    result = {
+                                        {"success", r.has_value()},
+                                        {"message", r ? r->message : r.error()},
+                                        {"data", r ? r->data
+                                                   : nlohmann::json::object()}};
+                                    if (!r) {
+                                        response.result(
+                                            http::status::bad_request);
+                                    }
+                                }
+                            }
+                            else {
+                                response.result(http::status::not_found);
+                                result = {{"success", false},
+                                          {"message", "not found"}};
+                            }
+                        }
+                        catch (const std::exception &e) {
+                            response.result(http::status::bad_request);
+                            result = {{"success", false},
+                                      {"message", e.what()}};
+                        }
+                        if (!binaryResponse) {
+                            response.body() = result.dump();
+                        }
+                        response.prepare_payload();
+                        stream.expires_after(std::chrono::seconds(5));
+                        http::write(stream, response);
+                        beast::error_code ec;
+                        stream.socket().shutdown(tcp::socket::shutdown_both,
+                                                 ec);
+                    }
+                    catch (const std::exception &e) {
+                        std::cerr << "request failed: " << e.what() << '\n';
+                    }
+                    requestSlots.release();
+                    finished->store(true);
+                },
+                std::move(socket));
+            workers.push_back({std::move(worker), std::move(finished)});
+        }
+        beast::error_code ignored;
+        acceptor.close(ignored);
+        if (hotkey) {
+            hotkey->stop();
+        }
+        for (auto &worker : workers) {
+            worker.thread.join();
+        }
+        std::cout << "ZennyHeadless stopped\n";
+        return 0;
+    }
+    catch (const std::exception &e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

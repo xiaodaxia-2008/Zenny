@@ -5,10 +5,58 @@
 
 namespace zenny::core
 {
-ValidationResult validateConfigPatch(const nlohmann::json &patch)
+std::expected<AppSettings, std::string>
+applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
+{
+    if (const auto valid = validateConfigPatch(patch); !valid) {
+        return std::unexpected(valid.error());
+    }
+    if (patch.contains("asrProviderId") &&
+        !config.asrPresets.contains(
+            patch.at("asrProviderId").get<std::string>()))
+    {
+        return std::unexpected("unknown ASR provider");
+    }
+    if (patch.contains("llmProviderId") &&
+        !config.llmPresets.contains(
+            patch.at("llmProviderId").get<std::string>()))
+    {
+        return std::unexpected("unknown LLM provider");
+    }
+    auto settings = config.settings;
+    const auto assign = [&]<typename T>(const char *key, T &target) {
+        if (const auto it = patch.find(key); it != patch.end()) {
+            target = it->get<T>();
+        }
+    };
+    assign("language", settings.language);
+    assign("theme", settings.theme);
+    assign("activeMode", settings.activeMode);
+    assign("triggerHotkey", settings.triggerHotkey);
+    assign("modeSwitchHotkey", settings.modeSwitchHotkey);
+    assign("revisionHotkey", settings.revisionHotkey);
+    assign("useClipboard", settings.useClipboard);
+    assign("copyToClipboard", settings.copyToClipboard);
+    assign("restoreClipboard", settings.restoreClipboard);
+    assign("startMinimized", settings.startMinimized);
+    assign("pasteDelayMs", settings.pasteDelayMs);
+    assign("overlayOpacity", settings.overlayOpacity);
+    assign("asrProviderId", settings.asrProviderId);
+    assign("hotwords", settings.hotwords);
+    assign("llmProviderId", settings.llmProviderId);
+    assign("llmSystemPrompt", settings.llmSystemPrompt);
+    assign("llmUserPrompt", settings.llmUserPrompt);
+    assign("ocrEnglishWordsOnly", settings.ocrEnglishWordsOnly);
+    assign("ttsProvider", settings.ttsProvider);
+    assign("ttsEdgeVoice", settings.ttsEdgeVoice);
+    return settings;
+}
+
+std::expected<void, std::string>
+validateConfigPatch(const nlohmann::json &patch)
 {
     const auto fail = [](std::string error) {
-        return ValidationResult{false, std::move(error)};
+        return std::unexpected(std::move(error));
     };
     if (!patch.is_object() || patch.empty()) {
         return fail("update_config requires a non-empty object");
@@ -28,6 +76,53 @@ ValidationResult validateConfigPatch(const nlohmann::json &patch)
                 return fail(key + " is not supported");
             }
         }
+        else if (key == "asrProviderId" || key == "llmProviderId") {
+            if (!value.is_string() || value.get<std::string>().empty()) {
+                return fail(key + " must be a non-empty string");
+            }
+        }
+        else if (key == "llmSystemPrompt" || key == "llmUserPrompt") {
+            if (!value.is_string() ||
+                value.get_ref<const std::string &>().size() > 16000 ||
+                value.get_ref<const std::string &>().find('\0') !=
+                    std::string::npos)
+            {
+                return fail(key + " must be a string of at most 16000 bytes "
+                                  "without null characters");
+            }
+        }
+        else if (key == "hotwords") {
+            if (!value.is_array() || value.size() > 1000) {
+                return fail(
+                    "hotwords must be an array of at most 1000 strings");
+            }
+            for (const auto &word : value) {
+                if (!word.is_string() ||
+                    word.get_ref<const std::string &>().size() > 256 ||
+                    word.get_ref<const std::string &>().find_first_of("\r\n") !=
+                        std::string::npos)
+                {
+                    return fail("each hotword must be a single-line string of "
+                                "at most 256 bytes");
+                }
+            }
+        }
+        else if (key == "ttsProvider") {
+            if (!value.is_string() || (value != "edge" && value != "melo")) {
+                return fail("ttsProvider must be edge or melo");
+            }
+        }
+        else if (key == "ttsEdgeVoice") {
+            if (!value.is_string() ||
+                value.get_ref<const std::string &>().empty() ||
+                value.get_ref<const std::string &>().size() > 128 ||
+                value.get_ref<const std::string &>().find_first_of("\r\n") !=
+                    std::string::npos)
+            {
+                return fail("ttsEdgeVoice must be a non-empty single-line "
+                            "string of at most 128 bytes");
+            }
+        }
         else if (key == "triggerHotkey" || key == "modeSwitchHotkey" ||
                  key == "revisionHotkey")
         {
@@ -36,7 +131,8 @@ ValidationResult validateConfigPatch(const nlohmann::json &patch)
             }
         }
         else if (key == "useClipboard" || key == "copyToClipboard" ||
-                 key == "restoreClipboard" || key == "startMinimized")
+                 key == "restoreClipboard" || key == "startMinimized" ||
+                 key == "ocrEnglishWordsOnly")
         {
             if (!value.is_boolean()) {
                 return fail(key + " must be boolean");
@@ -61,6 +157,6 @@ ValidationResult validateConfigPatch(const nlohmann::json &patch)
             return fail("configuration field is not exposed: " + key);
         }
     }
-    return {true, {}};
+    return {};
 }
 } // namespace zenny::core

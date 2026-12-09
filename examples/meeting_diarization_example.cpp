@@ -1,8 +1,8 @@
-#include "app_config.h"
-#include "audio_utils.h"
-#include "logging.h"
-#include "speaker_recognizer.h"
-#include "speech_recognizer.h"
+#include "../src/gui/speech_recognizer.h"
+#include "gui/app_config.h"
+#include "gui/audio_utils.h"
+#include "gui/speaker_recognizer.h"
+#include "../src/gui/logging.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -75,7 +75,8 @@ void processMeetingAudio(const QString &audioPath,
 
     auto decoded = zenny::decodeAudioFileToPcm16(audioPath);
     if (!decoded) {
-        SPDLOG_ERROR("Failed to decode audio: {}", decoded.error().toStdString());
+        SPDLOG_ERROR("Failed to decode audio: {}",
+                     decoded.error().toStdString());
         return;
     }
 
@@ -84,7 +85,8 @@ void processMeetingAudio(const QString &audioPath,
     const int channels = decoded->channels;
     SPDLOG_INFO("Decoded: {} samples, {}Hz, {}ch ({:.2f}s)",
                 pcm16.size() / (2 * channels), sampleRate, channels,
-                static_cast<double>(pcm16.size() / (2 * channels)) / sampleRate);
+                static_cast<double>(pcm16.size() / (2 * channels)) /
+                    sampleRate);
 
     const auto floats = pcm16ToFloats(pcm16, channels);
 
@@ -96,9 +98,12 @@ void processMeetingAudio(const QString &audioPath,
     // 2. Transcribe each turn with ASR
     for (size_t i = 0; i < segments.size(); ++i) {
         auto &seg = segments[i];
-        const int startSample = static_cast<int>(static_cast<int64_t>(seg.startMs) * sampleRate / 1000);
-        const int endSample = std::min(static_cast<int>(floats.size()),
-                                       static_cast<int>(static_cast<int64_t>(seg.endMs) * sampleRate / 1000));
+        const int startSample = static_cast<int>(
+            static_cast<int64_t>(seg.startMs) * sampleRate / 1000);
+        const int endSample =
+            std::min(static_cast<int>(floats.size()),
+                     static_cast<int>(static_cast<int64_t>(seg.endMs) *
+                                      sampleRate / 1000));
         const int count = endSample - startSample;
         if (count <= 0) {
             continue;
@@ -109,13 +114,13 @@ void processMeetingAudio(const QString &audioPath,
         const QByteArray segPcm = floatsToPcm16(segFloats);
 
         QString segText;
-        auto conn = QObject::connect(&recognizer,
-                         &zenny::SpeechRecognizer::resultChanged,
-                         [&segText](const QString &text, bool isFinal) {
-                             if (isFinal) {
-                                 segText = text;
-                             }
-                         });
+        auto conn = QObject::connect(
+            &recognizer, &zenny::SpeechRecognizer::resultChanged,
+            [&segText](const QString &text, bool isFinal) {
+                if (isFinal) {
+                    segText = text;
+                }
+            });
 
         recognizer.resetStream();
         recognizer.acceptPcm16(segPcm, sampleRate, 1);
@@ -127,8 +132,7 @@ void processMeetingAudio(const QString &audioPath,
         SPDLOG_INFO("[{} - {}] [{}] {}",
                     formatTimestamp(seg.startMs).toStdString(),
                     formatTimestamp(seg.endMs).toStdString(),
-                    seg.speakerName.toStdString(),
-                    seg.text.toStdString());
+                    seg.speakerName.toStdString(), seg.text.toStdString());
     }
 }
 

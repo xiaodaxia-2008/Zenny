@@ -1,4 +1,4 @@
-#include "hotkey_keys.h"
+#include "../src/gui/hotkey_keys.h"
 
 #include <catch2/catch_test_macros.hpp>
 

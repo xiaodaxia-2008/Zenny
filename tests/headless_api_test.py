@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Smoke-test the standalone HTTP API against a clean data root."""
+
+import json
+import sqlite3
+import struct
+import concurrent.futures
+import contextlib
+import http.server
+import threading
+import pathlib
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import wave
+
+
+def request(base, method, path, body=None, headers=None):
+    payload = (None if body is None else body if isinstance(body, bytes)
+               else json.dumps(body).encode())
+    req = urllib.request.Request(base + path, data=payload, method=method,
+                                 headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def main():
+    executable = pathlib.Path(sys.argv[1]).resolve()
+    source_root = pathlib.Path(sys.argv[2]).resolve()
+    with tempfile.TemporaryDirectory(prefix="zenny-headless-") as temporary:
+        root = pathlib.Path(temporary)
+        defaults = root / "resources" / "misc"
+        defaults.mkdir(parents=True)
+        shutil.copy2(source_root / "resources/misc/config.json",
+                     defaults / "config.json")
+        user_config = root / "custom" / "zenny.json"
+        validated = subprocess.run(
+            [str(executable), "--root", str(root), "--config-file",
+             str(user_config), "--validate"],
+            check=False, capture_output=True, text=True, encoding="utf-8")
+        assert validated.returncode == 0
+        assert "configuration is valid" in validated.stdout
+        assert not user_config.exists()
+        state = subprocess.run(
+            [str(executable), "--root", str(root), "--config-file",
+             str(user_config), "--print-state"],
+            check=False, capture_output=True, text=True, encoding="utf-8")
+        assert state.returncode == 0
+        assert "apiServerApiKey" not in json.loads(state.stdout)
+        requests = []
+        class LlmHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                requests.append((self.headers.get("Authorization"), body))
+                payload = json.dumps({"choices": [{"message": {"content": '"polished"'}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            def log_message(self, *_):
+                pass
+        mock = http.server.ThreadingHTTPServer(("127.0.0.1", 0), LlmHandler)
+        threading.Thread(target=mock.serve_forever, daemon=True).start()
+        user_config.parent.mkdir(parents=True, exist_ok=True)
+        user_config.write_text(json.dumps({
+            "settings": {"llmProviderId": "custom", "llmUserPrompt": "{{input}} | {{context}}", "ocrEnglishWordsOnly": True, "triggerHotkey": "invalid shortcut"},
+            "llmPresets": {"custom": {"endpoint": f"http://127.0.0.1:{mock.server_port}/v1/chat/completions", "currentModel": "test", "apiKey": "test-secret"}}
+        }), encoding="utf-8")
+        history_file = root / "shared" / "history.db"
+        history_file.parent.mkdir()
+        with contextlib.closing(sqlite3.connect(history_file)) as db:
+            with db:
+                db.execute("CREATE TABLE recognitions (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created_at TEXT NOT NULL)")
+                db.execute("INSERT INTO recognitions (text, created_at) VALUES (?, ?)", ("已有记录", "2025-01-02T03:04:05"))
+        process = subprocess.Popen(
+            [str(executable), "--root", str(root), "--config-file",
+             str(user_config), "--history-file", str(history_file), "--models-dir", str(source_root / "models")])
+        try:
+            for _ in range(30):
+                try:
+                    status, state = request(
+                        "http://127.0.0.1:8767", "GET", "/api/state",
+                        headers={"Host": "127.0.0.1:8767"})
+                    if status == 200:
+                        break
+                except (urllib.error.URLError, ConnectionError):
+                    time.sleep(0.1)
+            else:
+                raise AssertionError("headless service did not start")
+            assert state["success"] is True
+            with socket.create_connection(("127.0.0.1", 8767), timeout=5) as client:
+                for part in (b"GET /hea", b"lth HTTP/1.1\r\nHost: 127.0.0.1:8767\r\n", b"\r\n"):
+                    client.sendall(part)
+                    time.sleep(0.02)
+                assert client.recv(256).startswith(b"HTTP/1.1 200")
+            with socket.create_connection(("127.0.0.1", 8767), timeout=8) as client:
+                client.sendall(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1:8767\r\n")
+                assert client.recv(1) == b"", "incomplete request was not closed"
+            status, recording = request("http://127.0.0.1:8767", "GET", "/api/recording", headers={"Host": "127.0.0.1:8767"})
+            assert status == 200 and recording["hotkey_error"]
+            status, updated = request("http://127.0.0.1:8767", "POST", "/api/config", {"triggerHotkey": ""}, {"Host": "127.0.0.1:8767", "Content-Type": "application/json"})
+            assert status == 200 and updated["success"]
+            for _ in range(30):
+                status, recording = request("http://127.0.0.1:8767", "GET", "/api/recording", headers={"Host": "127.0.0.1:8767"})
+                if not recording["hotkey_error"]:
+                    break
+                time.sleep(0.1)
+            assert not recording["hotkey_error"]
+            assert "apiServerApiKey" not in state["data"]
+            status, health = request(
+                "http://127.0.0.1:8767", "GET", "/health",
+                headers={"Host": "127.0.0.1:8767"})
+            assert status == 200 and health["status"] == "ok"
+            status, polished = request(
+                "http://127.0.0.1:8767", "POST", "/api/polish",
+                {"text": "raw text", "context": "screen context"},
+                {"Host": "127.0.0.1:8767", "Content-Type": "application/json"})
+            assert status == 200 and polished["text"] == "polished"
+            assert requests[0][0] == "Bearer test-secret"
+            assert requests[0][1]["messages"][1]["content"] == "raw text | screen context"
+            status, polished = request(
+                "http://127.0.0.1:8767", "POST", "/api/polish",
+                {"text": "raw", "context": "中文 Hello, an world!"},
+                {"Host": "127.0.0.1:8767", "Content-Type": "application/json"})
+            assert status == 200 and requests[-1][1]["messages"][1]["content"] == "raw | Hello world"
+            status, recording = request(
+                "http://127.0.0.1:8767", "GET", "/api/recording",
+                headers={"Host": "127.0.0.1:8767"})
+            assert status == 200 and recording["recording"] is False
+            status, result = request(
+                "http://127.0.0.1:8767", "POST", "/api/recording/stop", b"",
+                {"Host": "127.0.0.1:8767"})
+            assert status == 503 and result["success"] is False
+            if not (source_root / "models/vits-melo-tts-zh_en/model.onnx").exists():
+                status, result = request(
+                    "http://127.0.0.1:8767", "POST", "/api/speech",
+                    {"text": "hello", "provider": "melo"},
+                    {"Host": "127.0.0.1:8767", "Content-Type": "application/json"})
+                assert status == 400 and "not installed" in result["message"]
+            wav = (source_root / "models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/test_wavs/zh.wav")
+            image = source_root / "docs/imgs/zenny_history_en.png"
+            if wav.exists() and (source_root / "models/ppocrv6_small/det.onnx").exists():
+                status, asr = request(
+                    "http://127.0.0.1:8767", "POST", "/api/transcribe",
+                    wav.read_bytes(),
+                    {"Host": "127.0.0.1:8767", "Content-Type": "audio/wav"})
+                assert status == 200 and asr["success"] and asr["text"]
+                oversized_wav = root / "oversized.wav"
+                with wave.open(str(oversized_wav), "wb") as output:
+                    output.setnchannels(1)
+                    output.setsampwidth(2)
+                    output.setframerate(8000)
+                    output.writeframes(bytes(8000 * 601 * 2))
+                status, too_long = request(
+                    "http://127.0.0.1:8767", "POST", "/api/transcribe",
+                    oversized_wav.read_bytes(),
+                    {"Host": "127.0.0.1:8767", "Content-Type": "audio/wav"})
+                assert status == 503 and "10 minutes" in too_long["message"]
+                status, saved = request("http://127.0.0.1:8767", "GET", "/api/history", headers={"Host": "127.0.0.1:8767"})
+                assert status == 200 and saved["entries"][0]["text"] == asr["text"]
+                original_text = asr["text"]
+                long_wav = root / "long.wav"
+                with wave.open(str(wav), "rb") as source:
+                    params = source.getparams()
+                    frames = source.readframes(source.getnframes())
+                with wave.open(str(long_wav), "wb") as output:
+                    output.setparams(params)
+                    output.writeframes(frames * 4)
+                status, long_result = request(
+                    "http://127.0.0.1:8767", "POST", "/api/transcribe",
+                    long_wav.read_bytes(),
+                    {"Host": "127.0.0.1:8767", "Content-Type": "audio/wav"})
+                assert status == 200 and len(long_result["text"]) > len(original_text)
+                if (source_root / "models/sherpa-onnx-campplus-zh-cn-16k-common/3dspeaker_speech_campplus_sv_zh-cn-16k-common.onnx").exists():
+                    status, diarized = request(
+                        "http://127.0.0.1:8767", "POST", "/api/diarize",
+                        wav.read_bytes(),
+                        {"Host": "127.0.0.1:8767", "Content-Type": "audio/wav"})
+                    assert status == 200 and diarized["success"] and diarized["segments"]
+                    assert diarized["segments"][0]["endMs"] > diarized["segments"][0]["startMs"]
+                ffmpeg = shutil.which("ffmpeg")
+                if ffmpeg:
+                    for suffix, media_type in (("mp3", "audio/mpeg"), ("m4a", "audio/mp4")):
+                        converted = root / ("sample." + suffix)
+                        subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(wav), str(converted)], check=True)
+                        status, decoded = request(
+                            "http://127.0.0.1:8767", "POST", "/api/transcribe",
+                            converted.read_bytes(),
+                            {"Host": "127.0.0.1:8767", "Content-Type": media_type})
+                        assert status == 200 and decoded["text"], (suffix, status, decoded)
+                    converted = root / "stereo24.wav"
+                    subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(wav), "-ac", "2", "-ar", "48000", "-c:a", "pcm_s24le", str(converted)], check=True)
+                    status, decoded = request(
+                        "http://127.0.0.1:8767", "POST", "/api/transcribe",
+                        converted.read_bytes(),
+                        {"Host": "127.0.0.1:8767", "Content-Type": "audio/wav"})
+                    assert status == 200 and decoded["text"]
+                status, ocr = request(
+                    "http://127.0.0.1:8767", "POST", "/api/ocr",
+                    image.read_bytes(),
+                    {"Host": "127.0.0.1:8767", "Content-Type": "image/png"})
+                assert status == 200 and ocr["success"]
+                assert "History" in ocr["text"] and ocr["regions"]
+                if ffmpeg:
+                    for extension, media_type in (("bmp", "image/bmp"), ("jpg", "image/jpeg")):
+                        converted_image = root / ("ocr." + extension)
+                        subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(image), str(converted_image)], check=True)
+                        status, converted_ocr = request(
+                            "http://127.0.0.1:8767", "POST", "/api/ocr",
+                            converted_image.read_bytes(),
+                            {"Host": "127.0.0.1:8767", "Content-Type": media_type})
+                        assert status == 200 and converted_ocr["success"], (extension, status, converted_ocr)
+                        assert "History" in converted_ocr["text"] and converted_ocr["regions"], extension
+                    screen_bmp = root / "screen.bmp"
+                    subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(image), "-pix_fmt", "bgra", str(screen_bmp)], check=True)
+                    bmp = bytearray(screen_bmp.read_bytes())
+                    offset = struct.unpack_from("<I", bmp, 10)[0]
+                    width, height = struct.unpack_from("<ii", bmp, 18)
+                    assert width > 0 and height > 0 and struct.unpack_from("<H", bmp, 28)[0] == 32
+                    stride = width * 4
+                    pixels = bytes(bmp[offset:offset + stride * height])
+                    bmp[offset:offset + stride * height] = b"".join(
+                        pixels[row * stride:(row + 1) * stride]
+                        for row in reversed(range(height)))
+                    bmp[offset + 3:offset + stride * height:4] = bytes(width * height)
+                    struct.pack_into("<i", bmp, 22, -height)
+                    status, captured_ocr = request(
+                        "http://127.0.0.1:8767", "POST", "/api/ocr", bytes(bmp),
+                        {"Host": "127.0.0.1:8767", "Content-Type": "image/bmp"})
+                    assert status == 200 and "History" in captured_ocr["text"] and captured_ocr["regions"]
+            status, tools = request(
+                "http://127.0.0.1:8767", "GET", "/api/tools",
+                headers={"Host": "127.0.0.1:8767"})
+            assert status == 200 and tools["data"]["diarize"] == "POST /api/diarize"
+
+            def read_state(_):
+                status, data = request(
+                    "http://127.0.0.1:8767", "GET", "/api/state",
+                    headers={"Host": "127.0.0.1:8767"})
+                return status, data["success"]
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+                assert all(pool.map(read_state, range(24)))
+            headers = {"Host": "127.0.0.1:8767", "Content-Type": "application/json"}
+            status, updated = request("http://127.0.0.1:8767", "POST", "/api/config", {"llmProviderId": "custom", "llmUserPrompt": "changed {{input}}"}, headers)
+            assert status == 200 and updated["data"]["llmUserPrompt"] == "changed {{input}}"
+            status, polished = request("http://127.0.0.1:8767", "POST", "/api/polish", {"text": "test"}, headers)
+            assert status == 200 and requests[-1][1]["messages"][-1]["content"] == "changed test"
+            status, invalid = request("http://127.0.0.1:8767", "POST", "/api/config", {"llmProviderId": "missing"}, headers)
+            assert status == 400 and not invalid["success"]
+            status, updated = request("http://127.0.0.1:8767", "POST", "/api/config", {"ttsProvider": "melo", "ttsEdgeVoice": "en-US-AriaNeural", "ocrEnglishWordsOnly": False}, headers)
+            assert status == 200 and updated["data"]["ttsProvider"] == "melo" and updated["data"]["ttsEdgeVoice"] == "en-US-AriaNeural" and updated["data"]["ocrEnglishWordsOnly"] is False
+            status, updated = request("http://127.0.0.1:8767", "POST", "/api/config", {"llmUserPrompt": "{{input}} | {{context}}"}, headers)
+            assert status == 200
+            status, polished = request("http://127.0.0.1:8767", "POST", "/api/polish", {"text": "raw", "context": "config.json 正 在 识 别 Zenny Zenny"}, headers)
+            assert status == 200 and requests[-1][1]["messages"][-1]["content"] == "raw | config.json config Zenny 正在识别", requests[-1]
+            status, invalid = request("http://127.0.0.1:8767", "POST", "/api/config", {"ttsProvider": "invalid"}, headers)
+            assert status == 400 and not invalid["success"]
+            status, updated = request("http://127.0.0.1:8767", "POST", "/api/config", {"hotwords": ["语音", "Zenny"]}, headers)
+            assert status == 200 and updated["data"]["hotwords"] == ["语音", "Zenny"]
+            status, invalid = request("http://127.0.0.1:8767", "POST", "/api/config", {"hotwords": ["bad\nword"]}, headers)
+            assert status == 400 and not invalid["success"]
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/history/list", {"offset": 0, "limit": 100}, headers)
+            assert status == 200 and any(entry["text"] == "已有记录" for entry in result["entries"])
+            history_id = next(entry["id"] for entry in result["entries"] if entry["text"] == "已有记录")
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/history/update", {"id": history_id, "text": "更新记录"}, headers)
+            assert status == 200 and result["success"]
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/history/list", {"offset": 0, "limit": 100}, headers)
+            assert any(entry["text"] == "更新记录" for entry in result["entries"])
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/history/delete", {"id": history_id}, headers)
+            assert status == 200 and result["success"]
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/history/clear", {}, headers)
+            assert status == 400 and not result["success"]
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/history/clear", {"confirmed": True}, headers)
+            assert status == 200 and result["success"]
+            status, result = request("http://127.0.0.1:8767", "GET", "/api/history", headers={"Host": "127.0.0.1:8767"})
+            assert status == 200 and not result["entries"]
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/transcribe/stream/start", b"", {"Host": "127.0.0.1:8767"})
+            assert status == 400 and "does not support streaming" in result["message"]
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/config", {"asrProviderId": "not-a-model"}, headers)
+            assert status == 400 and not result["success"]
+            for preset in ("streaming-paraformer-bilingual-zh-en-punct-int8", "funasr-nano-int8-2025-12-30"):
+                status, result = request("http://127.0.0.1:8767", "POST", "/api/config", {"asrProviderId": preset}, headers)
+                assert status == 200 and result["data"]["asrProviderId"] == preset
+                if wav.exists() and not (source_root / "models" / ("sherpa-onnx-" + preset)).exists():
+                    status, result = request("http://127.0.0.1:8767", "POST", "/api/transcribe", wav.read_bytes(), {"Host": "127.0.0.1:8767", "Content-Type": "audio/wav"})
+                    assert status == 503 and "missing ASR model file" in result["message"]
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/config", {"asrProviderId": "sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"}, headers)
+            assert status == 200
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/config",
+                                     {"theme": "dark"}, headers)
+            assert status == 200 and result["success"] is True
+            assert user_config.exists()
+            status, result = request(
+                "http://127.0.0.1:8767", "POST", "/api/config", b"{", headers)
+            assert status == 400 and result["success"] is False
+            status, result = request(
+                "http://127.0.0.1:8767", "POST", "/api/config",
+                {"theme": "dark"},
+                {"Host": "127.0.0.1:8767",
+                 "Content-Type": "application/jsonp"})
+            assert status == 415 and result["success"] is False
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/config",
+                                     {"theme": "invalid"}, headers)
+            assert status == 400 and result["success"] is False
+            status, result = request(
+                "http://127.0.0.1:8767", "GET", "/api/state",
+                headers={"Host": "127.0.0.1:8767", "Origin": "http://evil"})
+            assert status == 403 and result["success"] is False
+            status, result = request(
+                "http://127.0.0.1:8767", "GET", "/api/state",
+                headers={"Host": "evil.example"})
+            assert status == 403 and result["success"] is False
+            status, result = request(
+                "http://127.0.0.1:8767", "POST", "/api/transcribe", b"bad",
+                {"Host": "127.0.0.1:8767", "Content-Type": "audio/wav"})
+            assert status == 503 and result["success"] is False
+            status, result = request(
+                "http://127.0.0.1:8767", "POST", "/api/ocr", b"bad",
+                {"Host": "127.0.0.1:8767", "Content-Type": "image/png"})
+            assert status == 503 and result["success"] is False
+            status, result = request("http://127.0.0.1:8767", "POST", "/api/config/reset",
+                                     {"confirmed": True}, headers)
+            assert status == 200 and result["success"] is True
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            mock.shutdown()
+            mock.server_close()
+
+
+if __name__ == "__main__":
+    main()

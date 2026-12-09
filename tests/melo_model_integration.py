@@ -32,6 +32,18 @@ try:
         assert audio.getnchannels() == 1 and audio.getsampwidth() == 2
         assert audio.getframerate() > 0 and audio.getnframes() > audio.getframerate() // 4
         print('MeloTTS WAV:', audio.getframerate(), 'Hz,', audio.getnframes(), 'frames')
+    config_request = urllib.request.Request(url + '/api/config', json.dumps({'ttsProvider': 'melo'}).encode(), {'Content-Type': 'application/json'}, method='POST')
+    with urllib.request.urlopen(config_request, timeout=10) as response:
+        assert json.load(response)['success']
+    for fmt, media in (('pcm', 'audio/pcm'), ('wav', 'audio/wav'), ('mp3', 'audio/mpeg')):
+        req = urllib.request.Request(url + '/v1/audio/speech', json.dumps({'input': '你好', 'response_format': fmt}).encode(), {'Content-Type': 'application/json'}, method='POST')
+        with urllib.request.urlopen(req, timeout=120) as response:
+            assert response.headers['Content-Type'].startswith(media)
+            data = response.read()
+            assert data
+        if fmt == 'wav':
+            with wave.open(io.BytesIO(data)) as audio:
+                assert audio.getframerate() == 24000 and audio.getnchannels() == 1
 finally:
     proc.terminate()
     proc.wait(timeout=10)

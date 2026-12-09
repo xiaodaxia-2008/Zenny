@@ -17,6 +17,7 @@
 #include "core/speaker_embedding.h"
 #include "core/text_filter.h"
 #include "core/tts_service.h"
+#include "core/wav_encoder.h"
 
 #include <algorithm>
 #include <array>
@@ -448,6 +449,112 @@ int zenny::core::runService(const ServiceOptions &options,
                                 result = {{"success", true},
                                           {"text", recognized.text},
                                           {"regions", regions}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() == "/v1/audio/speech")
+                            {
+                                if (!isJsonContentType(std::string(
+                                        request[http::field::content_type])))
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {
+                                        {"error",
+                                         {{"message",
+                                           "application/json is required"}}}};
+                                }
+                                else {
+                                    const auto args =
+                                        nlohmann::json::parse(request.body());
+                                    const auto text =
+                                        args.value("input", std::string{});
+                                    const auto format = args.value(
+                                        "response_format", std::string("pcm"));
+                                    const auto speed = std::clamp(
+                                        args.value("speed", 1.0F), 0.25F, 4.0F);
+                                    if (text.empty() ||
+                                        (format != "pcm" && format != "wav" &&
+                                         format != "mp3"))
+                                    {
+                                        throw std::invalid_argument(
+                                            "invalid input or response_format");
+                                    }
+                                    const auto settings =
+                                        store.document().at("settings");
+                                    const auto provider = settings.value(
+                                        "ttsProvider", std::string("edge"));
+                                    std::vector<std::uint8_t> pcm;
+                                    if (provider == "edge") {
+                                        auto voice =
+                                            args.value("voice", std::string{});
+                                        if (voice.empty() || voice == "alloy" ||
+                                            voice == "echo" ||
+                                            voice == "fable" ||
+                                            voice == "onyx" ||
+                                            voice == "nova" ||
+                                            voice == "shimmer")
+                                        {
+                                            voice = settings.value(
+                                                "ttsEdgeVoice",
+                                                std::string(
+                                                    "zh-CN-XiaoxiaoNeural"));
+                                        }
+                                        pcm = zenny::core::edgeSynthesizePcm(
+                                            text, voice, speed);
+                                    }
+                                    else if (provider == "melo") {
+                                        const auto model = settings.value(
+                                            "ttsMeloModelDirName",
+                                            std::string("vits-melo-tts-zh_en"));
+                                        const auto audio =
+                                            ttsService.synthesizeAudio(
+                                                options.modelsDir.value_or(
+                                                    options.root / "models") /
+                                                    model,
+                                                text, speed);
+                                        pcm = zenny::core::resampleFloatToPcm16(
+                                            audio.samples, audio.sampleRate,
+                                            24000);
+                                    }
+                                    else {
+                                        throw std::invalid_argument(
+                                            "unsupported TTS provider");
+                                    }
+                                    if (format == "wav") {
+                                        auto wav = zenny::core::encodePcm16Wav(
+                                            pcm, 24000, 1);
+                                        if (!wav) {
+                                            throw std::runtime_error(
+                                                wav.error());
+                                        }
+                                        pcm = std::move(*wav);
+                                        response.set(http::field::content_type,
+                                                     "audio/wav");
+                                    }
+                                    else if (format == "mp3") {
+                                        auto mp3 = zenny::core::encodeAudio(
+                                            pcm, 24000, 1,
+                                            zenny::core::AudioExportFormat::
+                                                Mp3);
+                                        if (!mp3) {
+                                            throw std::runtime_error(
+                                                mp3.error());
+                                        }
+                                        pcm = std::move(*mp3);
+                                        response.set(http::field::content_type,
+                                                     "audio/mpeg");
+                                    }
+                                    else {
+                                        response.set(http::field::content_type,
+                                                     "audio/pcm; rate=24000; "
+                                                     "bits=16; channels=1");
+                                    }
+                                    response.body().assign(
+                                        reinterpret_cast<const char *>(
+                                            pcm.data()),
+                                        pcm.size());
+                                    binaryResponse = true;
+                                }
                             }
                             else if (request.method() == http::verb::post &&
                                      request.target() == "/api/speech")

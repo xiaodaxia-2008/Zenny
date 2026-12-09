@@ -503,10 +503,33 @@ int zenny::core::runService(const ServiceOptions &options,
                                 else {
                                     const auto args =
                                         nlohmann::json::parse(request.body());
-                                    const auto text =
+                                    auto text =
                                         args.value("input", std::string{});
-                                    const auto format = args.value(
+                                    auto format = args.value(
                                         "response_format", std::string("pcm"));
+                                    const auto trim = [](std::string &value) {
+                                        const auto first =
+                                            value.find_first_not_of(" \t\r\n");
+                                        if (first == std::string::npos) {
+                                            value.clear();
+                                            return;
+                                        }
+                                        value = value.substr(
+                                            first,
+                                            value.find_last_not_of(" \t\r\n") -
+                                                first + 1);
+                                    };
+                                    trim(text);
+                                    trim(format);
+                                    std::ranges::transform(
+                                        format, format.begin(),
+                                        [](unsigned char c) {
+                                            return static_cast<char>(
+                                                std::tolower(c));
+                                        });
+                                    if (format.empty()) {
+                                        format = "pcm";
+                                    }
                                     const auto speed = std::clamp(
                                         args.value("speed", 1.0F), 0.25F, 4.0F);
                                     if (text.empty() ||

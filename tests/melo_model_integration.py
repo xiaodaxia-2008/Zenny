@@ -47,6 +47,13 @@ try:
         if fmt == 'wav':
             with wave.open(io.BytesIO(data)) as audio:
                 assert audio.getframerate() == 24000 and audio.getnchannels() == 1
+    for payload in ({'input': '   '}, {'input': '你好', 'response_format': 'unsupported'}):
+        req = urllib.request.Request(url + '/v1/audio/speech', json.dumps(payload).encode(), {'Content-Type': 'application/json', 'Authorization': 'Bearer local-test-key'}, method='POST')
+        try:
+            urllib.request.urlopen(req, timeout=10)
+            raise AssertionError('invalid speech input was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
     try:
         urllib.request.urlopen(url + '/v1/models', timeout=10)
         raise AssertionError('missing API key was accepted')

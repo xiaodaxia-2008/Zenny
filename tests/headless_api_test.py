@@ -222,6 +222,18 @@ def main():
                         "http://127.0.0.1:8767", "POST", path, multipart,
                         {"Host": "127.0.0.1:8767", "Content-Type": 'multipart/form-data; boundary="zenny-boundary"'})
                     assert status == 200 and compatible["text"] == ocr["text"]
+                verbose = multipart.replace(b'--zenny-boundary--\r\n',
+                    b'--zenny-boundary\r\nContent-Disposition: form-data; name="response_format"\r\n\r\nverbose_json\r\n--zenny-boundary--\r\n')
+                status, details = request(
+                    "http://127.0.0.1:8767", "POST", "/v1/ocr", verbose,
+                    {"Host": "127.0.0.1:8767", "Content-Type": "multipart/form-data; boundary=zenny-boundary"})
+                assert status == 200 and details["text"] == ocr["text"]
+                assert details["width"] > 0 and details["height"] > 0
+                plain = verbose.replace(b'verbose_json', b'text')
+                req = urllib.request.Request("http://127.0.0.1:8767/v1/ocr", plain,
+                    {"Content-Type": "multipart/form-data; boundary=zenny-boundary"}, method="POST")
+                with urllib.request.urlopen(req, timeout=90) as response:
+                    assert response.read().decode() == ocr["text"]
                 if ffmpeg:
                     for extension, media_type in (("bmp", "image/bmp"), ("jpg", "image/jpeg")):
                         converted_image = root / ("ocr." + extension)

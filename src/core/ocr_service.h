@@ -23,6 +23,8 @@ struct PpOcrResult
 {
     std::string text;
     std::vector<PpOcrRegion> regions;
+    int width = 0;
+    int height = 0;
 };
 
 class PpOcrService final

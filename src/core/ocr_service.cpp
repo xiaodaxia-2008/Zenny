@@ -487,6 +487,8 @@ PpOcrResult PpOcrService::Impl::recognize(PIX *image)
 {
     auto boxes = detectText(*detector, image, 672, 960);
     PpOcrResult result;
+    result.width = pixGetWidth(image);
+    result.height = pixGetHeight(image);
     for (auto &box : boxes) {
         Pix crop = perspectiveTextCrop(image, box.quad);
         Pix rotated;

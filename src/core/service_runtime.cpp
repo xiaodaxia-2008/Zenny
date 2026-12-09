@@ -823,7 +823,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                     }
                                     if (!fields || !file ||
                                         file->data.empty() ||
-                                        (format != "json" && format != "text"))
+                                        (format != "json" && format != "text" &&
+                                         format != "verbose_json"))
                                     {
                                         response.result(
                                             http::status::bad_request);
@@ -842,6 +843,12 @@ int zenny::core::runService(const ServiceOptions &options,
                                                 "text/plain; charset=utf-8");
                                             response.body() = recognized.text;
                                             binaryResponse = true;
+                                        }
+                                        else if (format == "verbose_json") {
+                                            result = {
+                                                {"text", recognized.text},
+                                                {"width", recognized.width},
+                                                {"height", recognized.height}};
                                         }
                                         else {
                                             result = {

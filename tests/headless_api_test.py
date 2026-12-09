@@ -153,6 +153,12 @@ def main():
                     wav.read_bytes(),
                     {"Host": "127.0.0.1:8767", "Content-Type": "audio/wav"})
                 assert status == 200 and asr["success"] and asr["text"]
+                multipart = (b'--zenny-boundary\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
+                             b'Content-Type: audio/wav\r\n\r\n' + wav.read_bytes() + b'\r\n--zenny-boundary--\r\n')
+                status, compatible = request(
+                    "http://127.0.0.1:8767", "POST", "/v1/audio/transcriptions", multipart,
+                    {"Host": "127.0.0.1:8767", "Content-Type": 'multipart/form-data; boundary="zenny-boundary"'})
+                assert status == 200 and compatible["text"] == asr["text"]
                 oversized_wav = root / "oversized.wav"
                 with wave.open(str(oversized_wav), "wb") as output:
                     output.setnchannels(1)

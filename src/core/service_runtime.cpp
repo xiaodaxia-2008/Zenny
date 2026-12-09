@@ -9,6 +9,7 @@
 #include "core/ffmpeg_decode.h"
 #include "core/http_request_parser.h"
 #include "core/llm_service.h"
+#include "core/multipart.h"
 #include "core/ocr_service.h"
 #include "core/recognition_history.h"
 #include "core/recording_service.h"
@@ -620,6 +621,57 @@ int zenny::core::runService(const ServiceOptions &options,
                                 result = {{"success", true},
                                           {"text", text},
                                           {"final", true}};
+                            }
+                            else if (request.method() == http::verb::post &&
+                                     request.target() ==
+                                         "/v1/audio/transcriptions")
+                            {
+                                const auto boundary =
+                                    zenny::core::multipartBoundary(std::string(
+                                        request[http::field::content_type]));
+                                if (!boundary) {
+                                    response.result(http::status::bad_request);
+                                    result = {
+                                        {"error",
+                                         {{"message",
+                                           "Expected multipart/form-data"}}}};
+                                }
+                                else {
+                                    const auto *data =
+                                        reinterpret_cast<const std::uint8_t *>(
+                                            request.body().data());
+                                    const auto fields =
+                                        zenny::core::parseMultipart(
+                                            {data, request.body().size()},
+                                            *boundary);
+                                    const zenny::core::MultipartField *file =
+                                        nullptr;
+                                    if (fields) {
+                                        for (const auto &field : *fields) {
+                                            if (field.name == "file") {
+                                                file = &field;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if (!fields || !file ||
+                                        file->data.empty()) {
+                                        response.result(
+                                            http::status::bad_request);
+                                        result = {
+                                            {"error",
+                                             {{"message", "Missing or invalid "
+                                                          "audio file"}}}};
+                                    }
+                                    else {
+                                        std::lock_guard lock(asrMutex);
+                                        const auto text =
+                                            ensureAsr().transcribeAudio(
+                                                file->data);
+                                        saveHistory(text);
+                                        result = {{"text", text}};
+                                    }
+                                }
                             }
                             else if (request.method() == http::verb::post &&
                                      request.target() == "/api/transcribe")

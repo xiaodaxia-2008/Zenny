@@ -226,9 +226,15 @@ TEST_CASE("Config store persists updates and excludes secrets")
     const auto baseline = store.document();
     REQUIRE(store.applyPatch({{"theme", "dark"}}, error));
     auto stale = baseline;
-    stale["settings"]["theme"] = "light";
-    REQUIRE_FALSE(store.replaceDocumentIfUnchanged(baseline, stale, error));
+    stale["settings"]["theme"] = "system";
+    REQUIRE_FALSE(store.mergeDocument(baseline, stale));
     REQUIRE(store.state().at("theme") == "dark");
+    stale = baseline;
+    stale["settings"]["language"] = "zh";
+    const auto merged = store.mergeDocument(baseline, stale);
+    REQUIRE(merged);
+    REQUIRE(merged->at("settings").at("theme") == "dark");
+    REQUIRE(merged->at("settings").at("language") == "zh");
     REQUIRE(store.applyPatch({{"theme", "system"}}, error));
     zenny::core::ConfigStore reloaded(defaults, user);
     REQUIRE(reloaded.load(error));

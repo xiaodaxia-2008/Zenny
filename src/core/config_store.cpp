@@ -3,9 +3,57 @@
 #include "file_replace.h"
 
 #include <fstream>
+#include <optional>
+#include <set>
 
 namespace zenny::core
 {
+namespace
+{
+using OptionalJson = std::optional<nlohmann::json>;
+
+std::expected<OptionalJson, std::string> mergeValue(const OptionalJson &base,
+                                                    const OptionalJson &local,
+                                                    const OptionalJson &remote,
+                                                    const std::string &path)
+{
+    if (local == base) {
+        return remote;
+    }
+    if (remote == base || local == remote) {
+        return local;
+    }
+    if (base && local && remote && base->is_object() && local->is_object() &&
+        remote->is_object())
+    {
+        std::set<std::string> keys;
+        for (const auto *object : {&*base, &*local, &*remote}) {
+            for (auto it = object->begin(); it != object->end(); ++it) {
+                keys.insert(it.key());
+            }
+        }
+        nlohmann::json result = nlohmann::json::object();
+        const auto find = [](const nlohmann::json &object,
+                             const std::string &key) -> OptionalJson {
+            const auto it = object.find(key);
+            return it == object.end() ? std::nullopt : OptionalJson(*it);
+        };
+        for (const auto &key : keys) {
+            auto value = mergeValue(find(*base, key), find(*local, key),
+                                    find(*remote, key), path + "/" + key);
+            if (!value) {
+                return std::unexpected(value.error());
+            }
+            if (*value) {
+                result[key] = std::move(**value);
+            }
+        }
+        return OptionalJson(std::move(result));
+    }
+    return std::unexpected("configuration conflict at " + path);
+}
+} // namespace
+
 ConfigStore::ConfigStore(std::filesystem::path defaultsPath,
                          std::filesystem::path userPath)
     : m_defaultsPath(std::move(defaultsPath)), m_userPath(std::move(userPath))
@@ -66,24 +114,25 @@ bool ConfigStore::replaceDocument(nlohmann::json document, std::string &error)
     return true;
 }
 
-bool ConfigStore::replaceDocumentIfUnchanged(const nlohmann::json &expected,
-                                             nlohmann::json document,
-                                             std::string &error)
+std::expected<nlohmann::json, std::string>
+ConfigStore::mergeDocument(const nlohmann::json &baseline,
+                           const nlohmann::json &document)
 {
-    if (!document.is_object()) {
-        error = "configuration document must be an object";
-        return false;
+    if (!baseline.is_object() || !document.is_object()) {
+        return std::unexpected("configuration document must be an object");
     }
     std::lock_guard lock(m_mutex);
-    if (m_config != expected) {
-        error = "configuration changed since it was loaded";
-        return false;
+    auto merged = mergeValue(OptionalJson{baseline}, OptionalJson{document},
+                             OptionalJson{m_config}, "");
+    if (!merged) {
+        return std::unexpected(merged.error());
     }
-    if (!saveLocked(document, error)) {
-        return false;
+    std::string error;
+    if (!saveLocked(**merged, error)) {
+        return std::unexpected(error);
     }
-    m_config = std::move(document);
-    return true;
+    m_config = std::move(**merged);
+    return m_config;
 }
 
 bool ConfigStore::save(std::string &error)

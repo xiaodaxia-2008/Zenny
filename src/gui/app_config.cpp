@@ -122,15 +122,15 @@ bool saveAppConfig()
         SPDLOG_WARN("config: config store is not initialized");
         return false;
     }
-    std::string error;
     auto document = nlohmann::json(s_config);
-    if (!s_configStore->replaceDocumentIfUnchanged(s_configBaseline, document,
-                                                   error))
-    {
-        SPDLOG_WARN("config: cannot write {}: {}", appConfigPath(), error);
+    auto merged = s_configStore->mergeDocument(s_configBaseline, document);
+    if (!merged) {
+        SPDLOG_WARN("config: cannot write {}: {}", appConfigPath(),
+                    merged.error());
         return false;
     }
-    s_configBaseline = std::move(document);
+    s_config = merged->get<AppConfigData>();
+    s_configBaseline = std::move(*merged);
     s_dirty = false;
     SPDLOG_DEBUG("config: saved {}", appConfigPath());
     return true;

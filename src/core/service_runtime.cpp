@@ -123,6 +123,16 @@ int zenny::core::runService(const ServiceOptions &options,
             if (!saved) {
                 std::cerr << "history: " << saved.error() << '\n';
             }
+            if (options.onTranscription) {
+                try {
+                    options.onTranscription(text);
+                }
+                catch (const std::exception &error) {
+                    std::cerr
+                        << "transcription notification failed: " << error.what()
+                        << '\n';
+                }
+            }
         };
         boost::asio::io_context context;
         const auto address =

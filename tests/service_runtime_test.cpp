@@ -5,7 +5,9 @@
 #include <boost/beast.hpp>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <thread>
 
 int main(int argc, char **argv)
@@ -40,6 +42,12 @@ int main(int argc, char **argv)
     options.root = root;
     options.port = 0;
     options.noHotkey = true;
+    options.modelsDir = std::filesystem::path(argv[1]) / "models";
+    std::promise<std::string> transcription;
+    auto transcript = transcription.get_future();
+    options.onTranscription = [&](const std::string &text) {
+        transcription.set_value(text);
+    };
     auto sharedStore = std::make_shared<zenny::core::ConfigStore>(
         root / "resources/misc/config.json", root / "shared/config.json");
     std::string error;
@@ -93,6 +101,35 @@ int main(int argc, char **argv)
         boost::beast::http::read(update, updateBuffer, updateResponse);
         ok = ok && updateResponse.result() == boost::beast::http::status::ok &&
              sharedStore->state().at("theme") == "light" && notifications == 1;
+        const auto wav =
+            *options.modelsDir / "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-"
+                                 "2024-07-17/test_wavs/zh.wav";
+        if (std::filesystem::exists(wav)) {
+            std::ifstream input(wav, std::ios::binary);
+            const std::string audio((std::istreambuf_iterator<char>(input)),
+                                    {});
+            boost::asio::ip::tcp::socket speech(io);
+            speech.connect({boost::asio::ip::make_address("127.0.0.1"), port});
+            const auto speechRequest =
+                "POST /api/transcribe HTTP/1.1\r\nHost: 127.0.0.1:" +
+                std::to_string(port) +
+                "\r\nContent-Type: audio/wav\r\nContent-Length: " +
+                std::to_string(audio.size()) + "\r\n\r\n" + audio;
+            boost::asio::write(speech, boost::asio::buffer(speechRequest));
+            boost::beast::flat_buffer speechBuffer;
+            boost::beast::http::response<boost::beast::http::string_body>
+                speechResponse;
+            boost::beast::http::read(speech, speechBuffer, speechResponse);
+            const auto text = nlohmann::json::parse(speechResponse.body())
+                                  .at("text")
+                                  .get<std::string>();
+            ok = ok &&
+                 speechResponse.result() == boost::beast::http::status::ok &&
+                 !text.empty() &&
+                 transcript.wait_for(std::chrono::seconds(5)) ==
+                     std::future_status::ready &&
+                 transcript.get() == text;
+        }
     }
     catch (...) {
     }

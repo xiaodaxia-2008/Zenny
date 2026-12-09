@@ -28,6 +28,8 @@ struct ServiceOptions
     std::function<void(unsigned short)> onListening;
     // Called on a request worker after a configuration update is persisted.
     std::function<void()> onConfigChanged;
+    // Called on the recognition worker after a nonempty result is saved.
+    std::function<void(const std::string &)> onTranscription;
     // When supplied, the host owns and has already loaded this shared store.
     std::shared_ptr<ConfigStore> configStore;
 };

@@ -26,6 +26,8 @@ struct ServiceOptions
     bool noHotkey = false;
     std::string version;
     std::function<void(unsigned short)> onListening;
+    // Called on a request worker after a configuration update is persisted.
+    std::function<void()> onConfigChanged;
     // When supplied, the host owns and has already loaded this shared store.
     std::shared_ptr<ConfigStore> configStore;
 };

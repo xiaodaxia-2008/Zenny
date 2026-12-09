@@ -59,24 +59,37 @@ int zenny::core::runService(const ServiceOptions &options,
         }
     }
     auto &store = *storeOwner;
+    const auto notifyConfigChanged = [&options] {
+        if (options.onConfigChanged) {
+            try {
+                options.onConfigChanged();
+            }
+            catch (const std::exception &error) {
+                std::cerr << "configuration notification failed: "
+                          << error.what() << '\n';
+            }
+        }
+    };
 
     zenny::core::ApplicationApi api(
         [&store] { return store.state(); },
-        [&store](const nlohmann::json &patch) {
+        [&store, &notifyConfigChanged](const nlohmann::json &patch) {
             std::string message;
             const bool ok = store.applyPatch(patch, message);
             if (!ok) {
                 return zenny::core::ApiResult(std::unexpected(message));
             }
+            notifyConfigChanged();
             return zenny::core::ApiResult(
                 zenny::core::ApiResponse{message, store.state()});
         },
-        [&store] {
+        [&store, &notifyConfigChanged] {
             std::string message;
             const bool ok = store.reset(message);
             if (!ok) {
                 return zenny::core::ApiResult(std::unexpected(message));
             }
+            notifyConfigChanged();
             return zenny::core::ApiResult(
                 zenny::core::ApiResponse{message, store.state()});
         });

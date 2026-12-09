@@ -50,6 +50,8 @@ int main(int argc, char **argv)
         return 8;
     }
     options.configStore = sharedStore;
+    std::atomic_int notifications = 0;
+    options.onConfigChanged = [&] { ++notifications; };
     options.onListening = [&](unsigned short port) {
         listening.set_value(port);
     };
@@ -76,6 +78,21 @@ int main(int argc, char **argv)
         ok = response.result() == boost::beast::http::status::ok &&
              nlohmann::json::parse(response.body()).at("data").at("theme") ==
                  "dark";
+        boost::asio::ip::tcp::socket update(io);
+        update.connect({boost::asio::ip::make_address("127.0.0.1"), port});
+        const std::string body = R"({"theme":"light"})";
+        const auto updateRequest =
+            "POST /api/config HTTP/1.1\r\nHost: 127.0.0.1:" +
+            std::to_string(port) +
+            "\r\nContent-Type: application/json\r\nContent-Length: " +
+            std::to_string(body.size()) + "\r\n\r\n" + body;
+        boost::asio::write(update, boost::asio::buffer(updateRequest));
+        boost::beast::flat_buffer updateBuffer;
+        boost::beast::http::response<boost::beast::http::string_body>
+            updateResponse;
+        boost::beast::http::read(update, updateBuffer, updateResponse);
+        ok = ok && updateResponse.result() == boost::beast::http::status::ok &&
+             sharedStore->state().at("theme") == "light" && notifications == 1;
     }
     catch (...) {
     }
@@ -84,7 +101,7 @@ int main(int argc, char **argv)
     if (!ok || runtime.running()) {
         return 3;
     }
-    if (sharedStore->state().at("theme") != "dark") {
+    if (sharedStore->state().at("theme") != "light") {
         return 9;
     }
     options.listenAddress = "0.0.0.0";

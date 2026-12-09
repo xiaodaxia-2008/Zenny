@@ -1,6 +1,8 @@
+#include "core/config_store.h"
 #include "core/service_runtime.h"
 #include <atomic>
 #include <boost/asio.hpp>
+#include <boost/beast.hpp>
 #include <chrono>
 #include <filesystem>
 #include <future>
@@ -38,6 +40,16 @@ int main(int argc, char **argv)
     options.root = root;
     options.port = 0;
     options.noHotkey = true;
+    auto sharedStore = std::make_shared<zenny::core::ConfigStore>(
+        root / "resources/misc/config.json", root / "shared/config.json");
+    std::string error;
+    if (!sharedStore->load(error)) {
+        return 7;
+    }
+    if (!sharedStore->applyPatch({{"theme", "dark"}}, error)) {
+        return 8;
+    }
+    options.configStore = sharedStore;
     options.onListening = [&](unsigned short port) {
         listening.set_value(port);
     };
@@ -55,13 +67,15 @@ int main(int argc, char **argv)
         boost::asio::io_context io;
         boost::asio::ip::tcp::socket socket(io);
         socket.connect({boost::asio::ip::make_address("127.0.0.1"), port});
-        const auto request =
-            "GET /health HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
-            "\r\n\r\n";
+        const auto request = "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:" +
+                             std::to_string(port) + "\r\n\r\n";
         boost::asio::write(socket, boost::asio::buffer(request));
-        char data[128]{};
-        const auto size = socket.read_some(boost::asio::buffer(data));
-        ok = std::string_view(data, size).starts_with("HTTP/1.1 200");
+        boost::beast::flat_buffer buffer;
+        boost::beast::http::response<boost::beast::http::string_body> response;
+        boost::beast::http::read(socket, buffer, response);
+        ok = response.result() == boost::beast::http::status::ok &&
+             nlohmann::json::parse(response.body()).at("data").at("theme") ==
+                 "dark";
     }
     catch (...) {
     }
@@ -69,6 +83,9 @@ int main(int argc, char **argv)
     runtime.stop();
     if (!ok || runtime.running()) {
         return 3;
+    }
+    if (sharedStore->state().at("theme") != "dark") {
+        return 9;
     }
     options.listenAddress = "0.0.0.0";
     options.onListening = {};

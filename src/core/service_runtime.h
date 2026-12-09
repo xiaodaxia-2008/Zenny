@@ -4,12 +4,15 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
 
 namespace zenny::core
 {
+class ConfigStore;
+
 struct ServiceOptions
 {
     std::filesystem::path root = std::filesystem::current_path();
@@ -23,6 +26,8 @@ struct ServiceOptions
     bool noHotkey = false;
     std::string version;
     std::function<void(unsigned short)> onListening;
+    // When supplied, the host owns and has already loaded this shared store.
+    std::shared_ptr<ConfigStore> configStore;
 };
 
 int runService(const ServiceOptions &options,

@@ -47,13 +47,18 @@ int zenny::core::runService(const ServiceOptions &options,
                             const std::function<bool()> &stopRequested)
 {
     std::string error;
-    zenny::core::ConfigStore store(
-        options.root / "resources/misc/config.json",
-        options.configFile.value_or(options.root / "zenny-data/config.json"));
-    if (!store.load(error)) {
-        std::cerr << error << '\n';
-        return 1;
+    auto storeOwner = options.configStore;
+    if (!storeOwner) {
+        storeOwner = std::make_shared<zenny::core::ConfigStore>(
+            options.root / "resources/misc/config.json",
+            options.configFile.value_or(options.root /
+                                        "zenny-data/config.json"));
+        if (!storeOwner->load(error)) {
+            std::cerr << error << '\n';
+            return 1;
+        }
     }
+    auto &store = *storeOwner;
 
     zenny::core::ApplicationApi api(
         [&store] { return store.state(); },

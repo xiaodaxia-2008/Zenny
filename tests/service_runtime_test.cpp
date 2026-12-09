@@ -48,6 +48,13 @@ int main(int argc, char **argv)
     options.onTranscription = [&](const std::string &text) {
         transcription.set_value(text);
     };
+    options.transcribeAudio = [](std::span<const std::uint8_t> audio)
+        -> std::expected<zenny::core::ServiceTranscription, std::string> {
+        if (audio.size() != 3) {
+            return std::unexpected("invalid test audio");
+        }
+        return zenny::core::ServiceTranscription{"host result", 1.25, "zh"};
+    };
     auto sharedStore = std::make_shared<zenny::core::ConfigStore>(
         root / "resources/misc/config.json", root / "shared/config.json");
     std::string error;
@@ -101,9 +108,9 @@ int main(int argc, char **argv)
         boost::beast::http::read(update, updateBuffer, updateResponse);
         ok = ok && updateResponse.result() == boost::beast::http::status::ok &&
              sharedStore->state().at("theme") == "light" && notifications == 1;
-        const auto wav =
-            *options.modelsDir / "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-"
-                                 "2024-07-17/test_wavs/zh.wav";
+        const auto wav = *options.modelsDir /
+                         "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-"
+                         "2024-07-17/test_wavs/zh.wav";
         if (std::filesystem::exists(wav)) {
             std::ifstream input(wav, std::ios::binary);
             const std::string audio((std::istreambuf_iterator<char>(input)),
@@ -130,6 +137,28 @@ int main(int argc, char **argv)
                      std::future_status::ready &&
                  transcript.get() == text;
         }
+        boost::asio::ip::tcp::socket hostSpeech(io);
+        hostSpeech.connect({boost::asio::ip::make_address("127.0.0.1"), port});
+        const std::string multipart =
+            "--test\r\nContent-Disposition: form-data; name=\"file\"; "
+            "filename=\"a.wav\"\r\n\r\nabc\r\n--test\r\nContent-Disposition: "
+            "form-data; "
+            "name=\"response_format\"\r\n\r\nverbose_json\r\n--test--\r\n";
+        const auto hostRequest =
+            "POST /v1/audio/transcriptions HTTP/1.1\r\nHost: 127.0.0.1:" +
+            std::to_string(port) +
+            "\r\nContent-Type: multipart/form-data; "
+            "boundary=test\r\nContent-Length: " +
+            std::to_string(multipart.size()) + "\r\n\r\n" + multipart;
+        boost::asio::write(hostSpeech, boost::asio::buffer(hostRequest));
+        boost::beast::flat_buffer hostBuffer;
+        boost::beast::http::response<boost::beast::http::string_body>
+            hostResponse;
+        boost::beast::http::read(hostSpeech, hostBuffer, hostResponse);
+        const auto hostJson = nlohmann::json::parse(hostResponse.body());
+        ok = ok && hostResponse.result() == boost::beast::http::status::ok &&
+             hostJson.at("text") == "host result" &&
+             hostJson.at("language") == "zh" && hostJson.at("duration") == 1.25;
     }
     catch (...) {
     }

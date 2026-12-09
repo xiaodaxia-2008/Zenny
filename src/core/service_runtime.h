@@ -1,17 +1,26 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 
 namespace zenny::core
 {
 class ConfigStore;
+
+struct ServiceTranscription
+{
+    std::string text;
+    double duration = 0;
+    std::string language;
+};
 
 struct ServiceOptions
 {
@@ -30,6 +39,10 @@ struct ServiceOptions
     std::function<void()> onConfigChanged;
     // Called on the recognition worker after a nonempty result is saved.
     std::function<void(const std::string &)> onTranscription;
+    // Runs on a request worker; the host must keep its recognizer alive.
+    std::function<std::expected<ServiceTranscription, std::string>(
+        std::span<const std::uint8_t>)>
+        transcribeAudio;
     // When supplied, the host owns and has already loaded this shared store.
     std::shared_ptr<ConfigStore> configStore;
 };

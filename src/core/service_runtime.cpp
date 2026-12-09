@@ -888,18 +888,37 @@ int zenny::core::runService(const ServiceOptions &options,
                                                           "audio file"}}}};
                                     }
                                     else {
-                                        const auto decoded =
-                                            zenny::core::decodeRecognitionAudio(
-                                                file->data);
-                                        if (!decoded) {
-                                            throw std::runtime_error(
-                                                decoded.error());
+                                        zenny::core::ServiceTranscription
+                                            transcript;
+                                        if (options.transcribeAudio) {
+                                            auto hostResult =
+                                                options.transcribeAudio(
+                                                    file->data);
+                                            if (!hostResult) {
+                                                throw std::runtime_error(
+                                                    hostResult.error());
+                                            }
+                                            transcript = std::move(*hostResult);
                                         }
-                                        std::lock_guard lock(asrMutex);
-                                        const auto text =
-                                            ensureAsr().transcribePcm(
-                                                decoded->samples,
-                                                decoded->sampleRate);
+                                        else {
+                                            const auto decoded = zenny::core::
+                                                decodeRecognitionAudio(
+                                                    file->data);
+                                            if (!decoded) {
+                                                throw std::runtime_error(
+                                                    decoded.error());
+                                            }
+                                            transcript.duration =
+                                                static_cast<double>(
+                                                    decoded->samples.size()) /
+                                                decoded->sampleRate;
+                                            std::lock_guard lock(asrMutex);
+                                            transcript.text =
+                                                ensureAsr().transcribePcm(
+                                                    decoded->samples,
+                                                    decoded->sampleRate);
+                                        }
+                                        const auto &text = transcript.text;
                                         saveHistory(text);
                                         if (format == "text") {
                                             response.set(
@@ -909,6 +928,9 @@ int zenny::core::runService(const ServiceOptions &options,
                                             binaryResponse = true;
                                         }
                                         else if (format == "verbose_json") {
+                                            if (!transcript.language.empty()) {
+                                                language = transcript.language;
+                                            }
                                             if (language.empty()) {
                                                 const auto document =
                                                     store.document();
@@ -927,9 +949,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                                 {"task", "transcribe"},
                                                 {"language", language},
                                                 {"duration",
-                                                 static_cast<double>(
-                                                     decoded->samples.size()) /
-                                                     decoded->sampleRate},
+                                                 transcript.duration},
                                                 {"text", text},
                                                 {"segments",
                                                  nlohmann::json::array()}};

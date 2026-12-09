@@ -113,14 +113,15 @@ int zenny::core::runService(const ServiceOptions &options,
                 "service listen address must be loopback");
         }
         tcp::acceptor acceptor(context, {address, options.port});
+        const auto actualPort = acceptor.local_endpoint().port();
         std::counting_semaphore<32> requestSlots(32);
         acceptor.non_blocking(true);
         const std::string allowedHost =
             (address.is_v6() ? "[" + address.to_string() + "]"
                              : address.to_string()) +
-            ":" + std::to_string(options.port);
+            ":" + std::to_string(actualPort);
         const std::string allowedLocalhost =
-            "localhost:" + std::to_string(options.port);
+            "localhost:" + std::to_string(actualPort);
 
         struct Worker
         {
@@ -234,6 +235,9 @@ int zenny::core::runService(const ServiceOptions &options,
             hotkeyError = std::move(error);
         };
         refreshHotkey();
+        if (options.onListening) {
+            options.onListening(actualPort);
+        }
         std::cout << "ZennyHeadless listening on http://" << allowedHost
                   << " (config: "
                   << options.configFile.value_or(options.root /

@@ -19,6 +19,7 @@ struct ServiceOptions
     bool validateOnly = false;
     bool noHotkey = false;
     std::string version;
+    std::function<void(unsigned short)> onListening;
 };
 
 int runService(const ServiceOptions &options,

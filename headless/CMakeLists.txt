@@ -109,6 +109,9 @@ if(UV_EXECUTABLE)
         COMMAND ${UV_EXECUTABLE} run --script
             ${CMAKE_CURRENT_SOURCE_DIR}/../tests/headless_api_test.py
             $<TARGET_FILE:ZennyHeadless> ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    add_executable(ZennyServiceRuntimeTest ../tests/service_runtime_test.cpp)
+    target_link_libraries(ZennyServiceRuntimeTest PRIVATE zenny_core)
+    add_test(NAME ZennyServiceRuntime COMMAND ZennyServiceRuntimeTest ${CMAKE_CURRENT_SOURCE_DIR}/..)
     if(ZENNY_TTS_TEST_MODELS_DIR)
         add_executable(ZennyTtsModelCacheTest ../tests/tts_model_cache_test.cpp)
         target_link_libraries(ZennyTtsModelCacheTest PRIVATE zenny_core)

@@ -113,7 +113,11 @@ int zenny::core::runService(const ServiceOptions &options,
             throw std::invalid_argument(
                 "service listen address must be loopback");
         }
-        tcp::acceptor acceptor(context, {address, options.port});
+        tcp::acceptor acceptor(context);
+        const tcp::endpoint endpoint(address, options.port);
+        acceptor.open(endpoint.protocol());
+        acceptor.bind(endpoint);
+        acceptor.listen();
         const auto actualPort = acceptor.local_endpoint().port();
         std::counting_semaphore<32> requestSlots(32);
         acceptor.non_blocking(true);

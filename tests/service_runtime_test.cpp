@@ -75,5 +75,15 @@ int main(int argc, char **argv)
     if (runtime.start(options) || runtime.running()) {
         return 5;
     }
+    boost::asio::io_context occupiedContext;
+    boost::asio::ip::tcp::acceptor occupied(occupiedContext);
+    occupied.open(boost::asio::ip::tcp::v4());
+    occupied.bind({boost::asio::ip::make_address("127.0.0.1"), 0});
+    occupied.listen();
+    options.listenAddress = "127.0.0.1";
+    options.port = occupied.local_endpoint().port();
+    if (runtime.start(options) || runtime.running()) {
+        return 6;
+    }
     return 0;
 }

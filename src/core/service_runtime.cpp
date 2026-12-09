@@ -783,6 +783,74 @@ int zenny::core::runService(const ServiceOptions &options,
                                 }
                             }
                             else if (request.method() == http::verb::post &&
+                                     (request.target() == "/v1/ocr" ||
+                                      request.target() == "/v1/images/ocr"))
+                            {
+                                const auto boundary =
+                                    zenny::core::multipartBoundary(std::string(
+                                        request[http::field::content_type]));
+                                if (!boundary) {
+                                    response.result(http::status::bad_request);
+                                    result = {
+                                        {"error",
+                                         {{"message",
+                                           "Expected multipart/form-data"}}}};
+                                }
+                                else {
+                                    const auto *data =
+                                        reinterpret_cast<const std::uint8_t *>(
+                                            request.body().data());
+                                    const auto fields =
+                                        zenny::core::parseMultipart(
+                                            {data, request.body().size()},
+                                            *boundary);
+                                    const zenny::core::MultipartField *file =
+                                        nullptr;
+                                    std::string format = "json";
+                                    if (fields) {
+                                        for (const auto &field : *fields) {
+                                            if (field.name == "file") {
+                                                file = &field;
+                                            }
+                                            else if (field.name ==
+                                                     "response_format")
+                                            {
+                                                format.assign(
+                                                    field.data.begin(),
+                                                    field.data.end());
+                                            }
+                                        }
+                                    }
+                                    if (!fields || !file ||
+                                        file->data.empty() ||
+                                        (format != "json" && format != "text"))
+                                    {
+                                        response.result(
+                                            http::status::bad_request);
+                                        result = {{"error",
+                                                   {{"message",
+                                                     "Invalid image file or "
+                                                     "response format"}}}};
+                                    }
+                                    else {
+                                        const auto recognized =
+                                            ocrService.recognize(ocrModelDir,
+                                                                 file->data);
+                                        if (format == "text") {
+                                            response.set(
+                                                http::field::content_type,
+                                                "text/plain; charset=utf-8");
+                                            response.body() = recognized.text;
+                                            binaryResponse = true;
+                                        }
+                                        else {
+                                            result = {
+                                                {"text", recognized.text}};
+                                        }
+                                    }
+                                }
+                            }
+                            else if (request.method() == http::verb::post &&
                                      request.target() == "/api/ocr")
                             {
                                 const auto contentType = std::string(

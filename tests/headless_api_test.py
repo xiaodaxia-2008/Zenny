@@ -215,6 +215,13 @@ def main():
                     {"Host": "127.0.0.1:8767", "Content-Type": "image/png"})
                 assert status == 200 and ocr["success"]
                 assert "History" in ocr["text"] and ocr["regions"]
+                multipart = (b'--zenny-boundary\r\nContent-Disposition: form-data; name="file"; filename="image.png"\r\n'
+                             b'Content-Type: image/png\r\n\r\n' + image.read_bytes() + b'\r\n--zenny-boundary--\r\n')
+                for path in ("/v1/ocr", "/v1/images/ocr"):
+                    status, compatible = request(
+                        "http://127.0.0.1:8767", "POST", path, multipart,
+                        {"Host": "127.0.0.1:8767", "Content-Type": 'multipart/form-data; boundary="zenny-boundary"'})
+                    assert status == 200 and compatible["text"] == ocr["text"]
                 if ffmpeg:
                     for extension, media_type in (("bmp", "image/bmp"), ("jpg", "image/jpeg")):
                         converted_image = root / ("ocr." + extension)

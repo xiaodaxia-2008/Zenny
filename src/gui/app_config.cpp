@@ -34,7 +34,7 @@ AppConfigData s_config;
 bool s_loaded = false;
 bool s_dirty = false;
 QTimer *s_saveTimer = nullptr;
-std::unique_ptr<core::ConfigStore> s_configStore;
+std::shared_ptr<core::ConfigStore> s_configStore;
 nlohmann::json s_configBaseline;
 
 void scheduleSave()
@@ -79,7 +79,7 @@ void ensureLoaded()
             nlohmann::json::parse(defaultFile.readAll().constData());
         s_defaultConfig = defaults.get<AppConfigData>();
         const auto userPath = appConfigPath().toUtf8();
-        s_configStore = std::make_unique<core::ConfigStore>(
+        s_configStore = std::make_shared<core::ConfigStore>(
             defaults, std::filesystem::u8path(userPath.constData()));
         std::string error;
         if (!s_configStore->load(error)) {
@@ -134,6 +134,35 @@ bool saveAppConfig()
     s_dirty = false;
     SPDLOG_DEBUG("config: saved {}", appConfigPath());
     return true;
+}
+
+std::shared_ptr<core::ConfigStore> sharedAppConfigStore()
+{
+    ensureLoaded();
+    return s_configStore;
+}
+
+bool refreshAppConfigFromStore()
+{
+    ensureLoaded();
+    if (!s_configStore) {
+        return false;
+    }
+    if (s_dirty) {
+        return saveAppConfig();
+    }
+    try {
+        auto current = s_configStore->document();
+        auto config = current.get<AppConfigData>();
+        s_config = std::move(config);
+        s_configBaseline = std::move(current);
+        return true;
+    }
+    catch (const std::exception &error) {
+        SPDLOG_WARN("config: cannot refresh shared configuration: {}",
+                    error.what());
+        return false;
+    }
 }
 
 bool resetAppConfigToDefaults()

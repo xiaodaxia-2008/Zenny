@@ -5,6 +5,7 @@
 #include <QString>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,6 +15,10 @@ class QTranslator;
 
 namespace zenny
 {
+namespace core
+{
+class ConfigStore;
+}
 
 // ═══════════════════════════════════════════════════════════════════
 // Config structs — typed mirror of resources/misc/config.json
@@ -27,6 +32,8 @@ AppConfigData &appConfig();
 void markConfigDirty();
 bool resetAppConfigToDefaults();
 bool saveAppConfig();
+std::shared_ptr<core::ConfigStore> sharedAppConfigStore();
+bool refreshAppConfigFromStore();
 
 // ═══════════════════════════════════════════════════════════════════
 // Utility

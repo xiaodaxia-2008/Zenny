@@ -333,10 +333,11 @@ int zenny::core::runService(const ServiceOptions &options,
                                           {"message", "browser-origin requests "
                                                       "are not allowed"}};
                             }
-                            else if (!apiKey.empty() &&
-                                     std::string(
-                                         request[http::field::authorization]) !=
-                                         "Bearer " + apiKey)
+                            else if (!zenny::core::authorizeBearer(
+                                         std::string(
+                                             request
+                                                 [http::field::authorization]),
+                                         apiKey))
                             {
                                 response.result(http::status::unauthorized);
                                 result = {{"error",

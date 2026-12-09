@@ -157,6 +157,15 @@ TEST_CASE("Core API validates before calling the host")
     REQUIRE_FALSE(api.execute("other", {}));
 }
 
+TEST_CASE("Bearer authentication preserves key case")
+{
+    REQUIRE(zenny::core::authorizeBearer("", ""));
+    REQUIRE(zenny::core::authorizeBearer("bEaReR AbC", "AbC"));
+    REQUIRE_FALSE(zenny::core::authorizeBearer("Bearer abc", "AbC"));
+    REQUIRE_FALSE(zenny::core::authorizeBearer("Bearer AbC ", "AbC"));
+    REQUIRE_FALSE(zenny::core::authorizeBearer("Basic AbC", "AbC"));
+}
+
 TEST_CASE("Typed GUI settings use core configuration validation")
 {
     zenny::AppConfigData config;

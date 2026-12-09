@@ -7,6 +7,20 @@
 
 namespace zenny::core
 {
+bool authorizeBearer(std::string_view authorization, std::string_view apiKey)
+{
+    if (apiKey.empty()) {
+        return true;
+    }
+    constexpr std::string_view prefix = "bearer ";
+    return authorization.size() == prefix.size() + apiKey.size() &&
+           std::ranges::equal(authorization.substr(0, prefix.size()), prefix,
+                              [](unsigned char a, unsigned char b) {
+                                  return std::tolower(a) == b;
+                              }) &&
+           authorization.substr(prefix.size()) == apiKey;
+}
+
 bool isJsonContentType(std::string_view contentType)
 {
     contentType = contentType.substr(0, contentType.find(';'));

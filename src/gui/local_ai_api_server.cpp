@@ -849,8 +849,9 @@ private:
         }
         const QString authorization =
             state.headers.value(QStringLiteral("authorization"));
-        const QString bearer = QStringLiteral("Bearer %1").arg(m_apiKey);
-        if (authorization.compare(bearer, Qt::CaseInsensitive) != 0) {
+        if (!core::authorizeBearer(authorization.toUtf8().toStdString(),
+                                   m_apiKey.toUtf8().toStdString()))
+        {
             respondError(state.socket, 401, QStringLiteral("Invalid API key"));
             return false;
         }

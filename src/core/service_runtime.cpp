@@ -646,11 +646,24 @@ int zenny::core::runService(const ServiceOptions &options,
                                             *boundary);
                                     const zenny::core::MultipartField *file =
                                         nullptr;
+                                    std::string format = "json";
+                                    std::string language;
                                     if (fields) {
                                         for (const auto &field : *fields) {
                                             if (field.name == "file") {
                                                 file = &field;
-                                                break;
+                                            }
+                                            else if (field.name ==
+                                                     "response_format")
+                                            {
+                                                format.assign(
+                                                    field.data.begin(),
+                                                    field.data.end());
+                                            }
+                                            else if (field.name == "language") {
+                                                language.assign(
+                                                    field.data.begin(),
+                                                    field.data.end());
                                             }
                                         }
                                     }
@@ -664,12 +677,55 @@ int zenny::core::runService(const ServiceOptions &options,
                                                           "audio file"}}}};
                                     }
                                     else {
+                                        const auto decoded =
+                                            zenny::core::decodeRecognitionAudio(
+                                                file->data);
+                                        if (!decoded) {
+                                            throw std::runtime_error(
+                                                decoded.error());
+                                        }
                                         std::lock_guard lock(asrMutex);
                                         const auto text =
-                                            ensureAsr().transcribeAudio(
-                                                file->data);
+                                            ensureAsr().transcribePcm(
+                                                decoded->samples,
+                                                decoded->sampleRate);
                                         saveHistory(text);
-                                        result = {{"text", text}};
+                                        if (format == "text") {
+                                            response.set(
+                                                http::field::content_type,
+                                                "text/plain; charset=utf-8");
+                                            response.body() = text;
+                                            binaryResponse = true;
+                                        }
+                                        else if (format == "verbose_json") {
+                                            if (language.empty()) {
+                                                const auto document =
+                                                    store.document();
+                                                const auto &settings =
+                                                    document.at("settings");
+                                                const auto id =
+                                                    settings.at("asrProviderId")
+                                                        .get<std::string>();
+                                                language =
+                                                    document.at("asrPresets")
+                                                        .at(id)
+                                                        .value("languages",
+                                                               std::string{});
+                                            }
+                                            result = {
+                                                {"task", "transcribe"},
+                                                {"language", language},
+                                                {"duration",
+                                                 static_cast<double>(
+                                                     decoded->samples.size()) /
+                                                     decoded->sampleRate},
+                                                {"text", text},
+                                                {"segments",
+                                                 nlohmann::json::array()}};
+                                        }
+                                        else {
+                                            result = {{"text", text}};
+                                        }
                                     }
                                 }
                             }

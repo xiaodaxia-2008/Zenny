@@ -159,6 +159,17 @@ def main():
                     "http://127.0.0.1:8767", "POST", "/v1/audio/transcriptions", multipart,
                     {"Host": "127.0.0.1:8767", "Content-Type": 'multipart/form-data; boundary="zenny-boundary"'})
                 assert status == 200 and compatible["text"] == asr["text"]
+                verbose_audio = multipart.replace(b'--zenny-boundary--\r\n',
+                    b'--zenny-boundary\r\nContent-Disposition: form-data; name="response_format"\r\n\r\nverbose_json\r\n--zenny-boundary--\r\n')
+                status, detail = request(
+                    "http://127.0.0.1:8767", "POST", "/v1/audio/transcriptions", verbose_audio,
+                    {"Host": "127.0.0.1:8767", "Content-Type": "multipart/form-data; boundary=zenny-boundary"})
+                assert status == 200 and detail["text"] == asr["text"] and detail["duration"] > 0
+                plain_audio = verbose_audio.replace(b'verbose_json', b'text')
+                req = urllib.request.Request("http://127.0.0.1:8767/v1/audio/transcriptions", plain_audio,
+                    {"Content-Type": "multipart/form-data; boundary=zenny-boundary"}, method="POST")
+                with urllib.request.urlopen(req, timeout=90) as response:
+                    assert response.read().decode() == asr["text"]
                 oversized_wav = root / "oversized.wav"
                 with wave.open(str(oversized_wav), "wb") as output:
                     output.setnchannels(1)

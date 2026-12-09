@@ -317,6 +317,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                 request.find("Sec-Fetch-Site") != request.end();
                             const auto requestHost =
                                 std::string(request[http::field::host]);
+                            const auto apiKey =
+                                request.target().starts_with("/v1/")
+                                    ? store.document()
+                                          .at("settings")
+                                          .value("apiServerApiKey",
+                                                 std::string{})
+                                    : std::string{};
                             if (browserOrigin || requestHost.empty() ||
                                 (requestHost != allowedHost &&
                                  requestHost != allowedLocalhost))
@@ -325,6 +332,16 @@ int zenny::core::runService(const ServiceOptions &options,
                                 result = {{"success", false},
                                           {"message", "browser-origin requests "
                                                       "are not allowed"}};
+                            }
+                            else if (!apiKey.empty() &&
+                                     std::string(
+                                         request[http::field::authorization]) !=
+                                         "Bearer " + apiKey)
+                            {
+                                response.result(http::status::unauthorized);
+                                result = {{"error",
+                                           {{"message", "Invalid API key"},
+                                            {"type", "authentication_error"}}}};
                             }
                             else if (request.method() == http::verb::get &&
                                      request.target() == "/health")

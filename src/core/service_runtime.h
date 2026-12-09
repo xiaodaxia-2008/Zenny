@@ -1,9 +1,12 @@
 #pragma once
 
+#include <atomic>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
+#include <thread>
 
 namespace zenny::core
 {
@@ -24,4 +27,21 @@ struct ServiceOptions
 
 int runService(const ServiceOptions &options,
                const std::function<bool()> &stopRequested);
+
+class ServiceRuntime final
+{
+public:
+    ServiceRuntime() = default;
+    ~ServiceRuntime();
+    ServiceRuntime(const ServiceRuntime &) = delete;
+    ServiceRuntime &operator=(const ServiceRuntime &) = delete;
+    std::expected<void, std::string> start(ServiceOptions options);
+    void stop();
+    bool running() const;
+
+private:
+    std::atomic_bool m_stop = false;
+    std::atomic_bool m_running = false;
+    std::thread m_thread;
+};
 } // namespace zenny::core

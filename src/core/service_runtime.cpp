@@ -1420,3 +1420,46 @@ int zenny::core::runService(const ServiceOptions &options,
         return 1;
     }
 }
+
+zenny::core::ServiceRuntime::~ServiceRuntime()
+{
+    stop();
+}
+
+std::expected<void, std::string>
+zenny::core::ServiceRuntime::start(ServiceOptions options)
+{
+    if (m_running) {
+        return std::unexpected("service is already running");
+    }
+    if (m_thread.joinable()) {
+        m_thread.join();
+    }
+    m_stop = false;
+    m_running = true;
+    try {
+        m_thread = std::thread([this, options = std::move(options)] {
+            runService(options, [this] { return m_stop.load(); });
+            m_running = false;
+        });
+    }
+    catch (const std::exception &error) {
+        m_running = false;
+        return std::unexpected(error.what());
+    }
+    return {};
+}
+
+void zenny::core::ServiceRuntime::stop()
+{
+    m_stop = true;
+    if (m_thread.joinable()) {
+        m_thread.join();
+    }
+    m_running = false;
+}
+
+bool zenny::core::ServiceRuntime::running() const
+{
+    return m_running;
+}

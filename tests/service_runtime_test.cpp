@@ -32,7 +32,6 @@ int main(int argc, char **argv)
     std::filesystem::copy_file(std::filesystem::path(argv[1]) /
                                    "resources/misc/config.json",
                                root / "resources/misc/config.json");
-    std::atomic_bool stop = false;
     std::promise<unsigned short> listening;
     auto ready = listening.get_future();
     zenny::core::ServiceOptions options;
@@ -42,13 +41,12 @@ int main(int argc, char **argv)
     options.onListening = [&](unsigned short port) {
         listening.set_value(port);
     };
-    int result = -1;
-    std::thread worker([&] {
-        result = zenny::core::runService(options, [&] { return stop.load(); });
-    });
+    zenny::core::ServiceRuntime runtime;
+    if (!runtime.start(options) || runtime.start(options)) {
+        return 4;
+    }
     if (ready.wait_for(std::chrono::seconds(15)) != std::future_status::ready) {
-        stop = true;
-        worker.join();
+        runtime.stop();
         return 2;
     }
     const auto port = ready.get();
@@ -67,7 +65,7 @@ int main(int argc, char **argv)
     }
     catch (...) {
     }
-    stop = true;
-    worker.join();
-    return ok && result == 0 ? 0 : 3;
+    runtime.stop();
+    runtime.stop();
+    return ok && !runtime.running() ? 0 : 3;
 }

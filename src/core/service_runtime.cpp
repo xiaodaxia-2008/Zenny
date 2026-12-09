@@ -28,6 +28,7 @@
 #include <chrono>
 #include <csignal>
 #include <format>
+#include <future>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -1437,15 +1438,39 @@ zenny::core::ServiceRuntime::start(ServiceOptions options)
     }
     m_stop = false;
     m_running = true;
+    auto startup = std::make_shared<std::promise<bool>>();
+    auto ready = startup->get_future();
+    const auto onListening = std::move(options.onListening);
+    auto listening = std::make_shared<std::atomic_bool>(false);
+    options.onListening = [startup, listening,
+                           onListening](unsigned short port) {
+        if (onListening) {
+            onListening(port);
+        }
+        listening->store(true);
+        startup->set_value(true);
+    };
     try {
-        m_thread = std::thread([this, options = std::move(options)] {
-            runService(options, [this] { return m_stop.load(); });
-            m_running = false;
-        });
+        m_thread = std::thread(
+            [this, options = std::move(options), startup, listening] {
+                try {
+                    runService(options, [this] { return m_stop.load(); });
+                }
+                catch (...) {
+                }
+                if (!listening->load()) {
+                    startup->set_value(false);
+                }
+                m_running = false;
+            });
     }
     catch (const std::exception &error) {
         m_running = false;
         return std::unexpected(error.what());
+    }
+    if (!ready.get()) {
+        m_thread.join();
+        return std::unexpected("service failed to start");
     }
     return {};
 }

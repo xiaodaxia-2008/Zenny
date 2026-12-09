@@ -67,5 +67,13 @@ int main(int argc, char **argv)
     }
     runtime.stop();
     runtime.stop();
-    return ok && !runtime.running() ? 0 : 3;
+    if (!ok || runtime.running()) {
+        return 3;
+    }
+    options.listenAddress = "0.0.0.0";
+    options.onListening = {};
+    if (runtime.start(options) || runtime.running()) {
+        return 5;
+    }
+    return 0;
 }

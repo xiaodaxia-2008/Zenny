@@ -333,6 +333,26 @@ int zenny::core::runService(const ServiceOptions &options,
                                           {"status", "ok"},
                                           {"version", options.version}};
                             }
+                            else if (request.method() == http::verb::get &&
+                                     request.target() == "/v1/models")
+                            {
+                                const auto document = store.document();
+                                const auto id = document.at("settings")
+                                                    .at("asrProviderId")
+                                                    .get<std::string>();
+                                nlohmann::json models = nlohmann::json::array();
+                                const auto &presets = document.at("asrPresets");
+                                if (presets.contains(id)) {
+                                    models.push_back(
+                                        {{"id", id},
+                                         {"object", "model"},
+                                         {"owned_by", "zenny"},
+                                         {"name", presets.at(id).value(
+                                                      "name", std::string{})}});
+                                }
+                                result = {{"object", "list"},
+                                          {"data", std::move(models)}};
+                            }
                             else if (request.method() == http::verb::post &&
                                      request.target() == "/api/polish")
                             {

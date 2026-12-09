@@ -96,6 +96,10 @@ def main():
             else:
                 raise AssertionError("headless service did not start")
             assert state["success"] is True
+            status, models = request("http://127.0.0.1:8767", "GET", "/v1/models",
+                                     headers={"Host": "127.0.0.1:8767"})
+            assert status == 200 and models["object"] == "list"
+            assert models["data"][0]["id"] == state["data"]["asrProviderId"]
             with socket.create_connection(("127.0.0.1", 8767), timeout=5) as client:
                 for part in (b"GET /hea", b"lth HTTP/1.1\r\nHost: 127.0.0.1:8767\r\n", b"\r\n"):
                     client.sendall(part)

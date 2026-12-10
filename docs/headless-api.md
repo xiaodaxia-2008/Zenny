@@ -1,6 +1,6 @@
 # Headless API
 
-`ZennyHeadless` is a standalone HTTP host for the Qt-independent core. Open
+`ZennyCLI` is a standalone HTTP host for the Qt-independent core. Open
 `http://127.0.0.1:8767/ui` to chat, configure the selected LLM provider and
 common settings, or control recording. The page is served by the executable;
 it sends LLM requests through the service, and the configured API key is never
@@ -19,10 +19,10 @@ address; older settings such as `0.0.0.0` must be changed to `127.0.0.1` or
 The CLI accepts an explicit data root and port:
 
 ```sh
-ZennyHeadless --root /path/to/zenny --port 8767
-ZennyHeadless --root /path/to/zenny --config-file /etc/zenny/config.json
-ZennyHeadless --root /path/to/zenny --validate
-ZennyHeadless --root /path/to/zenny --print-state
+ZennyCLI --root /path/to/zenny --port 8767
+ZennyCLI --root /path/to/zenny --config-file /etc/zenny/config.json
+ZennyCLI --root /path/to/zenny --validate
+ZennyCLI --root /path/to/zenny --print-state
 ```
 
 `--root` must contain `resources/misc/config.json`; user configuration is stored at
@@ -32,7 +32,7 @@ then the installed `share/zenny` directory next to `bin`. The user configuration
 the first successful update, so a clean data directory works without a
 pre-existing user config.
 
-After `cmake --install`, the installed `bin/ZennyHeadless` automatically finds
+After `cmake --install`, the installed `bin/ZennyCLI` automatically finds
 `<install-prefix>/share/zenny` when started from another directory.
 The install includes the OCR and SenseVoice models, and includes the CampPlus
 speaker and Silero VAD model directories when they exist at install time.

@@ -20,8 +20,10 @@
 #include "core/speaker_embedding.h"
 #include "core/text_filter.h"
 #include "core/tts_service.h"
+#include "core/voice_overlay.h"
 #include "core/wav_encoder.h"
 #include "core/web_ui.h"
+#include "default_config_json.h"
 
 #include <algorithm>
 #include <array>
@@ -62,10 +64,19 @@ int zenny::core::runService(const ServiceOptions &options,
     std::string error;
     auto storeOwner = options.configStore;
     if (!storeOwner) {
-        storeOwner = std::make_shared<zenny::core::ConfigStore>(
-            options.root / "resources/misc/config.json",
-            options.configFile.value_or(options.root /
-                                        "zenny-data/config.json"));
+        const auto defaultsPath = options.root / "resources/misc/config.json";
+        const auto userConfigPath = options.configFile.value_or(
+            options.root / "zenny-data/config.json");
+        std::error_code fileError;
+        if (std::filesystem::is_regular_file(defaultsPath, fileError)) {
+            storeOwner = std::make_shared<zenny::core::ConfigStore>(
+                defaultsPath, userConfigPath);
+        }
+        else {
+            storeOwner = std::make_shared<zenny::core::ConfigStore>(
+                nlohmann::json::parse(zenny::core::kDefaultConfigJson),
+                userConfigPath);
+        }
         if (!storeOwner->load(error)) {
             std::cerr << error << '\n';
             return 1;
@@ -309,7 +320,8 @@ int zenny::core::runService(const ServiceOptions &options,
         std::mutex resultMutex;
         std::string lastText;
         std::string lastError;
-        auto finishRecording = [&]() {
+        auto finishRecording = [&](const std::function<void(std::string_view)>
+                                       &onStage = {}) {
             std::lock_guard lock(recordingMutex);
             auto samples = recording.stop();
             releaseRecording();
@@ -345,6 +357,9 @@ int zenny::core::runService(const ServiceOptions &options,
                 {
                     std::string context;
                     if (mode == "asr_llm_ocr") {
+                        if (onStage) {
+                            onStage("Reading focused input context...");
+                        }
                         try {
                             auto image = zenny::core::captureContextWindow();
                             if (!image) {
@@ -368,6 +383,9 @@ int zenny::core::runService(const ServiceOptions &options,
                             warning =
                                 std::string("OCR context: ") + error.what();
                         }
+                    }
+                    if (onStage) {
+                        onStage("Polishing recognition result...");
                     }
                     try {
                         const auto &provider =
@@ -424,6 +442,31 @@ int zenny::core::runService(const ServiceOptions &options,
         auto hotkey = zenny::core::createDesktopHotkey();
         auto modeHotkey = zenny::core::createDesktopHotkey();
         auto revisionHotkey = zenny::core::createDesktopHotkey();
+        auto voiceOverlay =
+            options.noHotkey ? nullptr : zenny::core::createVoiceOverlay();
+        const auto modeIcon = [](std::string_view mode) -> std::string {
+            if (mode == "asr_only") {
+                return "🎙";
+            }
+            if (mode == "asr_llm") {
+                return "🎙✨";
+            }
+            return "🎙✨📄";
+        };
+        const auto showOverlay = [&](std::string title, std::string detail,
+                                     bool busy) {
+            if (!voiceOverlay) {
+                return;
+            }
+            const double opacity = store.state().value("overlayOpacity", 0.85);
+            voiceOverlay->show(
+                {std::move(title), std::move(detail), busy, opacity});
+        };
+        const auto hideOverlayAfter = [&](int milliseconds) {
+            if (voiceOverlay) {
+                voiceOverlay->hideAfter(milliseconds);
+            }
+        };
         std::string hotkeyError;
         std::string modeHotkeyError;
         std::string revisionHotkeyError;
@@ -492,6 +535,10 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             else {
                 auto registered = revisionHotkey->start(shortcut, [&] {
+                    std::cout << "[revision] Revising selected text..."
+                              << std::endl;
+                    showOverlay("✨", "Correcting selected text with AI...",
+                                true);
                     const auto settings = store.state();
                     const zenny::core::TextOutputOptions outputOptions{
                         settings.value("useClipboard", false),
@@ -500,8 +547,19 @@ int zenny::core::runService(const ServiceOptions &options,
                     auto revised = zenny::core::reviseActiveSelection(
                         reviseSelection, outputOptions);
                     if (!revised) {
+                        std::cerr
+                            << "[revision] Revision failed: " << revised.error()
+                            << std::endl;
+                        showOverlay("⚠", revised.error(), false);
+                        hideOverlayAfter(2500);
                         std::lock_guard lock(resultMutex);
                         lastError = "revision: " + revised.error();
+                    }
+                    else {
+                        std::cout << "[revision] Selected text revised"
+                                  << std::endl;
+                        showOverlay("✨", "Selected text revised", false);
+                        hideOverlayAfter(1500);
                     }
                 });
                 if (!registered) {
@@ -538,9 +596,15 @@ int zenny::core::runService(const ServiceOptions &options,
                     auto mode = store.cycleActiveMode();
                     if (mode) {
                         notifyConfigChanged();
-                        std::cout << "Active mode: " << *mode << '\n';
+                        std::cout << "[mode] Active mode: " << *mode
+                                  << std::endl;
+                        showOverlay(modeIcon(*mode), "Mode: " + *mode, false);
+                        hideOverlayAfter(1500);
                     }
                     else {
+                        std::cerr
+                            << "[mode] Mode switch failed: " << mode.error()
+                            << std::endl;
                         std::lock_guard lock(resultMutex);
                         lastError = "mode switch: " + mode.error();
                     }
@@ -572,18 +636,39 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             else {
                 const auto registered = hotkey->start(shortcut, [&] {
+                    const auto mode = store.state().value(
+                        "activeMode", std::string("asr_only"));
+                    const auto icon = modeIcon(mode);
                     if (recording.recording()) {
-                        const auto error = finishRecording();
+                        std::cout << "[voice] Recording stopped, recognizing..."
+                                  << std::endl;
+                        showOverlay(icon, "Recognizing...", true);
+                        const auto error =
+                            finishRecording([&](std::string_view stage) {
+                                std::cout << "[voice] " << stage << std::endl;
+                                showOverlay(icon, std::string(stage), true);
+                            });
                         if (!error.empty()) {
-                            std::cerr << "recording: " << error << '\n';
+                            std::cerr << "[voice] Recognition failed: " << error
+                                      << std::endl;
+                            showOverlay("⚠", error, false);
+                            hideOverlayAfter(2500);
                         }
                         else {
                             std::string text;
+                            std::string warning;
                             {
                                 std::lock_guard lock(resultMutex);
                                 text = lastText;
+                                warning = lastError;
+                            }
+                            if (!warning.empty()) {
+                                std::cerr << "[voice] Warning: " << warning
+                                          << std::endl;
                             }
                             if (!text.empty()) {
+                                std::cout << "[voice] Recognized: " << text
+                                          << std::endl;
                                 const auto delay =
                                     store.state().value("pasteDelayMs", 0);
                                 if (delay > 0) {
@@ -605,6 +690,10 @@ int zenny::core::runService(const ServiceOptions &options,
                                         : zenny::core::outputTextToActiveWindow(
                                               text, outputOptions);
                                 if (!inserted) {
+                                    std::cerr << "[voice] Text input failed: "
+                                              << inserted.error() << std::endl;
+                                    showOverlay("⚠", inserted.error(), false);
+                                    hideOverlayAfter(2500);
                                     std::lock_guard lock(resultMutex);
                                     if (!lastError.empty()) {
                                         lastError += "; ";
@@ -612,13 +701,35 @@ int zenny::core::runService(const ServiceOptions &options,
                                     lastError +=
                                         "text input: " + inserted.error();
                                 }
+                                else {
+                                    std::cout
+                                        << "[voice] Inserted text into active "
+                                           "window"
+                                        << std::endl;
+                                    showOverlay(icon, text, false);
+                                    hideOverlayAfter(1200);
+                                }
+                            }
+                            else {
+                                std::cout << "[voice] No speech recognized"
+                                          << std::endl;
+                                showOverlay(icon, "No speech recognized",
+                                            false);
+                                hideOverlayAfter(1200);
                             }
                         }
                     }
                     else {
                         if (auto started = startRecording(); !started) {
-                            std::cerr << "recording: " << started.error()
-                                      << '\n';
+                            std::cerr << "[voice] Recording failed: "
+                                      << started.error() << std::endl;
+                            showOverlay("⚠", started.error(), false);
+                            hideOverlayAfter(2500);
+                        }
+                        else {
+                            std::cout << "[voice] Recording started (" << mode
+                                      << ")" << std::endl;
+                            showOverlay(icon, "Recording...", true);
                         }
                     }
                 });
@@ -638,8 +749,7 @@ int zenny::core::runService(const ServiceOptions &options,
         if (options.onListening) {
             options.onListening(actualPort);
         }
-        std::cout << "ZennyHeadless listening on http://" << allowedHost
-                  << "/ui"
+        std::cout << "ZennyCLI listening on http://" << allowedHost << "/ui"
                   << " (config: "
                   << options.configFile.value_or(options.root /
                                                  "zenny-data/config.json")
@@ -2251,6 +2361,9 @@ int zenny::core::runService(const ServiceOptions &options,
         if (modeHotkey) {
             modeHotkey->stop();
         }
+        if (voiceOverlay) {
+            voiceOverlay->hide();
+        }
         if (revisionHotkey) {
             revisionHotkey->stop();
         }
@@ -2264,7 +2377,7 @@ int zenny::core::runService(const ServiceOptions &options,
         if (hostStreamActive && options.streamingRecognizer) {
             options.streamingRecognizer->cancel();
         }
-        std::cout << "ZennyHeadless stopped\n";
+        std::cout << "ZennyCLI stopped\n";
         return 0;
     }
     catch (const std::exception &e) {

@@ -80,7 +80,7 @@ MacOS / Linux 暂时需要自己从源码编译。
 ### 无 Qt 核心与 Headless API
 
 `src/core` 中的配置、应用 API、平台服务接口和 HTTP 客户端不依赖 Qt。
-可单独构建 `ZennyHeadless`，通过 loopback HTTP 修改白名单配置；接口、
+可单独构建 `ZennyCLI`，通过 loopback HTTP 修改白名单配置；接口、
 配置路径、CLI 参数和限制见 [Headless API 文档](docs/headless-api.md)。
 该 CLI 加载配置并启动不依赖 Qt 的后台服务，支持 SenseVoice、FunASR Nano、
 Paraformer 语音识别（音频文件和 Paraformer 流式输入）和
@@ -88,10 +88,9 @@ PP-OCRv6 图片识别、录音和本地 MeloTTS；Windows 支持配置的录音�
 识别 MP3、M4A 等音频文件需要 PATH 中可用的 FFmpeg。
 
 ```powershell
-cmake --preset windows-static -S headless
-cmake --build build/headless
-build\headless\ZennyHeadless.exe --root . --validate
-build\headless\ZennyHeadless.exe --root . --port 8767
+pwsh msvc.ps1 cmake --build build --target ZennyCLI
+build\bin\ZennyCLI.exe --root . --validate
+build\bin\ZennyCLI.exe --root . --port 8767
 ```
 
 ### 项目结构

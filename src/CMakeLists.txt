@@ -248,3 +248,20 @@ if(WIN32)
         COMMAND_EXPAND_LISTS
     )
 endif()
+
+find_package(CLI11 CONFIG QUIET)
+if(CLI11_FOUND)
+    add_executable(ZennyCLI cli/main.cpp)
+    if(WIN32)
+        target_link_libraries(ZennyCLI PRIVATE user32)
+    endif()
+    target_link_libraries(ZennyCLI PRIVATE zenny_core Boost::system
+        CLI11::CLI11 sherpa-onnx-c-api)
+    target_include_directories(ZennyCLI PRIVATE
+        "${PROJECT_SOURCE_DIR}/third_parties/sherpa-onnx/include"
+        "${ZENNY_ONNXRUNTIME_HEADERS_DIR}")
+    target_compile_definitions(ZennyCLI PRIVATE
+        ZENNY_CLI_VERSION="${PROJECT_VERSION}")
+    install(TARGETS ZennyCLI
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
+endif()

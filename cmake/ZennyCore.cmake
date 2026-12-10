@@ -19,6 +19,18 @@ configure_file("${agent_sdk_cpp_SOURCE_DIR}/third_party/httplib.h"
     "${CMAKE_BINARY_DIR}/third_parties/agent-sdk-cpp/include/httplib.h" COPYONLY)
 
 set(ZENNY_CORE_SRC_DIR "${CMAKE_CURRENT_LIST_DIR}/../src")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${ZENNY_CORE_SRC_DIR}/../resources/misc/config.json")
+file(READ "${ZENNY_CORE_SRC_DIR}/../resources/misc/config.json" ZENNY_DEFAULT_CONFIG_JSON)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/default_config_json.h"
+"#pragma once
+#include <string_view>
+
+namespace zenny::core
+{
+inline constexpr std::string_view kDefaultConfigJson = R\"zenny_cfg(${ZENNY_DEFAULT_CONFIG_JSON})zenny_cfg\";
+} // namespace zenny::core
+")
 add_library(zenny_core STATIC
     "${ZENNY_CORE_SRC_DIR}/core/application_api.cpp"
     "${ZENNY_CORE_SRC_DIR}/core/multipart.cpp"
@@ -59,6 +71,7 @@ set_source_files_properties("${ZENNY_CORE_SRC_DIR}/core/llm_service.cpp"
 
 target_include_directories(zenny_core PUBLIC "${ZENNY_CORE_SRC_DIR}")
 target_include_directories(zenny_core PRIVATE "${MINIAUDIO_INCLUDE_DIRS}"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated"
     "${ZENNY_ONNXRUNTIME_HEADERS_DIR}"
     "${agent_sdk_cpp_SOURCE_DIR}"
     "${CMAKE_BINARY_DIR}/third_parties/agent-sdk-cpp/include")
@@ -96,6 +109,7 @@ if(ZENNY_CORE_PLATFORM)
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/desktop_text_input.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/selection_revision.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/headless_hotkey.cpp"
+        "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/voice_overlay.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/screen_capture.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/tls_roots.cpp")
 endif()

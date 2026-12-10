@@ -41,7 +41,7 @@ int parseOptions(int argc, char **argv, zenny::core::ServiceOptions &options)
                  "Load configuration, then exit");
     app.add_flag("--no-hotkey", options.noHotkey,
                  "Disable global recording shortcut");
-    app.set_version_flag("--version", "ZennyHeadless " ZENNY_HEADLESS_VERSION);
+    app.set_version_flag("--version", "ZennyCLI " ZENNY_CLI_VERSION);
     try {
         app.parse(argc, argv);
     }
@@ -50,18 +50,21 @@ int parseOptions(int argc, char **argv, zenny::core::ServiceOptions &options)
     }
     options.root = root;
     if (!*rootOption) {
-        const auto hasDefaults = [](const std::filesystem::path &candidate) {
+        const auto hasRootMarkers = [](const std::filesystem::path &candidate) {
             std::error_code error;
             return std::filesystem::is_regular_file(
-                candidate / "resources/misc/config.json", error);
+                       candidate / "resources/misc/config.json", error) ||
+                   std::filesystem::is_directory(candidate / "models", error);
         };
-        if (!hasDefaults(options.root)) {
+        if (!hasRootMarkers(options.root)) {
             if (const auto executable = zenny::core::executablePath()) {
                 const auto directory = executable->parent_path();
-                if (hasDefaults(directory)) {
+                if (hasRootMarkers(directory)) {
                     options.root = directory;
                 }
-                else if (hasDefaults(directory.parent_path() / "share/zenny")) {
+                else if (hasRootMarkers(directory.parent_path() /
+                                        "share/zenny"))
+                {
                     options.root = directory.parent_path() / "share/zenny";
                 }
             }
@@ -85,7 +88,7 @@ int parseOptions(int argc, char **argv, zenny::core::ServiceOptions &options)
 int main(int argc, char **argv)
 {
     zenny::core::ServiceOptions options;
-    options.version = ZENNY_HEADLESS_VERSION;
+    options.version = ZENNY_CLI_VERSION;
     if (const int result = parseOptions(argc, argv, options); result >= 0) {
         return result;
     }

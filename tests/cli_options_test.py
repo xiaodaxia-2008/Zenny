@@ -20,7 +20,7 @@ help_result = run("--help")
 assert help_result.returncode == 0
 assert "--models-dir" in help_result.stdout and "--no-hotkey" in help_result.stdout
 version = run("--version")
-assert version.returncode == 0 and "ZennyHeadless" in version.stdout
+assert version.returncode == 0 and "ZennyCLI" in version.stdout
 for args in (("--port", "0"), ("--port", "65536"), ("--port", "12abc"),
              ("--port",), ("--unknown",)):
     assert run(*args).returncode != 0, args

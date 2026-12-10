@@ -1,0 +1,107 @@
+#include "api_recognition_bridge.h"
+#include "../core/audio_decode.h"
+#include "../core/ffmpeg_decode.h"
+#include "app_config.h"
+#include "voice_pipeline_controller.h"
+
+#include <QCoreApplication>
+#include <QMetaObject>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+
+namespace zenny
+{
+std::expected<core::ServiceTranscription, std::string>
+transcribeWithGuiRecognizer(std::span<const std::uint8_t> audio,
+                            std::stop_token cancellation)
+{
+    if (cancellation.stop_requested()) {
+        return std::unexpected("transcription cancelled");
+    }
+    const auto decoded = core::decodeRecognitionAudio(audio);
+    if (!decoded) {
+        return std::unexpected(decoded.error());
+    }
+    const auto pcm = core::pcm16LittleEndian(decoded->samples);
+    const QByteArray bytes(reinterpret_cast<const char *>(pcm.data()),
+                           static_cast<qsizetype>(pcm.size()));
+
+    struct State
+    {
+        std::mutex mutex;
+        std::condition_variable_any condition;
+        bool done = false;
+        std::expected<core::ServiceTranscription, std::string> result =
+            std::unexpected("request did not complete");
+    };
+
+    const auto state = std::make_shared<State>();
+    auto *app = QCoreApplication::instance();
+    if (!app) {
+        return std::unexpected("application unavailable");
+    }
+    const bool queued = QMetaObject::invokeMethod(
+        app,
+        [state, bytes, rate = decoded->sampleRate,
+         channels = decoded->channels] {
+            {
+                std::lock_guard lock(state->mutex);
+                if (state->done) {
+                    return;
+                }
+            }
+            auto complete =
+                [state](std::expected<core::ServiceTranscription, std::string>
+                            result) {
+                    {
+                        std::lock_guard lock(state->mutex);
+                        if (state->done) {
+                            return;
+                        }
+                        state->result = std::move(result);
+                        state->done = true;
+                    }
+                    state->condition.notify_all();
+                };
+            auto *controller = VoicePipelineController::instance();
+            if (!controller) {
+                complete(
+                    std::unexpected("Voice input controller unavailable."));
+                return;
+            }
+            const auto &config = appConfig();
+            const auto preset =
+                config.asrPresets.find(config.settings.asrProviderId);
+            const auto language = preset == config.asrPresets.end()
+                                      ? std::string{}
+                                      : preset->second.languages;
+            controller->submitApiTranscription(
+                bytes, rate, channels,
+                [complete, language](const ApiTranscriptionResult &result) {
+                    if (!result.error.isEmpty()) {
+                        complete(std::unexpected(
+                            result.error.toUtf8().toStdString()));
+                        return;
+                    }
+                    complete(core::ServiceTranscription{
+                        result.text.toUtf8().toStdString(), result.duration,
+                        language});
+                });
+        },
+        Qt::QueuedConnection);
+    if (!queued) {
+        return std::unexpected("cannot dispatch transcription");
+    }
+    std::unique_lock lock(state->mutex);
+    if (!state->condition.wait_for(lock, cancellation, std::chrono::minutes(5),
+                                   [&] { return state->done; }))
+    {
+        state->done = true;
+        return std::unexpected(cancellation.stop_requested()
+                                   ? "transcription cancelled"
+                                   : "transcription timed out");
+    }
+    return std::move(state->result);
+}
+} // namespace zenny

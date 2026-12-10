@@ -6,6 +6,7 @@ include(${PROJECT_SOURCE_DIR}/cmake/ZennyCore.cmake)
 add_executable(Zenny WIN32
     ${PROJECT_SOURCE_DIR}/resources/resources.qrc
     gui/main.cpp
+    gui/api_recognition_bridge.cpp
     gui/single_instance.cpp
     gui/single_instance.h
     gui/main_window.cpp

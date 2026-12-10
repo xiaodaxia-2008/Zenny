@@ -4,6 +4,7 @@
 #include "../core/ffmpeg_decode.h"
 #include "../core/http_request_parser.h"
 #include "../core/multipart.h"
+#include "api_recognition_bridge.h"
 #include "app_config.h"
 #include "audio_utils.h"
 #include "logging.h"
@@ -42,7 +43,6 @@ namespace
 constexpr qint64 MaxRequestBodyBytes = 64LL * 1024 * 1024;
 constexpr qint64 MaxHeaderBytes = 16 * 1024;
 constexpr int ConnectionTimeoutMs = 30000;
-constexpr int TranscriptionTimeoutMs = 300000;
 constexpr int OcrTimeoutMs = 120000;
 constexpr qint64 MaxOcrImagePixels = 100000000;
 
@@ -858,107 +858,25 @@ private:
         return true;
     }
 
-    TranscriptionResult transcribeShared(const QByteArray &pcm16,
-                                         int sampleRate, int channels,
-                                         QString *error)
-    {
-        auto *controller = VoicePipelineController::instance();
-        if (!controller) {
-            *error = QStringLiteral("Voice input controller unavailable.");
-            return {};
-        }
-
-        struct RequestState
-        {
-            std::mutex mutex;
-            std::condition_variable condition;
-            bool complete = false;
-            TranscriptionResult result;
-            QString error;
-        };
-
-        const auto state = std::make_shared<RequestState>();
-        const auto shutdownConnection =
-            connect(qApp, &QCoreApplication::aboutToQuit, qApp, [state] {
-                {
-                    std::lock_guard lock(state->mutex);
-                    if (state->complete) {
-                        return;
-                    }
-                    state->error =
-                        QStringLiteral("Application is shutting down.");
-                    state->complete = true;
-                }
-                state->condition.notify_one();
-            });
-        const bool queued = QMetaObject::invokeMethod(
-            controller,
-            [controller, state, pcm16, sampleRate, channels]() {
-                controller->submitApiTranscription(
-                    pcm16, sampleRate, channels,
-                    [state](const ApiTranscriptionResult &r) {
-                        {
-                            std::lock_guard lock(state->mutex);
-                            if (state->complete) {
-                                return;
-                            }
-                            state->result.text = r.text;
-                            state->result.duration = r.duration;
-                            state->error = r.error;
-                            state->complete = true;
-                        }
-                        state->condition.notify_one();
-                    });
-            },
-            Qt::QueuedConnection);
-        if (!queued) {
-            QObject::disconnect(shutdownConnection);
-            *error = QStringLiteral("Cannot dispatch transcription.");
-            return {};
-        }
-        std::unique_lock lock(state->mutex);
-        const bool completed = state->condition.wait_for(
-            lock, std::chrono::milliseconds(TranscriptionTimeoutMs),
-            [&state] { return state->complete; });
-        QObject::disconnect(shutdownConnection);
-        if (!completed) {
-            *error = QStringLiteral("Transcription request timed out.");
-            return {};
-        }
-        if (!state->error.isEmpty()) {
-            *error = state->error;
-            return {};
-        }
-        return state->result;
-    }
-
     TranscriptionResult transcribeFile(const QByteArray &audioData,
                                        const QString &, QString *error)
     {
-        const auto decoded = core::decodeRecognitionAudio(
+        auto cancellation = std::make_shared<std::stop_source>();
+        const auto shutdownConnection = connect(
+            qApp, &QCoreApplication::aboutToQuit, qApp,
+            [cancellation] { cancellation->request_stop(); },
+            Qt::DirectConnection);
+        const auto result = transcribeWithGuiRecognizer(
             {reinterpret_cast<const std::uint8_t *>(audioData.constData()),
-             static_cast<std::size_t>(audioData.size())});
-        if (!decoded) {
-            *error = QStringLiteral("Failed to decode audio: %1")
-                         .arg(QString::fromStdString(decoded.error()));
+             static_cast<std::size_t>(audioData.size())},
+            cancellation->get_token());
+        QObject::disconnect(shutdownConnection);
+        if (!result) {
+            *error = QString::fromStdString(result.error());
             return {};
         }
-
-        const auto bytes = core::pcm16LittleEndian(decoded->samples);
-        const QByteArray pcm16(reinterpret_cast<const char *>(bytes.data()),
-                               static_cast<qsizetype>(bytes.size()));
-        TranscriptionResult result = transcribeShared(
-            pcm16, decoded->sampleRate, decoded->channels, error);
-        if (!error->isEmpty()) {
-            return {};
-        }
-
-        const auto &presets = appConfig().asrPresets;
-        const auto it = presets.find(appConfig().settings.asrProviderId);
-        if (it != presets.end()) {
-            result.language = QString::fromStdString(it->second.languages);
-        }
-        return result;
+        return {QString::fromUtf8(result->text), result->duration,
+                QString::fromUtf8(result->language)};
     }
 
     QString recognizeOcr(const QImage &image, QString *error)

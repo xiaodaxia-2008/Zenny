@@ -445,7 +445,10 @@ int zenny::core::runService(const ServiceOptions &options,
                             }
                             if (!text.empty()) {
                                 auto inserted =
-                                    zenny::core::typeTextToActiveWindow(text);
+                                    options.insertText
+                                        ? options.insertText(text)
+                                        : zenny::core::typeTextToActiveWindow(
+                                              text);
                                 if (!inserted) {
                                     std::lock_guard lock(resultMutex);
                                     if (!lastError.empty()) {

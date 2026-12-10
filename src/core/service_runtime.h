@@ -12,6 +12,7 @@
 #include <span>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace zenny::core
@@ -59,6 +60,8 @@ struct ServiceOptions
     bool noHotkey = false;
     // A host can provide its own capture device; the default uses miniaudio.
     std::function<std::unique_ptr<AudioCapture>()> createAudioCapture;
+    std::function<std::expected<void, std::string>(std::string_view)>
+        insertText;
     std::optional<ServiceRecordingReservation> recordingReservation;
     std::string version;
     std::function<void(unsigned short)> onListening;

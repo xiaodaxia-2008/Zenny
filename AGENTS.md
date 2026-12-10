@@ -33,6 +33,14 @@ Then search unfinished items in `src/gui/Zenny_zh.ts` and update them.
 
  `resources/icons/*.svg` — SVG icons (Feather-style, 24×24 viewBox, `stroke="#333"`, 2px), loaded via qt_add_resources with `PREFIX "/"` and accessed as `:/resources/icons/xxx.svg`.
 
+## Local HTTP / OpenAI-Compatible Service
+
+Default listen port: `8767` (`http://127.0.0.1:8767`, OpenAI-compatible base URL: `http://127.0.0.1:8767/v1`, implemented in `src/core/service_runtime.cpp`).
+- `GET /v1/models` — list current ASR model
+- `POST /v1/audio/transcriptions` — OpenAI-compatible STT (`multipart/form-data`: `file`, optional `response_format`=`json`|`text`|`verbose_json`, optional `language`)
+- `POST /v1/audio/speech` — OpenAI-compatible TTS (`application/json`: `input`, `voice`, `response_format`=`pcm`|`wav`|`mp3`, `speed`)
+- `POST /v1/ocr` / `POST /v1/images/ocr` — OCR endpoint
+
 ## Dependencies
 
 `QT` is installed in an external folder.

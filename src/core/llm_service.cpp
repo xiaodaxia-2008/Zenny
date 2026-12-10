@@ -126,6 +126,17 @@ void replaceAll(std::string &str, const std::string &from,
         pos += to.size();
     }
 }
+
+std::size_t utf8Length(std::string_view text)
+{
+    std::size_t count = 0;
+    for (unsigned char c : text) {
+        if ((c & 0xC0) != 0x80) {
+            ++count;
+        }
+    }
+    return count;
+}
 } // namespace
 
 std::expected<ChatResult, std::string>
@@ -146,6 +157,10 @@ chat(HttpClient &http, const LlmConfig &config,
             (total += message.content.size()) > 200000)
         {
             return std::unexpected("invalid chat message");
+        }
+        if (message.role == "user" && utf8Length(message.content) > 100) {
+            return std::unexpected(
+                "user message must not exceed 100 characters");
         }
         if (&message != &messages.back()) {
             history.push_back(
@@ -175,16 +190,37 @@ chat(HttpClient &http, const LlmConfig &config,
             }
             if (systemPrompt.empty()) {
                 systemPrompt =
-                    "You are Zenny's helpful assistant. You can answer "
-                    "questions, inspect or modify Zenny's settings, and search "
-                    "or review the user's voice recognition history when "
-                    "requested. Use get_app_state to read current settings, "
+                    "You are Zenny's built-in assistant. Your scope is "
+                    "strictly "
+                    "limited to Zenny itself: answering questions about "
+                    "Zenny's features, usage, and local APIs, inspecting or "
+                    "modifying Zenny's settings, and searching or reviewing "
+                    "the user's voice recognition history. Explicitly refuse "
+                    "any request or question unrelated to Zenny (such as "
+                    "general knowledge, unrelated coding, writing, or chat), "
+                    "and briefly remind the user that you can only help with "
+                    "Zenny settings, usage, APIs, and transcription history. "
+                    "Use get_app_state to read current settings, "
                     "search_history to inspect or search past voice "
                     "transcriptions (for example, to summarize frequent "
                     "context terms or suggest hotwords), and update_config to "
                     "apply requested changes (such as adding hotwords or "
                     "regexReplacements). Never claim settings were changed "
-                    "unless update_config succeeded.";
+                    "unless update_config succeeded. "
+                    "Zenny also exposes a local HTTP service (default "
+                    "http://127.0.0.1:8767, OpenAI-compatible base URL "
+                    "http://127.0.0.1:8767/v1; clients requiring an API key "
+                    "can use any non-empty placeholder such as 'zenny'): "
+                    "GET /v1/models (current ASR model), "
+                    "POST /v1/audio/transcriptions (OpenAI-compatible STT, "
+                    "multipart/form-data with 'file', optional "
+                    "'response_format' json|text|verbose_json, optional "
+                    "'language'), "
+                    "POST /v1/audio/speech (OpenAI-compatible TTS, "
+                    "application/json with 'input', optional 'voice', "
+                    "'response_format' pcm|wav|mp3, 'speed' 0.25-4.0), "
+                    "POST /v1/ocr or /v1/images/ocr (OCR), and native "
+                    "endpoints under /api/* (discoverable via GET /api/tools).";
             }
             if (!initialState.empty()) {
                 systemPrompt += " Current state: " + initialState;

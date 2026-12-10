@@ -237,7 +237,7 @@ class ZennyChat extends HTMLElement {
       </div>
       <div id="messages" aria-live="polite"><div class="empty-hint">发送一条消息开始对话，或使用录音识别自动填入</div></div>
       <div class="composer">
-        <textarea id="prompt" rows="3" placeholder="输入消息，Ctrl+Enter 发送"></textarea>
+        <textarea id="prompt" rows="3" maxlength="100" placeholder="输入消息（最多 100 字），Ctrl+Enter 发送"></textarea>
         <div class="composer-actions">
           <div id="status" class="status" role="status"></div>
           <button id="send" type="button">发送</button>
@@ -264,6 +264,10 @@ class ZennyChat extends HTMLElement {
     const prompt = el('prompt');
     const text = prompt.value.trim();
     if (!text) return;
+    if (Array.from(text).length > 100) {
+      setStatus(el('status'), '每次输入不能超过 100 个字', 'err');
+      return;
+    }
     prompt.value = '';
     this.addMessage('user', text);
     this.history.push({ role: 'user', content: text });

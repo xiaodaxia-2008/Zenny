@@ -18,7 +18,7 @@
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/../vcpkg/scripts/buildsystems/vcpkg.cmake",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_POLICY_VERSION_MINIMUM": "3.5",
-        "CMAKE_PREFIX_PATH": "E:/Qt/6.8.3/msvc2022_64"
+        "CMAKE_PREFIX_PATH": "${sourceDir}/../Qt/6.8.3/msvc2022_64"
       }
     },
     {

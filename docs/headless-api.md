@@ -61,8 +61,10 @@ and other API operations, so select only an origin you control.
 
 On Windows, the configured `triggerHotkey` is registered at startup: one
 press starts microphone capture and another stops it and runs recognition.
-The transcription is available through `/api/recording`; it is not inserted
-into the focused application. Use `--no-hotkey` to disable registration.
+The selected processing mode can add LLM polishing and OCR context. The
+result is available through `/api/recording`; on Windows a hotkey-triggered
+result is also typed into the focused application. API-triggered recordings
+return text without typing it. Use `--no-hotkey` to disable registration.
 On Linux with X11 or Xwayland, the core can register combinations such as
 `Ctrl+Alt+Space`; registration and conflict handling have been checked under
 WSLg, but actual key delivery still needs validation. Modifier-only shortcuts

@@ -5,6 +5,7 @@
 #include "core/audio_decode.h"
 #include "core/config_store.h"
 #include "core/desktop_hotkey.h"
+#include "core/desktop_text_input.h"
 #include "core/edge_tts.h"
 #include "core/ffmpeg_decode.h"
 #include "core/http_request_parser.h"
@@ -322,10 +323,84 @@ int zenny::core::runService(const ServiceOptions &options,
                     std::lock_guard lock(asrMutex);
                     text = ensureAsr().transcribePcm(*samples, 16000);
                 }
+                std::string warning;
+                const auto document = store.document();
+                const auto &settings = document.at("settings");
+                const auto mode =
+                    settings.value("activeMode", std::string("asr_only"));
+                if (!text.empty() &&
+                    (mode == "asr_llm" || mode == "asr_llm_ocr"))
+                {
+                    std::string context;
+                    if (mode == "asr_llm_ocr") {
+                        try {
+                            auto image = zenny::core::captureContextWindow();
+                            if (!image) {
+                                throw std::runtime_error(image.error());
+                            }
+                            context = recognizeImage(*image).text;
+                            if (settings.value("ocrEnglishWordsOnly", false)) {
+                                context =
+                                    zenny::core::extractEnglishWords(context);
+                            }
+                            else {
+                                auto filtered =
+                                    zenny::core::extractOcrWords(context);
+                                if (!filtered) {
+                                    throw std::runtime_error(filtered.error());
+                                }
+                                context = std::move(*filtered);
+                            }
+                        }
+                        catch (const std::exception &error) {
+                            warning =
+                                std::string("OCR context: ") + error.what();
+                        }
+                    }
+                    try {
+                        const auto &provider =
+                            document.at("llmPresets")
+                                .at(settings.at("llmProviderId")
+                                        .get<std::string>());
+                        zenny::core::LlmConfig config{
+                            provider.value("endpoint", std::string{}),
+                            provider.value("currentModel", std::string{}),
+                            provider.value("apiKey", std::string{}),
+                            settings.value("llmSystemPrompt", std::string{}),
+                            settings.value("llmUserPrompt", std::string{}),
+                            provider.value("managedLocalService", false)};
+                        std::string hotwords;
+                        for (const auto &word : settings.value(
+                                 "hotwords", nlohmann::json::array()))
+                        {
+                            if (word.is_string()) {
+                                if (!hotwords.empty()) {
+                                    hotwords += '\n';
+                                }
+                                hotwords += word.get<std::string>();
+                            }
+                        }
+                        zenny::core::CprHttpClient http;
+                        auto polished = zenny::core::polishText(
+                            http, config, text, context, hotwords);
+                        if (!polished) {
+                            throw std::runtime_error(polished.error());
+                        }
+                        if (!polished->text.empty()) {
+                            text = std::move(polished->text);
+                        }
+                    }
+                    catch (const std::exception &error) {
+                        if (!warning.empty()) {
+                            warning += "; ";
+                        }
+                        warning += std::string("LLM: ") + error.what();
+                    }
+                }
                 saveHistory(text);
                 std::lock_guard resultLock(resultMutex);
                 lastText = std::move(text);
-                lastError.clear();
+                lastError = std::move(warning);
                 return std::string{};
             }
             catch (const std::exception &e) {
@@ -361,6 +436,25 @@ int zenny::core::runService(const ServiceOptions &options,
                         const auto error = finishRecording();
                         if (!error.empty()) {
                             std::cerr << "recording: " << error << '\n';
+                        }
+                        else {
+                            std::string text;
+                            {
+                                std::lock_guard lock(resultMutex);
+                                text = lastText;
+                            }
+                            if (!text.empty()) {
+                                auto inserted =
+                                    zenny::core::typeTextToActiveWindow(text);
+                                if (!inserted) {
+                                    std::lock_guard lock(resultMutex);
+                                    if (!lastError.empty()) {
+                                        lastError += "; ";
+                                    }
+                                    lastError +=
+                                        "text input: " + inserted.error();
+                                }
+                            }
                         }
                     }
                     else {

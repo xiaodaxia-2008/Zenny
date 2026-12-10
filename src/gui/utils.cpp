@@ -1,22 +1,13 @@
 #include "utils.h"
-
-#include <QDir>
-#include <QStandardPaths>
+#include "core/app_data_dir.h"
 
 namespace zenny
 {
 QString appDataDir()
 {
-    const QString overridePath = qEnvironmentVariable("ZENNY_DATA_DIR");
-    if (!overridePath.isEmpty()) {
-        return QDir(overridePath).absolutePath();
-    }
-    QString base =
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (base.isEmpty()) {
-        return QDir::current().filePath(".ZennyData");
-    }
-    return base;
+    const auto u8 = zenny::core::appDataDir().u8string();
+    return QString::fromUtf8(reinterpret_cast<const char *>(u8.data()),
+                             static_cast<qsizetype>(u8.size()));
 }
 
 } // namespace zenny

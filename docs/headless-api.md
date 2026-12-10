@@ -25,12 +25,7 @@ ZennyCLI --root /path/to/zenny --validate
 ZennyCLI --root /path/to/zenny --print-state
 ```
 
-`--root` must contain `resources/misc/config.json`; user configuration is stored at
-`zenny-data/config.json` beneath the same root. If no root is provided, the
-service first checks the current directory, then the executable directory, and
-then the installed `share/zenny` directory next to `bin`. The user configuration file is created on
-the first successful update, so a clean data directory works without a
-pre-existing user config.
+`--root` must contain `resources/misc/config.json` (otherwise embedded defaults are used). User configuration is stored in the per-user AppData directory shared with the GUI (`%APPDATA%\ZenShawn\Zenny\config.json` on Windows, `~/.local/share/ZenShawn/Zenny/config.json` on Linux, `~/Library/Application Support/Zenny/config.json` on macOS, or `$ZENNY_DATA_DIR/config.json`), unless `--config-file` or a legacy `<root>/zenny-data` directory is present. If no root is provided, the service checks the current directory, then the executable directory, and then the installed `share/zenny` directory next to `bin`. The user configuration file is created on the first successful update, so a clean data directory works without a pre-existing user config.
 
 After `cmake --install`, the installed `bin/ZennyCLI` automatically finds
 `<install-prefix>/share/zenny` when started from another directory.

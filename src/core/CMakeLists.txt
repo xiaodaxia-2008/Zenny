@@ -82,7 +82,7 @@ target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
 
 if(WIN32)
     set(ZENNY_CORE_PLATFORM windows)
-    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32 ole32)
+    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32 ole32 shell32)
 elseif(APPLE)
     set(ZENNY_CORE_PLATFORM macos)
 elseif(UNIX)
@@ -103,6 +103,7 @@ endif()
 
 if(ZENNY_CORE_PLATFORM)
     target_sources(zenny_core PRIVATE
+        ${ZENNY_CORE_PLATFORM}/app_data_dir.cpp
         ${ZENNY_CORE_PLATFORM}/core_file_replace.cpp
         ${ZENNY_CORE_PLATFORM}/executable_path.cpp
         ${ZENNY_CORE_PLATFORM}/audio_process.cpp

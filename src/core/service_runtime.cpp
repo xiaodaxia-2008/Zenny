@@ -1,5 +1,6 @@
 #include "service_runtime.h"
 #include "asr_config_json.h"
+#include "core/app_data_dir.h"
 #include "core/application_api.h"
 #include "core/asr_service.h"
 #include "core/audio_decode.h"
@@ -61,21 +62,29 @@ public:
 int zenny::core::runService(const ServiceOptions &options,
                             const std::function<bool()> &stopRequested)
 {
+    const auto defaultUserConfigPath = [&options] {
+        std::error_code dirError;
+        const auto legacyDir = options.root / "zenny-data";
+        if (std::filesystem::is_directory(legacyDir, dirError)) {
+            return legacyDir / "config.json";
+        }
+        return zenny::core::appDataDir() / "config.json";
+    };
+    const auto resolvedConfigPath =
+        options.configFile.value_or(defaultUserConfigPath());
     std::string error;
     auto storeOwner = options.configStore;
     if (!storeOwner) {
         const auto defaultsPath = options.root / "resources/misc/config.json";
-        const auto userConfigPath = options.configFile.value_or(
-            options.root / "zenny-data/config.json");
         std::error_code fileError;
         if (std::filesystem::is_regular_file(defaultsPath, fileError)) {
             storeOwner = std::make_shared<zenny::core::ConfigStore>(
-                defaultsPath, userConfigPath);
+                defaultsPath, resolvedConfigPath);
         }
         else {
             storeOwner = std::make_shared<zenny::core::ConfigStore>(
                 nlohmann::json::parse(zenny::core::kDefaultConfigJson),
-                userConfigPath);
+                resolvedConfigPath);
         }
         if (!storeOwner->load(error)) {
             std::cerr << error << '\n';
@@ -160,8 +169,7 @@ int zenny::core::runService(const ServiceOptions &options,
         {
             throw std::invalid_argument("invalid allowed browser origin");
         }
-        const auto configPath = options.configFile.value_or(
-            options.root / "zenny-data/config.json");
+        const auto configPath = resolvedConfigPath;
         const auto historyPath = options.historyFile.value_or(
             configPath.parent_path() / "history.db");
         auto history = zenny::core::RecognitionHistory::open(historyPath);
@@ -244,10 +252,10 @@ int zenny::core::runService(const ServiceOptions &options,
                                            .at(id)
                                            .at("modelDirName")
                                            .get<std::string>();
-                if (options.fallbackModelsDir &&
-                    !std::filesystem::is_directory(models / directory))
-                {
-                    models = *options.fallbackModelsDir;
+                const auto fallbackModels = options.fallbackModelsDir.value_or(
+                    zenny::core::appDataDir() / "models");
+                if (!std::filesystem::is_directory(models / directory)) {
+                    models = fallbackModels;
                 }
                 auto next = std::make_unique<zenny::core::AsrService>(
                     zenny::core::asrConfigFromJson(config, models));
@@ -278,12 +286,12 @@ int zenny::core::runService(const ServiceOptions &options,
         const auto resolveModelDir = [&](const std::string &name) {
             auto primary =
                 options.modelsDir.value_or(options.root / "models") / name;
-            if (std::filesystem::is_directory(primary) ||
-                !options.fallbackModelsDir)
-            {
+            if (std::filesystem::is_directory(primary)) {
                 return primary;
             }
-            return *options.fallbackModelsDir / name;
+            return options.fallbackModelsDir.value_or(
+                       zenny::core::appDataDir() / "models") /
+                   name;
         };
         const auto configDocument = store.document();
         zenny::core::RecordingService recording(
@@ -750,10 +758,7 @@ int zenny::core::runService(const ServiceOptions &options,
             options.onListening(actualPort);
         }
         std::cout << "ZennyCLI listening on http://" << allowedHost << "/ui"
-                  << " (config: "
-                  << options.configFile.value_or(options.root /
-                                                 "zenny-data/config.json")
-                  << ")\n";
+                  << " (config: " << configPath << ")\n";
         while (!stopRequested()) {
             refreshHotkey();
             refreshModeHotkey();

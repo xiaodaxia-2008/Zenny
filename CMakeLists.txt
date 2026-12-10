@@ -11,7 +11,8 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 project(Zenny VERSION 0.17.0 DESCRIPTION "Voice input method")
 
-option(ZENNY_BUILD_GUI "Build Qt GUI application" ON)
+option(ZENNY_BUILD_GUI "Build Qt GUI application" OFF)
+option(ZENNY_BUILD_TESTS "Build tests" OFF)
 
 include(GNUInstallDirs)
 
@@ -84,8 +85,9 @@ if(MSVC)
 endif()
 
 add_subdirectory(src)
-add_subdirectory(tests)
-if(ZENNY_BUILD_GUI)
+if(ZENNY_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
     add_subdirectory(examples)
 endif()
 

@@ -291,4 +291,135 @@ std::expected<void, std::string> typeTextToActiveWindow(std::string_view utf8)
     }
     return {};
 }
+
+namespace
+{
+std::expected<std::wstring, std::string> utf8ToWideStrict(std::string_view utf8)
+{
+    if (utf8.empty()) {
+        return std::wstring{};
+    }
+    if (utf8.size() >
+        static_cast<std::size_t>((std::numeric_limits<int>::max)()))
+    {
+        return std::unexpected("text is too long");
+    }
+    const int length =
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                            static_cast<int>(utf8.size()), nullptr, 0);
+    if (!length) {
+        return std::unexpected("text is not valid UTF-8");
+    }
+    std::wstring wide(static_cast<std::size_t>(length), L'\0');
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                             static_cast<int>(utf8.size()), wide.data(),
+                             length))
+    {
+        return std::unexpected("cannot convert text to UTF-16");
+    }
+    return wide;
+}
+
+std::expected<std::string, std::string> wideToUtf8Strict(std::wstring_view wide)
+{
+    if (wide.empty()) {
+        return std::string{};
+    }
+    const int length = WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
+        static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+    if (!length) {
+        return std::unexpected("cannot convert text to UTF-8");
+    }
+    std::string utf8(static_cast<std::size_t>(length), '\0');
+    if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
+                             static_cast<int>(wide.size()), utf8.data(), length,
+                             nullptr, nullptr))
+    {
+        return std::unexpected("cannot convert text to UTF-8");
+    }
+    return utf8;
+}
+
+std::size_t countCodePoints(std::wstring_view wide)
+{
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < wide.size(); ++i) {
+        if (wide[i] >= 0xD800 && wide[i] <= 0xDBFF && i + 1 < wide.size() &&
+            wide[i + 1] >= 0xDC00 && wide[i + 1] <= 0xDFFF)
+        {
+            ++i;
+        }
+        ++count;
+    }
+    return count;
+}
+
+std::expected<void, std::string> sendBackspaces(std::size_t count)
+{
+    if (count == 0) {
+        return {};
+    }
+    if (!waitForModifiers()) {
+        return std::unexpected("shortcut modifiers remain pressed");
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        INPUT keys[2]{};
+        keys[0].type = keys[1].type = INPUT_KEYBOARD;
+        keys[0].ki.wVk = keys[1].ki.wVk = VK_BACK;
+        keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+        if (SendInput(2, keys, sizeof(INPUT)) != 2) {
+            return std::unexpected("backspace input failed: " +
+                                   std::to_string(GetLastError()));
+        }
+    }
+    return {};
+}
+} // namespace
+
+std::expected<void, std::string>
+replaceStreamedTextInActiveWindow(std::string_view previousUtf8,
+                                  std::string_view nextUtf8,
+                                  TextOutputOptions options)
+{
+    if (previousUtf8 == nextUtf8) {
+        return {};
+    }
+    auto prevWide = utf8ToWideStrict(previousUtf8);
+    if (!prevWide) {
+        return std::unexpected(prevWide.error());
+    }
+    auto nextWide = utf8ToWideStrict(nextUtf8);
+    if (!nextWide) {
+        return std::unexpected(nextWide.error());
+    }
+
+    std::size_t prefix = 0;
+    const std::size_t limit = prevWide->size() < nextWide->size()
+                                  ? prevWide->size()
+                                  : nextWide->size();
+    while (prefix < limit && (*prevWide)[prefix] == (*nextWide)[prefix]) {
+        ++prefix;
+    }
+    if (prefix > 0 && (*prevWide)[prefix - 1] >= 0xD800 &&
+        (*prevWide)[prefix - 1] <= 0xDBFF)
+    {
+        --prefix;
+    }
+
+    const std::size_t backspaces =
+        countCodePoints(std::wstring_view(*prevWide).substr(prefix));
+    if (const auto erased = sendBackspaces(backspaces); !erased) {
+        return erased;
+    }
+    const auto suffixUtf8 =
+        wideToUtf8Strict(std::wstring_view(*nextWide).substr(prefix));
+    if (!suffixUtf8) {
+        return std::unexpected(suffixUtf8.error());
+    }
+    if (suffixUtf8->empty()) {
+        return {};
+    }
+    return outputTextToActiveWindow(*suffixUtf8, options);
+}
 } // namespace zenny::core

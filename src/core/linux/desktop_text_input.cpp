@@ -12,4 +12,11 @@ std::expected<void, std::string> typeTextToActiveWindow(std::string_view)
 {
     return std::unexpected("direct text input is not supported on Linux");
 }
+
+std::expected<void, std::string>
+replaceStreamedTextInActiveWindow(std::string_view, std::string_view nextUtf8,
+                                  TextOutputOptions options)
+{
+    return outputTextToActiveWindow(nextUtf8, options);
+}
 } // namespace zenny::core

@@ -523,6 +523,8 @@ int zenny::core::runService(const ServiceOptions &options,
             }
         };
         auto hotkey = zenny::core::createDesktopHotkey();
+        std::mutex streamedTextMutex;
+        std::string streamedText;
         auto modeHotkey = zenny::core::createDesktopHotkey();
         auto revisionHotkey = zenny::core::createDesktopHotkey();
         auto voiceOverlay =
@@ -731,7 +733,19 @@ int zenny::core::runService(const ServiceOptions &options,
                                 std::cout << "[voice] " << stage << std::endl;
                                 showOverlay(icon, std::string(stage), true);
                             });
+                        std::string previousStreamed;
+                        {
+                            std::lock_guard streamLock(streamedTextMutex);
+                            previousStreamed = std::exchange(streamedText, {});
+                        }
                         if (!error.empty()) {
+                            if (!options.insertText &&
+                                !previousStreamed.empty())
+                            {
+                                (void)zenny::core::
+                                    replaceStreamedTextInActiveWindow(
+                                        previousStreamed, "", {});
+                            }
                             std::cerr << "[voice] Recognition failed: " << error
                                       << std::endl;
                             showOverlay("⚠", error, false);
@@ -770,8 +784,14 @@ int zenny::core::runService(const ServiceOptions &options,
                                 auto inserted =
                                     options.insertText
                                         ? options.insertText(text)
-                                        : zenny::core::outputTextToActiveWindow(
-                                              text, outputOptions);
+                                        : (!previousStreamed.empty()
+                                               ? zenny::core::
+                                                     replaceStreamedTextInActiveWindow(
+                                                         previousStreamed, text,
+                                                         outputOptions)
+                                               : zenny::core::
+                                                     outputTextToActiveWindow(
+                                                         text, outputOptions));
                                 if (!inserted) {
                                     std::cerr << "[voice] Text input failed: "
                                               << inserted.error() << std::endl;
@@ -794,6 +814,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                 }
                             }
                             else {
+                                if (!options.insertText &&
+                                    !previousStreamed.empty())
+                                {
+                                    (void)zenny::core::
+                                        replaceStreamedTextInActiveWindow(
+                                            previousStreamed, "", {});
+                                }
                                 std::cout << "[voice] No speech recognized"
                                           << std::endl;
                                 showOverlay(icon, "No speech recognized",
@@ -803,11 +830,25 @@ int zenny::core::runService(const ServiceOptions &options,
                         }
                     }
                     else {
-                        if (auto started = startRecording(
-                                [&, icon](std::string_view partial) {
-                                    showOverlay(icon, std::string(partial),
-                                                true);
-                                });
+                        {
+                            std::lock_guard streamLock(streamedTextMutex);
+                            streamedText.clear();
+                        }
+                        if (auto started = startRecording([&, icon](
+                                                              std::string_view
+                                                                  partial) {
+                                showOverlay(icon, std::string(partial), true);
+                                if (!options.insertText) {
+                                    std::lock_guard streamLock(
+                                        streamedTextMutex);
+                                    if (zenny::core::
+                                            replaceStreamedTextInActiveWindow(
+                                                streamedText, partial, {}))
+                                    {
+                                        streamedText = std::string(partial);
+                                    }
+                                }
+                            });
                             !started)
                         {
                             std::cerr << "[voice] Recording failed: "

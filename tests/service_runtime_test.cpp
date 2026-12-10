@@ -1,5 +1,7 @@
 #include "core/config_store.h"
+#include "core/platform_services.h"
 #include "core/service_runtime.h"
+#include "core/wav_decoder.h"
 #include <atomic>
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
@@ -10,6 +12,24 @@
 #include <future>
 #include <iterator>
 #include <thread>
+
+class TestCapture final : public zenny::core::AudioCapture
+{
+public:
+    std::error_code start(int rate, int channels, Samples samples) override
+    {
+        if (rate != 16000 || channels != 1) {
+            return std::make_error_code(std::errc::invalid_argument);
+        }
+        const std::array<std::int16_t, 2> audio{123, -456};
+        samples(audio);
+        return {};
+    }
+
+    void stop() override
+    {
+    }
+};
 
 int main(int argc, char **argv)
 {
@@ -43,6 +63,7 @@ int main(int argc, char **argv)
     options.root = root;
     options.port = 0;
     options.noHotkey = true;
+    options.createAudioCapture = [] { return std::make_unique<TestCapture>(); };
     options.allowedOrigin = "http://localhost:3000";
     options.modelsDir = std::filesystem::path(argv[1]) / "models";
     std::promise<std::string> transcription;
@@ -57,6 +78,13 @@ int main(int argc, char **argv)
                                  std::stop_token)
         -> std::expected<zenny::core::ServiceTranscription, std::string> {
         if (audio.size() != 3) {
+            const auto wav = zenny::core::decodePcm16Wav(audio);
+            if (wav && wav->sampleRate == 16000 && wav->channels == 1 &&
+                wav->samples.size() == 4)
+            {
+                return zenny::core::ServiceTranscription{"recorded host result",
+                                                         0, ""};
+            }
             return std::unexpected("invalid test audio");
         }
         return zenny::core::ServiceTranscription{"host result", 1.25, "zh"};
@@ -255,6 +283,29 @@ int main(int argc, char **argv)
         ok = ok && imageResponse.result() == boost::beast::http::status::ok &&
              nlohmann::json::parse(imageResponse.body()).at("text") ==
                  "host OCR";
+        for (const auto *path : {"/api/recording/start", "/api/recording/stop"})
+        {
+            boost::asio::ip::tcp::socket recorder(io);
+            recorder.connect(
+                {boost::asio::ip::make_address("127.0.0.1"), port});
+            const auto message =
+                std::string("POST ") + path +
+                " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
+                "\r\nContent-Length: 0\r\n\r\n";
+            boost::asio::write(recorder, boost::asio::buffer(message));
+            boost::beast::flat_buffer recorderBuffer;
+            boost::beast::http::response<boost::beast::http::string_body>
+                recorderResponse;
+            boost::beast::http::read(recorder, recorderBuffer,
+                                     recorderResponse);
+            const auto parsed = nlohmann::json::parse(recorderResponse.body());
+            ok = ok &&
+                 recorderResponse.result() == boost::beast::http::status::ok &&
+                 parsed.at("success") == true;
+            if (std::string_view(path).ends_with("stop")) {
+                ok = ok && parsed.at("text") == "recorded host result";
+            }
+        }
     }
     catch (...) {
     }

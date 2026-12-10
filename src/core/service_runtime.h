@@ -17,6 +17,7 @@
 namespace zenny::core
 {
 class ConfigStore;
+class AudioCapture;
 
 struct ServiceTranscription
 {
@@ -29,6 +30,8 @@ struct ServiceOptions
 {
     std::filesystem::path root = std::filesystem::current_path();
     std::optional<std::filesystem::path> modelsDir;
+    // Used when a model is absent from modelsDir, for host-downloaded models.
+    std::optional<std::filesystem::path> fallbackModelsDir;
     std::optional<std::filesystem::path> configFile;
     std::optional<std::filesystem::path> historyFile;
     std::string listenAddress = "127.0.0.1";
@@ -37,6 +40,8 @@ struct ServiceOptions
     bool printState = false;
     bool validateOnly = false;
     bool noHotkey = false;
+    // A host can provide its own capture device; the default uses miniaudio.
+    std::function<std::unique_ptr<AudioCapture>()> createAudioCapture;
     std::string version;
     std::function<void(unsigned short)> onListening;
     // Called on a request worker after a configuration update is persisted.

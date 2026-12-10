@@ -233,8 +233,21 @@ int zenny::core::runService(const ServiceOptions &options,
             return ocrService.recognize(ocrModelDir, image);
         };
         zenny::core::TtsModelCache ttsService;
+        const auto resolveModelDir = [&](const std::string &name) {
+            auto primary =
+                options.modelsDir.value_or(options.root / "models") / name;
+            if (std::filesystem::is_directory(primary) ||
+                !options.fallbackModelsDir)
+            {
+                return primary;
+            }
+            return *options.fallbackModelsDir / name;
+        };
         const auto configDocument = store.document();
-        zenny::core::RecordingService recording;
+        zenny::core::RecordingService recording(
+            options.createAudioCapture
+                ? options.createAudioCapture()
+                : std::make_unique<zenny::core::MiniaudioCapture>());
         std::mutex resultMutex;
         std::string lastText;
         std::string lastError;
@@ -244,8 +257,24 @@ int zenny::core::runService(const ServiceOptions &options,
                 return samples.error();
             }
             try {
-                std::lock_guard lock(asrMutex);
-                auto text = ensureAsr().transcribePcm(*samples, 16000);
+                std::string text;
+                if (options.transcribeAudio) {
+                    const auto pcm = zenny::core::pcm16LittleEndian(*samples);
+                    const auto wav = zenny::core::encodePcm16Wav(pcm, 16000, 1);
+                    if (!wav) {
+                        throw std::runtime_error(wav.error());
+                    }
+                    auto result =
+                        options.transcribeAudio(*wav, options.cancellation);
+                    if (!result) {
+                        throw std::runtime_error(result.error());
+                    }
+                    text = std::move(result->text);
+                }
+                else {
+                    std::lock_guard lock(asrMutex);
+                    text = ensureAsr().transcribePcm(*samples, 16000);
+                }
                 saveHistory(text);
                 std::lock_guard resultLock(resultMutex);
                 lastText = std::move(text);
@@ -346,8 +375,8 @@ int zenny::core::runService(const ServiceOptions &options,
                 [&api, &requestSlots, &asrMutex, &asrService, &recognizeImage,
                  &speakerMutex, &speaker, &ttsService, &store, &configDocument,
                  &options, allowedHost, allowedLocalhost, finished, &recording,
-                 &finishRecording, &ensureAsr, &resultMutex, &lastText,
-                 &lastError, &hotkeyError, &history,
+                 &finishRecording, &ensureAsr, &resolveModelDir, &resultMutex,
+                 &lastText, &lastError, &hotkeyError, &history,
                  &saveHistory](tcp::socket socket) {
                     try {
                         beast::tcp_stream stream(std::move(socket));
@@ -680,10 +709,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                             std::string("vits-melo-tts-zh_en"));
                                         const auto audio =
                                             ttsService.synthesizeAudio(
-                                                options.modelsDir.value_or(
-                                                    options.root / "models") /
-                                                    model,
-                                                text, speed);
+                                                resolveModelDir(model), text,
+                                                speed);
                                         pcm = zenny::core::resampleFloatToPcm16(
                                             audio.samples, audio.sampleRate,
                                             24000);
@@ -777,10 +804,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                             std::string("vits-melo-tts-zh_en"));
                                         const auto audio =
                                             ttsService.synthesize(
-                                                options.modelsDir.value_or(
-                                                    options.root / "models") /
-                                                    model,
-                                                text, speed);
+                                                resolveModelDir(model), text,
+                                                speed);
                                         response.set(http::field::content_type,
                                                      "audio/wav");
                                         response.body().assign(

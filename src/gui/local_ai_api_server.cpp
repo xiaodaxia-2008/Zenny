@@ -141,6 +141,8 @@ void LocalAiApiServer::applySettings()
     options.configFile = pathFromQString(appConfigPath());
     options.root = pathFromQString(QCoreApplication::applicationDirPath());
     options.modelsDir = options.root / "models";
+    options.fallbackModelsDir =
+        pathFromQString(QDir(appDataDir()).filePath("models"));
     options.listenAddress = host.isEmpty() ? "127.0.0.1" : host.toStdString();
     options.port = port;
     options.noHotkey = true;

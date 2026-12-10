@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application_api.h"
+#include "ocr_service.h"
 #include <atomic>
 #include <cstdint>
 #include <expected>
@@ -49,6 +50,10 @@ struct ServiceOptions
         std::span<const std::uint8_t>, std::stop_token)>
         transcribeAudio;
     std::stop_token cancellation;
+    // Runs on a request worker; return promptly when cancellation is requested.
+    std::function<std::expected<PpOcrResult, std::string>(
+        std::span<const std::uint8_t>, std::stop_token)>
+        recognizeImage;
     // When supplied, the host owns and has already loaded this shared store.
     std::shared_ptr<ConfigStore> configStore;
 };

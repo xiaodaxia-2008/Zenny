@@ -201,6 +201,17 @@ int zenny::core::runService(const ServiceOptions &options,
         const auto ocrModelDir =
             options.modelsDir.value_or(options.root / "models") /
             "ppocrv6_small";
+        const auto recognizeImage = [&](std::span<const std::uint8_t> image) {
+            if (options.recognizeImage) {
+                auto result =
+                    options.recognizeImage(image, options.cancellation);
+                if (!result) {
+                    throw std::runtime_error(result.error());
+                }
+                return std::move(*result);
+            }
+            return ocrService.recognize(ocrModelDir, image);
+        };
         zenny::core::TtsModelCache ttsService;
         const auto configDocument = store.document();
         zenny::core::RecordingService recording;
@@ -312,11 +323,11 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             auto finished = std::make_shared<std::atomic_bool>(false);
             std::thread worker(
-                [&api, &requestSlots, &asrMutex, &asrService, &ocrService,
-                 &ocrModelDir, &speakerMutex, &speaker, &ttsService, &store,
-                 &configDocument, &options, allowedHost, allowedLocalhost,
-                 finished, &recording, &finishRecording, &ensureAsr,
-                 &resultMutex, &lastText, &lastError, &hotkeyError, &history,
+                [&api, &requestSlots, &asrMutex, &asrService, &recognizeImage,
+                 &speakerMutex, &speaker, &ttsService, &store, &configDocument,
+                 &options, allowedHost, allowedLocalhost, finished, &recording,
+                 &finishRecording, &ensureAsr, &resultMutex, &lastText,
+                 &lastError, &hotkeyError, &history,
                  &saveHistory](tcp::socket socket) {
                     try {
                         beast::tcp_stream stream(std::move(socket));
@@ -446,10 +457,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                             throw std::runtime_error(
                                                 image.error());
                                         }
-                                        context =
-                                            ocrService
-                                                .recognize(ocrModelDir, *image)
-                                                .text;
+                                        context = recognizeImage(*image).text;
                                     }
                                     zenny::core::CprHttpClient http;
                                     const auto document = store.document();
@@ -521,8 +529,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                 if (!image) {
                                     throw std::runtime_error(image.error());
                                 }
-                                const auto recognized =
-                                    ocrService.recognize(ocrModelDir, *image);
+                                const auto recognized = recognizeImage(*image);
                                 nlohmann::json regions =
                                     nlohmann::json::array();
                                 for (const auto &region : recognized.regions) {
@@ -1143,8 +1150,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                     }
                                     else {
                                         const auto recognized =
-                                            ocrService.recognize(ocrModelDir,
-                                                                 file->data);
+                                            recognizeImage(file->data);
                                         if (format == "text") {
                                             response.set(
                                                 http::field::content_type,
@@ -1186,10 +1192,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                         const auto *bytes = reinterpret_cast<
                                             const std::uint8_t *>(
                                             request.body().data());
-                                        const auto recognized =
-                                            ocrService.recognize(
-                                                ocrModelDir,
-                                                {bytes, request.body().size()});
+                                        const auto recognized = recognizeImage(
+                                            {bytes, request.body().size()});
                                         nlohmann::json regions =
                                             nlohmann::json::array();
                                         for (const auto &region :

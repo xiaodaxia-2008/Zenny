@@ -60,6 +60,14 @@ int main(int argc, char **argv)
         }
         return zenny::core::ServiceTranscription{"host result", 1.25, "zh"};
     };
+    options.recognizeImage = [](std::span<const std::uint8_t> data,
+                                std::stop_token)
+        -> std::expected<zenny::core::PpOcrResult, std::string> {
+        if (data.size() != 3) {
+            return std::unexpected("invalid image");
+        }
+        return zenny::core::PpOcrResult{"host OCR", {}, 12, 34};
+    };
     auto sharedStore = std::make_shared<zenny::core::ConfigStore>(
         root / "resources/misc/config.json", root / "shared/config.json");
     std::string error;
@@ -170,6 +178,20 @@ int main(int argc, char **argv)
         ok = ok && hostResponse.result() == boost::beast::http::status::ok &&
              hostJson.at("text") == "host result" &&
              hostJson.at("language") == "zh" && hostJson.at("duration") == 1.25;
+        boost::asio::ip::tcp::socket imageSocket(io);
+        imageSocket.connect({boost::asio::ip::make_address("127.0.0.1"), port});
+        const auto imageRequest =
+            "POST /api/ocr HTTP/1.1\r\nHost: 127.0.0.1:" +
+            std::to_string(port) +
+            "\r\nContent-Type: image/png\r\nContent-Length: 3\r\n\r\nabc";
+        boost::asio::write(imageSocket, boost::asio::buffer(imageRequest));
+        boost::beast::flat_buffer imageBuffer;
+        boost::beast::http::response<boost::beast::http::string_body>
+            imageResponse;
+        boost::beast::http::read(imageSocket, imageBuffer, imageResponse);
+        ok = ok && imageResponse.result() == boost::beast::http::status::ok &&
+             nlohmann::json::parse(imageResponse.body()).at("text") ==
+                 "host OCR";
     }
     catch (...) {
     }

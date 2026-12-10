@@ -1,3 +1,4 @@
+#include "core/executable_path.h"
 #include "core/service_runtime.h"
 
 #include <CLI/CLI.hpp>
@@ -20,8 +21,8 @@ int parseOptions(int argc, char **argv, zenny::core::ServiceOptions &options)
     std::string configFile;
     std::string historyFile;
     unsigned int port = options.port;
-    app.add_option("--root", root,
-                   "Installation/data root (default: current directory)");
+    auto *rootOption = app.add_option(
+        "--root", root, "Installation/data root (auto-detected if omitted)");
     auto *models = app.add_option("--models-dir", modelsDir,
                                   "Model directory (default: ROOT/models)");
     auto *config =
@@ -48,6 +49,24 @@ int parseOptions(int argc, char **argv, zenny::core::ServiceOptions &options)
         return app.exit(error);
     }
     options.root = root;
+    if (!*rootOption) {
+        const auto hasDefaults = [](const std::filesystem::path &candidate) {
+            std::error_code error;
+            return std::filesystem::is_regular_file(
+                candidate / "resources/misc/config.json", error);
+        };
+        if (!hasDefaults(options.root)) {
+            if (const auto executable = zenny::core::executablePath()) {
+                const auto directory = executable->parent_path();
+                if (hasDefaults(directory)) {
+                    options.root = directory;
+                }
+                else if (hasDefaults(directory.parent_path() / "share/zenny")) {
+                    options.root = directory.parent_path() / "share/zenny";
+                }
+            }
+        }
+    }
     if (*models) {
         options.modelsDir = modelsDir;
     }

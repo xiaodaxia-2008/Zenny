@@ -2,6 +2,7 @@
 # requires-python = ">=3.11"
 # ///
 import pathlib
+import os
 import subprocess
 import sys
 import tempfile
@@ -34,3 +35,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "configuration is valid" in result.stdout
     rejected = run("--root", str(root), "--host", "0.0.0.0", "--no-hotkey")
     assert rejected.returncode != 0 and "loopback" in rejected.stderr
+
+source_root = pathlib.Path(sys.argv[2]).resolve()
+temp_parent = source_root / "temp"
+temp_parent.mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(dir=temp_parent) as tmp:
+    prefix = pathlib.Path(tmp)
+    (prefix / "bin").mkdir()
+    (prefix / "share/zenny/resources/misc").mkdir(parents=True)
+    (prefix / "share/zenny/resources/misc/config.json").write_bytes(
+        (source_root / "resources/misc/config.json").read_bytes())
+    installed = prefix / "bin" / pathlib.Path(executable).name
+    os.link(executable, installed)
+    checked = subprocess.run([str(installed), "--validate"], cwd=prefix / "bin",
+                             capture_output=True, text=True, encoding="utf-8")
+    assert checked.returncode == 0, checked.stderr

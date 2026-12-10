@@ -76,6 +76,7 @@ endif()
 if(ZENNY_CORE_PLATFORM)
     target_sources(zenny_core PRIVATE
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/core_file_replace.cpp"
+        "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/executable_path.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/audio_process.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/desktop_text_input.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/headless_hotkey.cpp"

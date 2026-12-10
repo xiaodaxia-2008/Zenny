@@ -27,11 +27,13 @@ ZennyHeadless --root /path/to/zenny --print-state
 
 `--root` must contain `resources/misc/config.json`; user configuration is stored at
 `zenny-data/config.json` beneath the same root. If no root is provided, the
-current working directory is used. The user configuration file is created on
+service first checks the current directory, then the executable directory, and
+then the installed `share/zenny` directory next to `bin`. The user configuration file is created on
 the first successful update, so a clean data directory works without a
 pre-existing user config.
 
-After `cmake --install`, set `--root` to `<install-prefix>/share/zenny`.
+After `cmake --install`, the installed `bin/ZennyHeadless` automatically finds
+`<install-prefix>/share/zenny` when started from another directory.
 The install includes the OCR and SenseVoice models, and includes the CampPlus
 speaker and Silero VAD model directories when they exist at install time.
 The root is also the default location for writable `zenny-data`; use

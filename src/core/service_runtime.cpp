@@ -75,7 +75,7 @@ int zenny::core::runService(const ServiceOptions &options,
         [&store] { return store.state(); },
         [&store, &options, &notifyConfigChanged](const nlohmann::json &patch) {
             if (options.applyConfigPatch) {
-                return options.applyConfigPatch(patch);
+                return options.applyConfigPatch(patch, options.cancellation);
             }
             std::string message;
             const bool ok = store.applyPatch(patch, message);
@@ -88,7 +88,7 @@ int zenny::core::runService(const ServiceOptions &options,
         },
         [&store, &options, &notifyConfigChanged] {
             if (options.resetConfig) {
-                return options.resetConfig();
+                return options.resetConfig(options.cancellation);
             }
             std::string message;
             const bool ok = store.reset(message);

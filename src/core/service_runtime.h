@@ -42,8 +42,9 @@ struct ServiceOptions
     // Called on a request worker after a configuration update is persisted.
     std::function<void()> onConfigChanged;
     // Hosts may serialize changes with their own live configuration state.
-    std::function<ApiResult(const nlohmann::json &)> applyConfigPatch;
-    std::function<ApiResult()> resetConfig;
+    std::function<ApiResult(const nlohmann::json &, std::stop_token)>
+        applyConfigPatch;
+    std::function<ApiResult(std::stop_token)> resetConfig;
     // Called on the recognition worker after a nonempty result is saved.
     std::function<void(const std::string &)> onTranscription;
     // Runs on a request worker; return promptly when cancellation is requested.

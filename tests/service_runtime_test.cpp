@@ -82,8 +82,8 @@ int main(int argc, char **argv)
     std::atomic_int notifications = 0;
     options.onConfigChanged = [&] { ++notifications; };
     std::atomic_int hostUpdates = 0;
-    options.applyConfigPatch =
-        [&](const nlohmann::json &patch) -> zenny::core::ApiResult {
+    options.applyConfigPatch = [&](const nlohmann::json &patch,
+                                   std::stop_token) -> zenny::core::ApiResult {
         ++hostUpdates;
         std::string message;
         if (!sharedStore->applyPatch(patch, message)) {
@@ -294,6 +294,44 @@ int main(int argc, char **argv)
     {
         runtime.stop();
         return 11;
+    }
+    runtime.stop();
+    std::promise<unsigned short> thirdListening;
+    auto thirdReady = thirdListening.get_future();
+    std::promise<void> configEntered;
+    auto configReady = configEntered.get_future();
+    options.onListening = [&](unsigned short boundPort) {
+        thirdListening.set_value(boundPort);
+    };
+    options.applyConfigPatch =
+        [&](const nlohmann::json &,
+            std::stop_token token) -> zenny::core::ApiResult {
+        configEntered.set_value();
+        std::mutex mutex;
+        std::condition_variable_any condition;
+        std::unique_lock lock(mutex);
+        condition.wait(lock, token, [] { return false; });
+        return std::unexpected("cancelled");
+    };
+    if (!runtime.start(options)) {
+        return 12;
+    }
+    const auto thirdPort = thirdReady.get();
+    boost::asio::ip::tcp::socket pendingConfig(io);
+    pendingConfig.connect(
+        {boost::asio::ip::make_address("127.0.0.1"), thirdPort});
+    const std::string configBody = R"({"theme":"dark"})";
+    const auto configRequest =
+        "POST /api/config HTTP/1.1\r\nHost: 127.0.0.1:" +
+        std::to_string(thirdPort) +
+        "\r\nContent-Type: application/json\r\nContent-Length: " +
+        std::to_string(configBody.size()) + "\r\n\r\n" + configBody;
+    boost::asio::write(pendingConfig, boost::asio::buffer(configRequest));
+    if (configReady.wait_for(std::chrono::seconds(5)) !=
+        std::future_status::ready)
+    {
+        runtime.stop();
+        return 13;
     }
     runtime.stop();
     return 0;

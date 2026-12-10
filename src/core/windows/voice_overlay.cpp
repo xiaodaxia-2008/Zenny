@@ -181,6 +181,10 @@ private:
         if (GetMonitorInfoW(monitor, &info)) {
             workArea = info.rcWork;
         }
+        // Move to the target monitor before querying DPI so GetDpiForWindow
+        // reflects the destination display rather than the previous one.
+        SetWindowPos(hwnd, HWND_TOPMOST, workArea.left, workArea.top, 0, 0,
+                     SWP_NOSIZE | SWP_NOACTIVATE);
         const UINT dpi = GetDpiForWindow(hwnd);
         m_dpi = dpi ? dpi : 96;
         const int width = scaleForDpi(kBaseWidth, m_dpi);

@@ -1,0 +1,149 @@
+<VBox Spacing="0">
+  <Widget Name="SettingRow" Label="">
+    <HBox Spacing="12">
+      <Label Text="{Label}" Width="140" Slot.VAlign="Center"/>
+      <Children/>
+    </HBox>
+  </Widget>
+
+  <HBox Spacing="12" Slot.Padding="20,14,20,14">
+    <Label Text="@settings.title" TextSize="18" Slot.VAlign="Center"/>
+    <Label Name="settingsStatusLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
+    <Spacer Slot.Fill="1"/>
+    <Button Text="@settings.reload" Style="Flat" OnClicked="settings.reload"/>
+    <Button Text="@settings.save" Style="Primary" OnClicked="settings.save"/>
+  </HBox>
+  <Separator/>
+  <ScrollBox Slot.Fill="1">
+    <VBox Spacing="16" Slot.Padding="20,16,20,20">
+      <Border Name="themeCard" Padding="18,16,18,16" CornerRadius="10">
+        <VBox Spacing="10">
+          <Label Text="@settings.theme.section" TextSize="15"/>
+          <Separator/>
+          <SettingRow Label="@settings.theme.style">
+            <ComboBox Name="themeCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.theme.language">
+            <ComboBox Name="languageCombo" Slot.Fill="1"/>
+          </SettingRow>
+        </VBox>
+      </Border>
+
+      <Border Name="modeCard" Padding="18,16,18,16" CornerRadius="10">
+        <VBox Spacing="10">
+          <Label Text="@settings.mode.section" TextSize="15"/>
+          <Separator/>
+          <SettingRow Label="@settings.mode.work">
+            <ComboBox Name="modeCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.mode.trigger_hotkey">
+            <HBox Spacing="8" Slot.Fill="1">
+              <TextInput Name="triggerHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.trigger_ph" Slot.Fill="1"/>
+              <Button Name="recordTriggerBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_trigger"/>
+            </HBox>
+          </SettingRow>
+          <SettingRow Label="@settings.mode.revision_hotkey">
+            <HBox Spacing="8" Slot.Fill="1">
+              <TextInput Name="revisionHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.revision_ph" Slot.Fill="1"/>
+              <Button Name="recordRevisionBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_revision"/>
+            </HBox>
+          </SettingRow>
+          <SettingRow Label="@settings.mode.switch_hotkey">
+            <HBox Spacing="8" Slot.Fill="1">
+              <TextInput Name="modeHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.switch_ph" Slot.Fill="1"/>
+              <Button Name="recordModeBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_mode"/>
+            </HBox>
+          </SettingRow>
+        </VBox>
+      </Border>
+
+      <Border Name="llmCard" Padding="18,16,18,16" CornerRadius="10">
+        <VBox Spacing="10">
+          <Label Text="@settings.llm.section" TextSize="15"/>
+          <Separator/>
+          <SettingRow Label="@settings.llm.provider">
+            <ComboBox Name="providerCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.llm.endpoint">
+            <TextInput Name="endpointInput" Placeholder="https://api.deepseek.com/v1/chat/completions" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.llm.apikey">
+            <TextInput Name="apiKeyInput" Password="true" Placeholder="@settings.llm.apikey_ph" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.llm.model">
+            <HBox Spacing="8" Slot.Fill="1">
+              <ComboBox Name="modelCombo" Editable="true" Slot.Fill="1"/>
+              <Button Name="fetchModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_models"/>
+            </HBox>
+          </SettingRow>
+        </VBox>
+      </Border>
+
+      <Border Name="speechCard" Padding="18,16,18,16" CornerRadius="10">
+        <VBox Spacing="10">
+          <Label Text="@settings.speech.section" TextSize="15"/>
+          <Separator/>
+          <SettingRow Label="@settings.speech.asr_model">
+            <ComboBox Name="asrCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <HBox Spacing="12">
+            <Label Text="" Width="140"/>
+            <Label Name="asrInstallStatus" Text="" TextSize="12" Slot.VAlign="Center"/>
+            <Spacer Slot.Fill="1"/>
+            <Button Name="downloadAsrBtn" Text="@settings.speech.download" Style="Flat" OnClicked="settings.download_asr"/>
+          </HBox>
+          <SettingRow Label="@settings.speech.tts_provider">
+            <ComboBox Name="ttsProviderCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.speech.tts_voice">
+            <ComboBox Name="ttsEdgeVoiceCombo" Editable="true" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.speech.melo_model">
+            <HBox Spacing="12" Slot.Fill="1">
+              <Label Name="ttsMeloStatus" Text="" TextSize="12" Slot.VAlign="Center"/>
+              <Spacer Slot.Fill="1"/>
+              <Button Name="downloadMeloBtn" Text="@settings.speech.download" Style="Flat" OnClicked="settings.download_melo"/>
+            </HBox>
+          </SettingRow>
+        </VBox>
+      </Border>
+
+      <Border Name="overlayCard" Padding="18,16,18,16" CornerRadius="10">
+        <VBox Spacing="10">
+          <Label Text="@settings.overlay.section" TextSize="15"/>
+          <Separator/>
+          <HBox Spacing="12">
+            <Label Text="@settings.overlay.opacity" Width="140" Slot.VAlign="Center"/>
+            <Slider Name="opacitySlider" Min="0.2" Max="1.0" Step="0.05" Slot.Fill="1"/>
+            <Label Name="opacityValueLabel" Text="80%" Width="48" Slot.VAlign="Center"/>
+          </HBox>
+          <CheckBox Name="useClipboardCheck" Text="@settings.overlay.use_clipboard" Style="Switch"/>
+          <CheckBox Name="copyClipboardCheck" Text="@settings.overlay.copy_clipboard" Style="Switch"/>
+          <CheckBox Name="startMinimizedCheck" Text="@settings.overlay.start_minimized" Style="Switch"/>
+        </VBox>
+      </Border>
+
+      <Border Name="aboutCard" Padding="18,16,18,16" CornerRadius="10">
+        <VBox Spacing="10">
+          <Label Text="@settings.about.section" TextSize="15"/>
+          <Separator/>
+          <SettingRow Label="@settings.about.name">
+            <Label Text="@settings.about.name_val" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.about.version">
+            <Label Name="aboutVersionLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.about.author">
+            <Label Text="ZenShawn (xiaodaxia)" Slot.VAlign="Center" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.about.homepage">
+            <Label Text="[https://github.com/xiaodaxia-2008/Zenny](https://github.com/xiaodaxia-2008/Zenny)" Markdown="true" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.about.framework">
+            <Label Name="aboutFrameworkLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>
+          </SettingRow>
+        </VBox>
+      </Border>
+    </VBox>
+  </ScrollBox>
+</VBox>

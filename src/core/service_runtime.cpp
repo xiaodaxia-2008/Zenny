@@ -668,8 +668,11 @@ int zenny::core::runService(const ServiceOptions &options,
         }};
         auto modeHotkey = zenny::core::createDesktopHotkey();
         auto revisionHotkey = zenny::core::createDesktopHotkey();
-        auto voiceOverlay =
-            options.noHotkey ? nullptr : zenny::core::createVoiceOverlay();
+        auto voiceOverlay = options.noHotkey
+                                ? nullptr
+                                : (options.createVoiceOverlay
+                                       ? options.createVoiceOverlay()
+                                       : zenny::core::createVoiceOverlay());
         const auto modeIcon = [](std::string_view mode) -> std::string {
             if (mode == "asr_only") {
                 return "🎙";
@@ -678,6 +681,68 @@ int zenny::core::runService(const ServiceOptions &options,
                 return "🎙✨";
             }
             return "🎙✨📄";
+        };
+        const auto isZhOverlay = [&]() -> bool {
+            std::string lang;
+            if (options.resolveLanguage) {
+                lang = options.resolveLanguage();
+            }
+            if (lang.empty()) {
+                lang = store.state().value("language", std::string("system"));
+            }
+            if (lang == "zh" || lang == "zh-CN" || lang.starts_with("zh")) {
+                return true;
+            }
+            if (lang == "en" || lang.starts_with("en")) {
+                return false;
+            }
+            try {
+                const std::string sys = std::locale("").name();
+                return sys.find("Chinese") != std::string::npos ||
+                       sys.find("zh") != std::string::npos;
+            }
+            catch (...) {
+                return false;
+            }
+        };
+        const auto overlayText = [&](std::string_view enText) -> std::string {
+            if (!isZhOverlay()) {
+                return std::string(enText);
+            }
+            if (enText == "Recording...") {
+                return "正在录音...";
+            }
+            if (enText == "Loading model...") {
+                return "正在加载模型...";
+            }
+            if (enText == "Recognizing...") {
+                return "正在识别...";
+            }
+            if (enText == "Reading focused input context...") {
+                return "正在读取屏幕上下文...";
+            }
+            if (enText == "Polishing recognition result...") {
+                return "正在 AI 润色...";
+            }
+            if (enText == "Correcting selected text with AI...") {
+                return "正在 AI 修订选中文本...";
+            }
+            if (enText == "Selected text revised") {
+                return "选中文本已修订";
+            }
+            return std::string(enText);
+        };
+        const auto overlayModeText = [&](std::string_view mode) -> std::string {
+            if (!isZhOverlay()) {
+                return "Mode: " + std::string(mode);
+            }
+            if (mode == "asr_only") {
+                return "模式: 仅语音识别";
+            }
+            if (mode == "asr_llm") {
+                return "模式: 语音 + AI 润色";
+            }
+            return "模式: 语音 + 屏幕识别 + AI 润色";
         };
         const auto showOverlay = [&](std::string title, std::string detail,
                                      bool busy) {
@@ -763,8 +828,10 @@ int zenny::core::runService(const ServiceOptions &options,
                 auto registered = revisionHotkey->start(shortcut, [&] {
                     std::cout << "[revision] Revising selected text..."
                               << std::endl;
-                    showOverlay("✨", "Correcting selected text with AI...",
-                                true);
+                    showOverlay(
+                        "✨",
+                        overlayText("Correcting selected text with AI..."),
+                        true);
                     const auto settings = store.state();
                     const zenny::core::TextOutputOptions outputOptions{
                         settings.value("useClipboard", false),
@@ -784,7 +851,8 @@ int zenny::core::runService(const ServiceOptions &options,
                     else {
                         std::cout << "[revision] Selected text revised"
                                   << std::endl;
-                        showOverlay("✨", "Selected text revised", false);
+                        showOverlay("✨", overlayText("Selected text revised"),
+                                    false);
                         hideOverlayAfter(1500);
                     }
                 });
@@ -824,7 +892,8 @@ int zenny::core::runService(const ServiceOptions &options,
                         notifyConfigChanged();
                         std::cout << "[mode] Active mode: " << *mode
                                   << std::endl;
-                        showOverlay(modeIcon(*mode), "Mode: " + *mode, false);
+                        showOverlay(modeIcon(*mode), overlayModeText(*mode),
+                                    false);
                         hideOverlayAfter(1500);
                     }
                     else {
@@ -851,13 +920,13 @@ int zenny::core::runService(const ServiceOptions &options,
                 const auto icon = modeIcon(mode);
                 std::cout << "[voice] Recording stopped (" << mode
                           << "), recognizing..." << std::endl;
-                showOverlay(icon, "Recognizing...", true);
+                showOverlay(icon, overlayText("Recognizing..."), true);
                 // Capture the tail of the final syllable before closing mic.
                 std::this_thread::sleep_for(std::chrono::milliseconds(150));
                 const auto error = finishRecording(
                     [&](std::string_view stage) {
                         std::cout << "[voice] " << stage << std::endl;
-                        showOverlay(icon, std::string(stage), true);
+                        showOverlay(icon, overlayText(stage), true);
                     },
                     modeOverride);
                 std::string previousStreamed;
@@ -978,12 +1047,12 @@ int zenny::core::runService(const ServiceOptions &options,
                         const auto mode = store.state().value(
                             "activeMode", std::string("asr_only"));
                         const auto icon = modeIcon(mode);
-                        showOverlay(
-                            icon,
-                            (!options.transcribeAudio && !asrLoaded.load())
-                                ? "Loading model..."
-                                : "Recording...",
-                            true);
+                        showOverlay(icon,
+                                    overlayText((!options.transcribeAudio &&
+                                                 !asrLoaded.load())
+                                                    ? "Loading model..."
+                                                    : "Recording..."),
+                                    true);
                         {
                             std::lock_guard streamLock(streamedTextMutex);
                             streamedText.clear();
@@ -1017,7 +1086,8 @@ int zenny::core::runService(const ServiceOptions &options,
                         else {
                             std::cout << "[voice] Recording started (" << mode
                                       << ")" << std::endl;
-                            showOverlay(icon, "Recording...", true);
+                            showOverlay(icon, overlayText("Recording..."),
+                                        true);
                         }
                     });
                 if (!registered) {
@@ -1088,8 +1158,9 @@ int zenny::core::runService(const ServiceOptions &options,
         refreshRevisionHotkey();
         refreshStopHotkeys();
         std::atomic_bool trayExitRequested = false;
-        auto systemTray =
-            options.noHotkey ? nullptr : zenny::core::createSystemTray();
+        auto systemTray = (options.noHotkey || options.disableSystemTray)
+                              ? nullptr
+                              : zenny::core::createSystemTray();
         if (systemTray) {
             const std::string webUiUrl = "http://" + allowedHost + "/ui";
             systemTray->start(

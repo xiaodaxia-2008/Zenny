@@ -1,0 +1,20 @@
+<Window Title="Zenny" Width="1040" Height="700" CustomHeader="true">
+  <VBox Spacing="0">
+    <HeaderBar/>
+    <HBox Spacing="0" Slot.Fill="1">
+      <Border Name="sidebarBorder" Width="210" Padding="14,18,14,16" CornerRadius="0">
+        <VBox Spacing="6">
+          <Label Text="Zenny" TextSize="20" Slot.Padding="6,0,6,0"/>
+          <Label Name="brandSub" Text="@app.subtitle" TextSize="12" Slot.Padding="6,0,6,10"/>
+          <Button Name="navChat" Text="@nav.chat" Style="Primary" OnClicked="nav.chat"/>
+          <Button Name="navHistory" Text="@nav.history" Style="Flat" OnClicked="nav.history"/>
+          <Button Name="navLog" Text="@nav.log" Style="Flat" OnClicked="nav.log"/>
+          <Spacer Slot.Fill="1"/>
+          <Separator Slot.Padding="0,4,0,4"/>
+          <Button Name="navSettings" Text="@nav.settings" Style="Flat" OnClicked="nav.settings"/>
+        </VBox>
+      </Border>
+      <Switcher Name="mainSwitcher" Slot.Fill="1"/>
+    </HBox>
+  </VBox>
+</Window>

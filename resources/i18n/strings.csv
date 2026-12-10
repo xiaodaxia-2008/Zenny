@@ -1,0 +1,122 @@
+key,zh-CN,en
+app.subtitle,语音与 AI 助手,Voice & AI Assistant
+nav.chat,智能设置助手,Smart Assistant
+nav.history,历史,History
+nav.log,日志,Logs
+nav.settings,设置,Settings
+
+chat.title,智能设置助手,Smart Assistant
+chat.clear,清空对话,Clear
+chat.placeholder,"输入消息（最多 100 字），Enter 发送","Type a message (max 100 chars), Enter to send"
+chat.send,发送,Send
+chat.sending,发送中...,Sending...
+chat.thinking,正在思考...,Thinking...
+chat.role.user,你,You
+chat.role.system,系统提示,System
+chat.role.assistant,Zenny,Zenny
+chat.model.unconfigured,未配置 LLM 模型,LLM model not configured
+chat.model.no_key,"模型: {0} (未填写 API Key)","Model: {0} (API Key missing)"
+chat.model.active,"模型: {0}","Model: {0}"
+chat.error.no_config,未配置有效的 LLM Endpoint 或模型，请先在设置中配置。,LLM Endpoint or model is not configured. Please configure it in Settings.
+chat.error.request,"请求失败: {0}","Request failed: {0}"
+chat.welcome,"**Zenny 智能助手** — 你可以让我帮你：
+- 查看或修改软件设置（如添加热词、修改快捷键、切换识别/润色模式、配置替换规则）
+- 检索或总结最近的语音识别历史（如归纳常用术语、推荐热词）
+- 了解 Zenny 功能用法与本地 OpenAI 兼容接口（`http://127.0.0.1:8767/v1`）
+
+提示：仅支持 Zenny 相关问题，每次输入不超过 100 字","**Zenny Assistant** — You can ask me to:
+- View or update settings (add hotwords, change hotkeys, switch modes, configure replacement rules)
+- Search or summarize recent voice recognition history
+- Explain Zenny features and the local OpenAI-compatible API (`http://127.0.0.1:8767/v1`)
+
+Note: Only Zenny-related questions are supported (max 100 characters per message)."
+
+history.title,历史记录,History
+history.search_placeholder,搜索历史...,Search history...
+history.refresh,刷新,Refresh
+history.clear,清空,Clear
+history.count,"共 {0} 条","{0} entries"
+history.empty,暂无历史记录。,No history entries yet.
+history.copy,复制,Copy
+history.delete,删除,Delete
+history.error.open,"打开失败: {0}","Open failed: {0}"
+history.error.read,"读取失败: {0}","Read failed: {0}"
+history.error.delete,"删除失败: {0}","Delete failed: {0}"
+history.error.clear,"清空失败: {0}","Clear failed: {0}"
+
+log.title,运行日志,Runtime Logs
+log.copy,复制全部,Copy All
+log.clear,清空,Clear
+
+settings.title,设置,Settings
+settings.reload,重新加载,Reload
+settings.save,保存设置,Save
+settings.saved,已保存,Saved
+settings.save_failed,"保存失败: {0}","Save failed: {0}"
+settings.llm_failed,"LLM 配置失败: {0}","LLM config failed: {0}"
+
+settings.theme.section,外观主题,Appearance & Theme
+settings.theme.style,界面风格,UI Style
+settings.theme.language,界面语言,Language
+settings.lang.system,跟随系统,Follow System
+settings.lang.zh,简体中文,简体中文
+settings.lang.en,English,English
+
+settings.mode.section,模式与快捷键,Mode & Hotkeys
+settings.mode.work,工作模式,Working Mode
+settings.mode.asr_only,仅语音识别 (ASR),ASR Only
+settings.mode.asr_llm,语音 + AI 润色 (ASR + LLM),ASR + AI Polish (LLM)
+settings.mode.asr_llm_ocr,语音 + 屏幕识别 + AI 润色 (ASR + OCR + LLM),ASR + Screen OCR + AI Polish
+settings.mode.trigger_hotkey,触发录音热键,Record Hotkey
+settings.mode.trigger_ph,例如: RightCtrl,e.g. RightCtrl
+settings.mode.revision_hotkey,文本修订热键,Revision Hotkey
+settings.mode.revision_ph,例如: Ctrl+Alt+Space,e.g. Ctrl+Alt+Space
+settings.mode.switch_hotkey,切换模式热键,Switch Mode Hotkey
+settings.mode.switch_ph,例如: Ctrl+Alt+M,e.g. Ctrl+Alt+M
+settings.mode.record,录制,Record
+settings.mode.recording,请按键...,Press key...
+
+settings.llm.section,AI / LLM 服务配置,AI / LLM Configuration
+settings.llm.provider,服务商,Provider
+settings.llm.model,模型名称,Model Name
+settings.llm.model_ph,例如: deepseek-chat,e.g. deepseek-chat
+settings.llm.fetch_models,获取模型,Fetch Models
+settings.llm.fetching,获取中...,Fetching...
+settings.llm.fetched,"已获取 {0} 个模型","Fetched {0} models"
+settings.llm.fetch_failed,"获取模型失败: {0}","Failed to fetch models: {0}"
+settings.llm.endpoint,接口地址,API Endpoint
+settings.llm.apikey,API 密钥,API Key
+settings.llm.apikey_ph,输入 API 密钥,Enter API Key
+
+settings.speech.section,语音识别与合成 (ASR / TTS),Speech Recognition & Synthesis (ASR / TTS)
+settings.speech.asr_model,语音识别模型,ASR Model
+settings.speech.tts_provider,语音合成引擎,TTS Engine
+settings.speech.tts_edge,Edge TTS (在线),Edge TTS (Online)
+settings.speech.tts_melo,MeloTTS (本地),MeloTTS (Local)
+settings.speech.tts_voice,Edge 语音音色,Edge TTS Voice
+settings.speech.tts_voice_ph,例如: zh-CN-XiaoxiaoNeural,e.g. zh-CN-XiaoxiaoNeural
+settings.speech.melo_model,MeloTTS 本地模型,MeloTTS Local Model
+settings.speech.download,下载模型,Download Model
+settings.speech.installed,已安装,Installed
+settings.speech.not_installed,未安装,Not Installed
+settings.speech.downloading,"下载中 {0}% ({1}/{2} MB)","Downloading {0}% ({1}/{2} MB)"
+settings.speech.extracting,正在解压...,Extracting...
+settings.speech.download_failed,"下载失败: {0}","Download failed: {0}"
+
+settings.overlay.section,悬浮窗与交互,Overlay & Interaction
+settings.overlay.opacity,悬浮窗不透明度,Overlay Opacity
+settings.overlay.use_clipboard,使用剪贴板粘贴输出文本,Paste output via clipboard
+settings.overlay.copy_clipboard,识别结果同时复制到剪贴板,Copy recognition result to clipboard
+settings.overlay.start_minimized,启动时最小化到系统托盘,Start minimized to system tray
+
+settings.about.section,关于,About
+settings.about.name,软件名称,Application
+settings.about.name_val,Zenny — 语音输入法与智能助手,Zenny — Voice Input & AI Assistant
+settings.about.version,当前版本,Version
+settings.about.author,作者,Author
+settings.about.homepage,项目主页,Homepage
+settings.about.framework,界面框架,UI Framework
+
+tray.show,显示主窗口,Show Window
+tray.hide,隐藏到托盘,Hide to Tray
+tray.quit,退出 Zenny,Quit Zenny

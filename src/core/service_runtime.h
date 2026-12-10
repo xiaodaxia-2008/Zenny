@@ -2,6 +2,7 @@
 
 #include "application_api.h"
 #include "ocr_service.h"
+#include "voice_overlay.h"
 #include <atomic>
 #include <cstdint>
 #include <expected>
@@ -58,8 +59,12 @@ struct ServiceOptions
     bool printState = false;
     bool validateOnly = false;
     bool noHotkey = false;
+    bool disableSystemTray = false;
     // A host can provide its own capture device; the default uses miniaudio.
     std::function<std::unique_ptr<AudioCapture>()> createAudioCapture;
+    // A host can provide its own voice overlay; the default uses the native
+    // platform overlay.
+    std::function<std::unique_ptr<VoiceOverlay>()> createVoiceOverlay;
     std::function<std::expected<void, std::string>(std::string_view)>
         insertText;
     std::optional<ServiceRecordingReservation> recordingReservation;
@@ -85,6 +90,8 @@ struct ServiceOptions
         recognizeImage;
     // When supplied, the host owns and has already loaded this shared store.
     std::shared_ptr<ConfigStore> configStore;
+    // Optional host callback returning active UI language ("zh-CN", "en", ...).
+    std::function<std::string()> resolveLanguage;
 };
 
 int runService(const ServiceOptions &options,

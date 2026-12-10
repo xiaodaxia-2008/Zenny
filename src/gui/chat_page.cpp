@@ -1,0 +1,368 @@
+#include "chat_page.h"
+#include "theme_manager.h"
+#include "xml_loader.h"
+
+#include "../core/http_client.h"
+#include "../core/recognition_history.h"
+
+#include <utility>
+
+namespace zenny::gui
+{
+namespace
+{
+constexpr float kBubbleCornerRadius = 10.0f;
+} // namespace
+
+ChatPage::ChatPage(std::shared_ptr<core::ConfigStore> configStore,
+                   std::filesystem::path historyPath,
+                   std::function<void()> onConfigUpdated)
+    : m_configStore(std::move(configStore)),
+      m_historyPath(std::move(historyPath)),
+      m_onConfigUpdated(std::move(onConfigUpdated))
+{
+    m_api = std::make_unique<core::ApplicationApi>(
+        [store = m_configStore] {
+            return store ? store->state() : nlohmann::json::object();
+        },
+        [store =
+             m_configStore](const nlohmann::json &patch) -> core::ApiResult {
+            if (!store) {
+                return std::unexpected("config store unavailable");
+            }
+            std::string message;
+            if (!store->applyPatch(patch, message)) {
+                return std::unexpected(message);
+            }
+            return core::ApiResponse{message, store->state()};
+        },
+        [store = m_configStore]() -> core::ApiResult {
+            if (!store) {
+                return std::unexpected("config store unavailable");
+            }
+            std::string message;
+            if (!store->reset(message)) {
+                return std::unexpected(message);
+            }
+            return core::ApiResponse{message, store->state()};
+        },
+        [path = m_historyPath](const nlohmann::json &args) -> core::ApiResult {
+            const auto query = args.is_object()
+                                   ? args.value("query", std::string{})
+                                   : std::string{};
+            const int offset = args.is_object() ? args.value("offset", 0) : 0;
+            const int limit = args.is_object() ? args.value("limit", 50) : 50;
+            if (offset < 0 || limit < 1 || limit > 200) {
+                return std::unexpected(
+                    "offset must be >= 0 and limit must be 1..200");
+            }
+            auto history = core::RecognitionHistory::open(path);
+            if (!history) {
+                return std::unexpected(history.error());
+            }
+            auto entries = (*history)->search(query, offset, limit);
+            if (!entries) {
+                return std::unexpected(entries.error());
+            }
+            auto rows = nlohmann::json::array();
+            for (const auto &entry : *entries) {
+                rows.push_back({{"id", entry.id},
+                                {"text", entry.text},
+                                {"createdAt", entry.createdAt}});
+            }
+            const auto count = rows.size();
+            return core::ApiResponse{
+                "Recognition history entries",
+                {{"entries", std::move(rows)}, {"count", count}}};
+        });
+
+    buildUi();
+    refreshModelStatus();
+    showWelcomeHint();
+}
+
+void ChatPage::showWelcomeHint()
+{
+    appendMessageBubble("assistant", Rtr("chat.welcome"));
+}
+
+void ChatPage::refreshLocale()
+{
+    refreshModelStatus();
+    if (!m_busy) {
+        Rbutton_set_text(m_sendButton, Rtr("chat.send"));
+    }
+    if (m_history.empty()) {
+        while (Rwidget_get_child_count(m_messagesBox) > 0) {
+            Rwidget_destroy(Rwidget_get_child(m_messagesBox, 0));
+        }
+        showWelcomeHint();
+    }
+}
+
+ChatPage::~ChatPage()
+{
+    Raction_unbind("chat.clear");
+    Raction_unbind("chat.send");
+    if (m_worker.joinable()) {
+        m_worker.request_stop();
+        m_worker.join();
+    }
+}
+
+void ChatPage::buildUi()
+{
+    m_root = loadXmlWidget("ui/chat_page.xml");
+    if (m_root == R_INVALID_ID) {
+        m_root = Rwidget_create(R_WIDGET_VBOX);
+        return;
+    }
+
+    m_modelLabel = Rwidget_find(m_root, "modelLabel");
+    m_clearButton = Rwidget_find(m_root, "clearButton");
+    m_scrollBox = Rwidget_find(m_root, "chatScroll");
+    m_messagesBox = Rwidget_find(m_root, "messagesBox");
+    m_input = Rwidget_find(m_root, "chatInput");
+    m_sendButton = Rwidget_find(m_root, "sendButton");
+
+    styleMutedLabel(m_modelLabel);
+
+    Raction_bind(
+        "chat.clear",
+        [](Rid, const char *, void *userData) {
+            static_cast<ChatPage *>(userData)->clearConversation();
+        },
+        this);
+    Raction_bind(
+        "chat.send",
+        [](Rid, const char *, void *userData) {
+            static_cast<ChatPage *>(userData)->submitCurrentInput();
+        },
+        this);
+}
+
+core::LlmConfig ChatPage::loadLlmConfig() const
+{
+    core::LlmConfig config;
+    if (!m_configStore) {
+        return config;
+    }
+
+    const auto document = m_configStore->document();
+    if (!document.is_object()) {
+        return config;
+    }
+
+    const auto settings = document.value("settings", nlohmann::json::object());
+    const auto providerId = settings.value("llmProviderId", std::string{});
+
+    const auto presets = document.value("llmPresets", nlohmann::json::object());
+    if (!providerId.empty() && presets.contains(providerId) &&
+        presets.at(providerId).is_object())
+    {
+        const auto &provider = presets.at(providerId);
+        config.endpoint = provider.value("endpoint", std::string{});
+        config.model = provider.value("currentModel", std::string{});
+        config.apiKey = provider.value("apiKey", std::string{});
+        config.managedLocalService =
+            provider.value("managedLocalService", false);
+    }
+    return config;
+}
+
+void ChatPage::refreshModelStatus()
+{
+    const auto config = loadLlmConfig();
+    if (config.endpoint.empty() || config.model.empty()) {
+        Rlabel_set_text(m_modelLabel, Rtr("chat.model.unconfigured"));
+        return;
+    }
+    const char *modelArg = config.model.c_str();
+    if (config.apiKey.empty() && !config.managedLocalService) {
+        Rlabel_set_text(m_modelLabel,
+                        Rtr_format("chat.model.no_key", &modelArg, 1));
+        return;
+    }
+    Rlabel_set_text(m_modelLabel,
+                    Rtr_format("chat.model.active", &modelArg, 1));
+}
+
+void ChatPage::appendMessageBubble(const std::string &role,
+                                   const std::string &text, bool isError)
+{
+    Rid card = Rwidget_create(R_WIDGET_BORDER);
+    Rborder_set_padding(card, 14.0f, 10.0f, 14.0f, 10.0f);
+    Rborder_set_corner_radius(card, kBubbleCornerRadius, kBubbleCornerRadius,
+                              kBubbleCornerRadius, kBubbleCornerRadius);
+    Rwidget_set_max_size(card, 720.0f, -1.0f);
+
+    const bool isUser = (role == "user");
+    if (isError) {
+        Rborder_set_background(card, 0.35f, 0.14f, 0.16f, 0.90f);
+        Rborder_set_outline(card, 1.0f, 0.72f, 0.28f, 0.30f, 0.85f);
+    }
+    else if (isUser) {
+        float ar = 0.20f, ag = 0.45f, ab = 0.85f, aa = 1.0f;
+        Rtheme_get_color(R_COLOR_ACCENT, &ar, &ag, &ab, &aa);
+        Rborder_set_material(card, Rtheme_get_material());
+        Rborder_set_background(card, ar, ag, ab, 0.24f);
+        Rborder_set_outline(card, 1.0f, ar, ag, ab, 0.55f);
+    }
+    else {
+        styleThemeCard(card);
+    }
+
+    Rid contentBox = Rwidget_create(R_WIDGET_VBOX);
+    Rpanel_set_spacing(contentBox, 4.0f);
+
+    Rid roleLabel = Rlabel_create(
+        Rtr(isUser ? "chat.role.user"
+                   : (isError ? "chat.role.system" : "chat.role.assistant")));
+    Rlabel_set_text_size(roleLabel, 11.0f);
+    styleMutedLabel(roleLabel);
+    Rwidget_add_child(contentBox, roleLabel);
+
+    Rid bodyLabel = Rlabel_create(text.c_str());
+    Rlabel_set_wrap(bodyLabel, R_TRUE);
+    if (!isUser && !isError) {
+        Rlabel_set_markdown(bodyLabel, R_TRUE);
+    }
+    Rwidget_add_child(contentBox, bodyLabel);
+
+    Rwidget_add_child(card, contentBox);
+    Rwidget_add_child(m_messagesBox, card);
+    Rslot_set_halign(card, isUser ? R_HALIGN_RIGHT : R_HALIGN_LEFT);
+
+    Rscroll_box_scroll_to_end(m_scrollBox);
+}
+
+void ChatPage::setBusy(bool busy)
+{
+    m_busy = busy;
+    Rwidget_set_enabled(m_sendButton, busy ? R_FALSE : R_TRUE);
+    Rwidget_set_enabled(m_clearButton, busy ? R_FALSE : R_TRUE);
+    Rbutton_set_text(m_sendButton, Rtr(busy ? "chat.sending" : "chat.send"));
+}
+
+void ChatPage::submitCurrentInput()
+{
+    if (m_busy) {
+        return;
+    }
+
+    const char *raw = Rtext_input_get_text(m_input);
+    std::string text = raw ? raw : "";
+    const auto firstNonSpace = text.find_first_not_of(" \t\r\n");
+    if (firstNonSpace == std::string::npos) {
+        return;
+    }
+    const auto lastNonSpace = text.find_last_not_of(" \t\r\n");
+    text = text.substr(firstNonSpace, lastNonSpace - firstNonSpace + 1);
+
+    Rtext_input_set_text(m_input, "");
+    appendMessageBubble("user", text);
+    m_history.push_back(core::ChatMessage{"user", text});
+
+    const auto config = loadLlmConfig();
+    if (config.endpoint.empty() || config.model.empty()) {
+        appendMessageBubble("system", Rtr("chat.error.no_config"), true);
+        return;
+    }
+
+    if (m_worker.joinable()) {
+        m_worker.join();
+    }
+
+    // Show thinking indicator
+    m_thinkingCard = Rwidget_create(R_WIDGET_BORDER);
+    Rborder_set_padding(m_thinkingCard, 14.0f, 10.0f, 14.0f, 10.0f);
+    Rborder_set_corner_radius(m_thinkingCard, kBubbleCornerRadius,
+                              kBubbleCornerRadius, kBubbleCornerRadius,
+                              kBubbleCornerRadius);
+    styleThemeCard(m_thinkingCard);
+    Rid thinkingLabel = Rlabel_create(Rtr("chat.thinking"));
+    styleMutedLabel(thinkingLabel);
+    Rwidget_add_child(m_thinkingCard, thinkingLabel);
+    Rwidget_add_child(m_messagesBox, m_thinkingCard);
+    Rslot_set_halign(m_thinkingCard, R_HALIGN_LEFT);
+    Rscroll_box_scroll_to_end(m_scrollBox);
+
+    setBusy(true);
+    auto historyCopy = m_history;
+
+    m_worker = std::jthread(
+        [this, config, history = std::move(historyCopy)](std::stop_token) {
+            core::CprHttpClient http;
+            auto result = core::chat(http, config, history, m_api.get());
+
+            PendingReply reply;
+            if (result) {
+                reply.ok = true;
+                reply.configUpdated = result->configUpdated;
+                reply.text = std::move(result->text);
+            }
+            else {
+                reply.ok = false;
+                reply.error = std::move(result.error());
+            }
+
+            {
+                std::lock_guard lock(m_replyMutex);
+                m_pendingReply = std::move(reply);
+            }
+            Rwake_up();
+        });
+}
+
+void ChatPage::pollPendingReplies()
+{
+    std::optional<PendingReply> reply;
+    {
+        std::lock_guard lock(m_replyMutex);
+        if (!m_pendingReply) {
+            return;
+        }
+        reply = std::move(m_pendingReply);
+        m_pendingReply.reset();
+    }
+
+    if (m_thinkingCard != R_INVALID_ID) {
+        Rwidget_destroy(m_thinkingCard);
+        m_thinkingCard = R_INVALID_ID;
+    }
+
+    if (reply->ok) {
+        m_history.push_back(core::ChatMessage{"assistant", reply->text});
+        appendMessageBubble("assistant", reply->text);
+        if (reply->configUpdated) {
+            refreshModelStatus();
+            if (m_onConfigUpdated) {
+                m_onConfigUpdated();
+            }
+        }
+    }
+    else {
+        const char *err = reply->error.c_str();
+        appendMessageBubble("system", Rtr_format("chat.error.request", &err, 1),
+                            true);
+    }
+
+    setBusy(false);
+    Rwidget_focus(m_input);
+}
+
+void ChatPage::clearConversation()
+{
+    if (m_busy) {
+        return;
+    }
+    m_history.clear();
+    if (m_thinkingCard != R_INVALID_ID) {
+        m_thinkingCard = R_INVALID_ID;
+    }
+    while (Rwidget_get_child_count(m_messagesBox) > 0) {
+        Rwidget_destroy(Rwidget_get_child(m_messagesBox, 0));
+    }
+    showWelcomeHint();
+}
+} // namespace zenny::gui

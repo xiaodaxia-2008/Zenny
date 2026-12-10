@@ -1,0 +1,14 @@
+include(FetchContent)
+
+set(RAVEN_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(RAVEN_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(RAVEN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(RAVEN_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(RAVEN_BUILD_WEB OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(raven
+    GIT_REPOSITORY https://github.com/oscar-soirey/Raven.git
+    GIT_TAG 36384c87a83c1aed93ae25cd8bb982c661846770
+    GIT_SHALLOW FALSE
+)
+FetchContent_MakeAvailable(raven)

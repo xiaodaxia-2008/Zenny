@@ -1,2 +1,5 @@
 add_subdirectory(core)
-add_subdirectory(cli)
+if(ZENNY_BUILD_CLI)
+    add_subdirectory(cli)
+endif()
+add_subdirectory(gui)

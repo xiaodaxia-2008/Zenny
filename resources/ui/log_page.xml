@@ -1,0 +1,11 @@
+<VBox Spacing="0">
+  <HBox Spacing="12" Slot.Padding="20,14,20,14">
+    <Label Text="@log.title" TextSize="18" Slot.VAlign="Center"/>
+    <Label Name="logPathLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
+    <Spacer Slot.Fill="1"/>
+    <Button Text="@log.copy" Style="Flat" OnClicked="log.copy"/>
+    <Button Text="@log.clear" Style="Flat" OnClicked="log.clear"/>
+  </HBox>
+  <Separator/>
+  <TextEditor Name="logEditor" ReadOnly="true" LineNumbers="true" Wrap="true" Slot.Fill="1"/>
+</VBox>

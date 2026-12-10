@@ -1,0 +1,79 @@
+#pragma once
+
+#include "../core/application_api.h"
+#include "../core/config_store.h"
+#include "../core/llm_service.h"
+
+#include <Raven.h>
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace zenny::gui
+{
+class ChatPage final
+{
+public:
+    ChatPage(std::shared_ptr<core::ConfigStore> configStore,
+             std::filesystem::path historyPath,
+             std::function<void()> onConfigUpdated = {});
+    ~ChatPage();
+
+    ChatPage(const ChatPage &) = delete;
+    ChatPage &operator=(const ChatPage &) = delete;
+
+    Rid rootWidget() const
+    {
+        return m_root;
+    }
+
+    void pollPendingReplies();
+    void refreshModelStatus();
+    void refreshLocale();
+
+private:
+    struct PendingReply
+    {
+        bool ok = false;
+        bool configUpdated = false;
+        std::string text;
+        std::string error;
+    };
+
+    void buildUi();
+    void showWelcomeHint();
+    core::LlmConfig loadLlmConfig() const;
+    void submitCurrentInput();
+    void clearConversation();
+    void appendMessageBubble(const std::string &role, const std::string &text,
+                             bool isError = false);
+    void setBusy(bool busy);
+
+    std::shared_ptr<core::ConfigStore> m_configStore;
+    std::filesystem::path m_historyPath;
+    std::function<void()> m_onConfigUpdated;
+    std::unique_ptr<core::ApplicationApi> m_api;
+
+    Rid m_root = R_INVALID_ID;
+    Rid m_modelLabel = R_INVALID_ID;
+    Rid m_clearButton = R_INVALID_ID;
+    Rid m_scrollBox = R_INVALID_ID;
+    Rid m_messagesBox = R_INVALID_ID;
+    Rid m_thinkingCard = R_INVALID_ID;
+    Rid m_input = R_INVALID_ID;
+    Rid m_sendButton = R_INVALID_ID;
+
+    std::vector<core::ChatMessage> m_history;
+    bool m_busy = false;
+
+    std::mutex m_replyMutex;
+    std::optional<PendingReply> m_pendingReply;
+    std::jthread m_worker;
+};
+} // namespace zenny::gui

@@ -1,0 +1,14 @@
+<VBox Spacing="0">
+  <HBox Spacing="12" Slot.Padding="20,14,20,14">
+    <Label Text="@history.title" TextSize="18" Slot.VAlign="Center"/>
+    <Label Name="historyCountLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
+    <Spacer Slot.Fill="1"/>
+    <TextInput Name="historySearchInput" Width="220" Placeholder="@history.search_placeholder" OnCommitted="history.reload"/>
+    <Button Text="@history.refresh" Style="Flat" OnClicked="history.reload"/>
+    <Button Text="@history.clear" Style="Flat" OnClicked="history.clear"/>
+  </HBox>
+  <Separator/>
+  <ScrollBox Name="historyScroll" Slot.Fill="1">
+    <VBox Name="historyListBox" Spacing="10" Slot.Padding="20,16,20,16"/>
+  </ScrollBox>
+</VBox>

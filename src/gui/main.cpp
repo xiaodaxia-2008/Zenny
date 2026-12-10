@@ -1,0 +1,286 @@
+#include "chat_page.h"
+#include "history_page.h"
+#include "log_capture.h"
+#include "log_page.h"
+#include "settings_page.h"
+#include "theme_manager.h"
+#include "tray_controller.h"
+#include "xml_loader.h"
+
+#include "../core/app_data_dir.h"
+#include "../core/config_store.h"
+#include "../core/executable_path.h"
+#include "../core/service_runtime.h"
+
+#include <Raven.h>
+
+#include <atomic>
+#include <filesystem>
+#include <memory>
+#include <string>
+
+namespace
+{
+std::filesystem::path detectAppRoot()
+{
+    std::error_code ec;
+    const auto hasRootMarkers = [&](const std::filesystem::path &candidate) {
+        return std::filesystem::is_regular_file(
+                   candidate / "resources/misc/config.json", ec) ||
+               std::filesystem::is_directory(candidate / "models", ec);
+    };
+
+    const auto cwd = std::filesystem::current_path(ec);
+    if (hasRootMarkers(cwd)) {
+        return cwd;
+    }
+    if (const auto executable = zenny::core::executablePath()) {
+        const auto dir = executable->parent_path();
+        if (hasRootMarkers(dir)) {
+            return dir;
+        }
+        if (hasRootMarkers(dir.parent_path() / "share/zenny")) {
+            return dir.parent_path() / "share/zenny";
+        }
+    }
+    return cwd;
+}
+
+std::shared_ptr<zenny::core::ConfigStore>
+loadConfigStore(const std::filesystem::path &root)
+{
+    const auto userPath = zenny::core::appDataDir() / "config.json";
+    const auto defaultsPath = root / "resources/misc/config.json";
+    std::error_code ec;
+
+    std::shared_ptr<zenny::core::ConfigStore> store;
+    if (std::filesystem::is_regular_file(defaultsPath, ec)) {
+        store =
+            std::make_shared<zenny::core::ConfigStore>(defaultsPath, userPath);
+    }
+    else {
+        store = std::make_shared<zenny::core::ConfigStore>(
+            nlohmann::json::object(), userPath);
+    }
+
+    std::string error;
+    store->load(error);
+    return store;
+}
+
+struct NavState
+{
+    Rid switcher = R_INVALID_ID;
+    Rid chatButton = R_INVALID_ID;
+    Rid historyButton = R_INVALID_ID;
+    Rid logButton = R_INVALID_ID;
+    Rid settingsButton = R_INVALID_ID;
+    zenny::gui::HistoryPage *historyPage = nullptr;
+    zenny::gui::LogPage *logPage = nullptr;
+    zenny::gui::SettingsPage *settingsPage = nullptr;
+
+    void selectPage(int index) const
+    {
+        Rswitcher_set_index(switcher, index);
+        Rbutton_set_style(chatButton,
+                          index == 0 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
+        Rbutton_set_style(historyButton,
+                          index == 1 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
+        Rbutton_set_style(logButton,
+                          index == 2 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
+        Rbutton_set_style(settingsButton,
+                          index == 3 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
+        if (index == 1 && historyPage) {
+            historyPage->reload();
+        }
+        else if (index == 2 && logPage) {
+            logPage->refreshIfDirty();
+        }
+        else if (index == 3 && settingsPage) {
+            settingsPage->loadFromStore();
+        }
+    }
+};
+} // namespace
+
+int main()
+{
+    RInitDesc desc{};
+    desc.backend = R_BACKEND_DEFAULT;
+    desc.app_name = "Zenny";
+    if (!Rinit_ex(&desc)) {
+        return 1;
+    }
+
+    zenny::gui::registerEmbeddedResources();
+    Rlocale_load_csv("i18n/strings.csv");
+
+    const auto themePrefsPath = zenny::core::appDataDir() / "gui_theme.txt";
+    const int initialThemeIndex =
+        zenny::gui::loadSavedThemeIndex(themePrefsPath);
+    zenny::gui::applyTheme(initialThemeIndex);
+
+    const auto root = detectAppRoot();
+    auto logCapture = std::make_shared<zenny::gui::LogCapture>(
+        zenny::core::appDataDir() / "zenny-gui.log");
+    auto configStore = loadConfigStore(root);
+    const auto historyPath = zenny::core::appDataDir() / "history.db";
+    const auto settingsDoc =
+        configStore->document().value("settings", nlohmann::json::object());
+    const bool startMinimized = settingsDoc.value("startMinimized", false);
+    const auto initialLang =
+        settingsDoc.value("language", std::string{"system"});
+    zenny::gui::applyAppLanguage(initialLang);
+    std::mutex activeLangMutex;
+    std::string activeLang = []() {
+        const char *lang = Rlocale_get_language();
+        return lang ? std::string(lang) : std::string{};
+    }();
+
+    Rid window = zenny::gui::loadXmlWindow("ui/main_window.xml");
+    if (window == R_INVALID_ID) {
+        Rshutdown();
+        return 1;
+    }
+    Rwindow_set_min_size(window, 760, 520);
+    if (startMinimized) {
+        Rwindow_hide(window);
+    }
+
+    zenny::gui::TrayController tray(window);
+    if (tray.isSupported()) {
+        Rwindow_set_close_callback(
+            window,
+            [](Rid w, void *) -> int {
+                Rwindow_hide(w);
+                return R_FALSE;
+            },
+            nullptr);
+    }
+
+    Rid sidebarBorder = Rwidget_find(window, "sidebarBorder");
+    Rid brandSub = Rwidget_find(window, "brandSub");
+    zenny::gui::applyTheme(initialThemeIndex, sidebarBorder);
+    zenny::gui::styleMutedLabel(brandSub);
+
+    NavState nav;
+    nav.chatButton = Rwidget_find(window, "navChat");
+    nav.historyButton = Rwidget_find(window, "navHistory");
+    nav.logButton = Rwidget_find(window, "navLog");
+    nav.settingsButton = Rwidget_find(window, "navSettings");
+    nav.switcher = Rwidget_find(window, "mainSwitcher");
+
+    std::unique_ptr<zenny::gui::SettingsPage> settingsPage;
+    std::unique_ptr<zenny::gui::LogPage> logPage;
+    auto chatPage =
+        std::make_unique<zenny::gui::ChatPage>(configStore, historyPath, [&] {
+            if (settingsPage) {
+                settingsPage->loadFromStore();
+            }
+        });
+    auto historyPage = std::make_unique<zenny::gui::HistoryPage>(historyPath);
+    logPage = std::make_unique<zenny::gui::LogPage>(logCapture);
+    settingsPage = std::make_unique<zenny::gui::SettingsPage>(
+        configStore, [&] { chatPage->refreshModelStatus(); }, initialThemeIndex,
+        [&](int themeIndex) {
+            zenny::gui::applyTheme(themeIndex, sidebarBorder);
+            zenny::gui::saveThemeIndex(themePrefsPath, themeIndex);
+            zenny::gui::styleMutedLabel(brandSub);
+            if (logPage) {
+                logPage->refreshTheme();
+            }
+        },
+        [&] {
+            {
+                std::lock_guard lock(activeLangMutex);
+                const char *lang = Rlocale_get_language();
+                activeLang = lang ? std::string(lang) : std::string{};
+            }
+            chatPage->refreshLocale();
+            historyPage->reload();
+            tray.refreshLocale();
+        });
+    nav.historyPage = historyPage.get();
+    nav.logPage = logPage.get();
+    nav.settingsPage = settingsPage.get();
+
+    Rwidget_add_child(nav.switcher, chatPage->rootWidget());
+    Rwidget_add_child(nav.switcher, historyPage->rootWidget());
+    Rwidget_add_child(nav.switcher, logPage->rootWidget());
+    Rwidget_add_child(nav.switcher, settingsPage->rootWidget());
+
+    nav.selectPage(0);
+
+    Raction_bind(
+        "nav.chat",
+        [](Rid, const char *, void *userData) {
+            static_cast<NavState *>(userData)->selectPage(0);
+        },
+        &nav);
+    Raction_bind(
+        "nav.history",
+        [](Rid, const char *, void *userData) {
+            static_cast<NavState *>(userData)->selectPage(1);
+        },
+        &nav);
+    Raction_bind(
+        "nav.log",
+        [](Rid, const char *, void *userData) {
+            static_cast<NavState *>(userData)->selectPage(2);
+        },
+        &nav);
+    Raction_bind(
+        "nav.settings",
+        [](Rid, const char *, void *userData) {
+            static_cast<NavState *>(userData)->selectPage(3);
+        },
+        &nav);
+
+    // Background voice/ASR/OCR/hotkey service (uses native non-activating
+    // multi-monitor VoiceOverlay)
+    std::atomic_bool historyDirty = false;
+    std::atomic_bool configDirty = false;
+
+    zenny::core::ServiceOptions serviceOptions;
+    serviceOptions.root = root;
+    serviceOptions.configStore = configStore;
+    serviceOptions.historyFile = historyPath;
+    serviceOptions.version = ZENNY_GUI_VERSION;
+    serviceOptions.disableSystemTray = true;
+    serviceOptions.resolveLanguage = [&]() -> std::string {
+        std::lock_guard lock(activeLangMutex);
+        return activeLang;
+    };
+    serviceOptions.onTranscription = [&](const std::string &) {
+        historyDirty.store(true);
+        Rwake_up();
+    };
+    serviceOptions.onConfigChanged = [&] {
+        configDirty.store(true);
+        Rwake_up();
+    };
+
+    zenny::core::ServiceRuntime serviceRuntime;
+    const auto serviceStarted = serviceRuntime.start(std::move(serviceOptions));
+    (void)serviceStarted;
+
+    while (Rwait_frame(-1.0)) {
+        chatPage->pollPendingReplies();
+        logPage->refreshIfDirty();
+        if (historyDirty.exchange(false)) {
+            historyPage->reload();
+        }
+        if (configDirty.exchange(false)) {
+            settingsPage->loadFromStore();
+            chatPage->refreshModelStatus();
+        }
+    }
+
+    serviceRuntime.stop();
+    settingsPage.reset();
+    logPage.reset();
+    historyPage.reset();
+    chatPage.reset();
+    Rshutdown();
+    return 0;
+}

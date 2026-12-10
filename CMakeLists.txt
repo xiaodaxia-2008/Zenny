@@ -12,6 +12,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 project(Zenny VERSION 1.2.0 DESCRIPTION "Voice input method")
 
 option(ZENNY_BUILD_TESTS "Build tests" OFF)
+option(ZENNY_BUILD_CLI "Build headless CLI executable" OFF)
 
 include(GNUInstallDirs)
 
@@ -44,6 +45,7 @@ endif()
 include(cmake/SherpaOnnxRelease.cmake)
 include(cmake/OnnxRuntimeHeaders.cmake)
 include(cmake/GitInfo.cmake)
+include(cmake/Raven.cmake)
 
 if(MSVC)
     add_compile_options(/utf-8)
@@ -86,11 +88,11 @@ set(CPACK_NSIS_CONTACT "support@zenny.local")
 set(CPACK_NSIS_MODIFY_PATH ON)
 
 set(CPACK_NSIS_MENU_LINKS
-    "bin/ZennyCLI.exe" "Zenny"
+    "bin/Zenny.exe" "Zenny"
 )
 
 set(CPACK_NSIS_CREATE_ICONS_EXTRA
-    "CreateShortCut '$DESKTOP\\\\Zenny.lnk' '$INSTDIR\\\\bin\\\\ZennyCLI.exe'"
+    "CreateShortCut '$DESKTOP\\\\Zenny.lnk' '$INSTDIR\\\\bin\\\\Zenny.exe'"
 )
 set(CPACK_NSIS_DELETE_ICONS_EXTRA
     "Delete '$DESKTOP\\\\Zenny.lnk'"

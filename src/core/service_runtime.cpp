@@ -226,10 +226,19 @@ int zenny::core::runService(const ServiceOptions &options,
                     throw std::runtime_error("finish the active stream before "
                                              "changing the ASR model");
                 }
+                auto models =
+                    options.modelsDir.value_or(options.root / "models");
+                const auto directory = config.at("asrPresets")
+                                           .at(id)
+                                           .at("modelDirName")
+                                           .get<std::string>();
+                if (options.fallbackModelsDir &&
+                    !std::filesystem::is_directory(models / directory))
+                {
+                    models = *options.fallbackModelsDir;
+                }
                 auto next = std::make_unique<zenny::core::AsrService>(
-                    zenny::core::asrConfigFromJson(
-                        config,
-                        options.modelsDir.value_or(options.root / "models")));
+                    zenny::core::asrConfigFromJson(config, models));
                 asrService = std::move(next);
                 asrConfig = signature;
             }

@@ -132,6 +132,17 @@ def main():
                 time.sleep(.1)
             assert install["phase"] == "complete", install
             assert (models_dir / "tiny/model.onnx").read_bytes() == b"model"
+            assert not list(models_dir.glob(".zenny-install-*"))
+            status, _ = request("http://127.0.0.1:8767", "POST", "/api/models/install",
+                                {"id": "test-model"}, {"Content-Type": "application/json"})
+            assert status == 200
+            for _ in range(100):
+                _, second = request("http://127.0.0.1:8767", "GET", "/api/models/install")
+                if not second["running"]:
+                    break
+                time.sleep(.1)
+            assert second["phase"] == "failed" and "already exists" in second["error"]
+            assert (models_dir / "tiny/model.onnx").read_bytes() == b"model"
             with urllib.request.urlopen(urllib.request.Request(
                     "http://127.0.0.1:8767/ui",
                     headers={"Sec-Fetch-Site": "none"}), timeout=5) as page:

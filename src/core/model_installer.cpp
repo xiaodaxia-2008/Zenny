@@ -153,6 +153,11 @@ ModelInstaller::start(ModelInstallRequest request)
             catch (const std::exception &error) {
                 failure = error.what();
             }
+            if (!staging.empty()) {
+                std::error_code error;
+                std::filesystem::remove_all(staging, error);
+                staging.clear();
+            }
             std::lock_guard lock(m_mutex);
             m_status.running = false;
             m_status.phase = failure.empty() ? "complete" : "failed";

@@ -45,8 +45,11 @@ int main(int argc, char **argv)
     options.modelsDir = std::filesystem::path(argv[1]) / "models";
     std::promise<std::string> transcription;
     auto transcript = transcription.get_future();
+    std::atomic_int transcriptionCount = 0;
     options.onTranscription = [&](const std::string &text) {
-        transcription.set_value(text);
+        if (++transcriptionCount == 1) {
+            transcription.set_value(text);
+        }
     };
     options.transcribeAudio = [](std::span<const std::uint8_t> audio)
         -> std::expected<zenny::core::ServiceTranscription, std::string> {
@@ -119,13 +122,8 @@ int main(int argc, char **argv)
         ok = ok && updateResponse.result() == boost::beast::http::status::ok &&
              sharedStore->state().at("theme") == "light" && hostUpdates == 1 &&
              notifications == 0;
-        const auto wav = *options.modelsDir /
-                         "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-"
-                         "2024-07-17/test_wavs/zh.wav";
-        if (std::filesystem::exists(wav)) {
-            std::ifstream input(wav, std::ios::binary);
-            const std::string audio((std::istreambuf_iterator<char>(input)),
-                                    {});
+        {
+            const std::string audio = "abc";
             boost::asio::ip::tcp::socket speech(io);
             speech.connect({boost::asio::ip::make_address("127.0.0.1"), port});
             const auto speechRequest =
@@ -143,7 +141,7 @@ int main(int argc, char **argv)
                                   .get<std::string>();
             ok = ok &&
                  speechResponse.result() == boost::beast::http::status::ok &&
-                 !text.empty() &&
+                 text == "host result" &&
                  transcript.wait_for(std::chrono::seconds(5)) ==
                      std::future_status::ready &&
                  transcript.get() == text;

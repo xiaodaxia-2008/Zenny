@@ -984,13 +984,26 @@ int zenny::core::runService(const ServiceOptions &options,
                                 }
                                 else {
                                     try {
-                                        std::lock_guard lock(asrMutex);
                                         const auto *bytes = reinterpret_cast<
                                             const std::uint8_t *>(
                                             request.body().data());
-                                        const auto text =
-                                            ensureAsr().transcribeAudio(
+                                        std::string text;
+                                        if (options.transcribeAudio) {
+                                            auto hostResult =
+                                                options.transcribeAudio(
+                                                    {bytes,
+                                                     request.body().size()});
+                                            if (!hostResult) {
+                                                throw std::runtime_error(
+                                                    hostResult.error());
+                                            }
+                                            text = std::move(hostResult->text);
+                                        }
+                                        else {
+                                            std::lock_guard lock(asrMutex);
+                                            text = ensureAsr().transcribeAudio(
                                                 {bytes, request.body().size()});
+                                        }
                                         saveHistory(text);
                                         result = {{"success", true},
                                                   {"text", text}};

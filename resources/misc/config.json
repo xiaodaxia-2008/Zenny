@@ -12,7 +12,7 @@
     "activeMode": "asr_only",
     "triggerHotkey": "RightCtrl",
     "modeSwitchHotkey": "Ctrl+Alt+Enter",
-    "revisionHotkey": "Ctrl+Alt",
+    "revisionHotkey": "Ctrl+Alt+Space",
     "stopAsrHotkey": "RightCtrl",
     "stopLlmHotkey": "Ctrl+Alt+Right",
     "stopOcrLlmHotkey": "Ctrl+Alt+Down",

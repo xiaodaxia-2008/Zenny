@@ -16,6 +16,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import wave
 
 if sys.platform != "win32" or os.getenv("ZENNY_TEST_GUI_API") != "1":
     sys.exit(77)
@@ -45,6 +46,11 @@ with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
     test_user_melo = (melo_fixture / "model.onnx").is_file() and not bundled_melo.is_dir()
     if test_user_melo:
         shutil.copytree(melo_fixture, directory / "models/vits-melo-tts-zh_en",
+                        copy_function=os.link)
+    stream_name = "sherpa-onnx-streaming-paraformer-bilingual-zh-en-punct-int8"
+    stream_fixture = root / "temp" / stream_name
+    if (stream_fixture / "encoder.int8.onnx").is_file():
+        shutil.copytree(stream_fixture, directory / "models" / stream_name,
                         copy_function=os.link)
     (directory / "config.json").write_text(json.dumps({
         "settings": {
@@ -101,6 +107,14 @@ with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
                 headers={"Content-Type": 'multipart/form-data; boundary="test-boundary"; charset=utf-8'})
             response = json.load(opener.open(request, timeout=90))
             assert "History" in response["text"], response
+            stream_start = urllib.request.Request(
+                base + "/api/transcribe/stream/start", data=b"", method="POST")
+            try:
+                opener.open(stream_start, timeout=10)
+                raise AssertionError("offline ASR accepted a streaming session")
+            except urllib.error.HTTPError as error:
+                assert error.code == 400, error.code
+                assert "streaming" in error.read().decode().lower()
             config_request = urllib.request.Request(
                 base + "/api/config", data=json.dumps({"theme": "dark"}).encode(),
                 headers={"Content-Type": "application/json"})
@@ -130,6 +144,30 @@ with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
                 assert transcript["text"], transcript
                 with closing(sqlite3.connect(directory / "history.db")) as db:
                     assert db.execute("SELECT COUNT(*) FROM recognitions").fetchone()[0] == 1
+                if (stream_fixture / "encoder.int8.onnx").is_file():
+                    update = urllib.request.Request(
+                        base + "/api/config",
+                        data=json.dumps({"asrProviderId": "streaming-paraformer-bilingual-zh-en-punct-int8"}).encode(),
+                        headers={"Content-Type": "application/json"})
+                    assert json.load(opener.open(update, timeout=90))["success"]
+                    def stream_call(action, data=b""):
+                        request = urllib.request.Request(
+                            base + "/api/transcribe/stream/" + action, data=data,
+                            headers={"Content-Type": "application/octet-stream"})
+                        return json.load(opener.open(request, timeout=90))
+                    assert stream_call("start")["success"]
+                    try:
+                        opener.open(update, timeout=10)
+                        raise AssertionError("ASR configuration changed during streaming")
+                    except urllib.error.HTTPError as error:
+                        assert error.code == 400
+                    with wave.open(str(wav), "rb") as source:
+                        assert source.getframerate() == 16000 and source.getnchannels() == 1
+                        pcm = source.readframes(source.getnframes())
+                    assert stream_call("audio", pcm)["success"]
+                    assert stream_call("finish")["text"]
+                    assert stream_call("start")["success"]
+                    assert stream_call("cancel")["success"]
             for content_type, expected in (
                 ("application/jsonp", 415),
                 ("application/json; charset=utf-8", 400),

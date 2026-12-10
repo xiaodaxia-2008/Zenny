@@ -14,6 +14,129 @@
 
 namespace zenny
 {
+namespace
+{
+enum class StreamOperation
+{
+    Start,
+    Accept,
+    Finish
+};
+
+void cancelGuiStream()
+{
+    if (auto *app = QCoreApplication::instance()) {
+        QMetaObject::invokeMethod(
+            app,
+            [] {
+                if (auto *controller = VoicePipelineController::instance()) {
+                    controller->cancelApiStream();
+                }
+            },
+            Qt::QueuedConnection);
+    }
+}
+
+std::expected<std::string, std::string>
+dispatchStream(StreamOperation operation, QByteArray data,
+               std::stop_token token)
+{
+    if (token.stop_requested()) {
+        return std::unexpected("streaming cancelled");
+    }
+
+    struct State
+    {
+        std::mutex mutex;
+        std::condition_variable_any condition;
+        bool done = false;
+        std::expected<std::string, std::string> result =
+            std::unexpected("request did not complete");
+    };
+
+    auto state = std::make_shared<State>();
+    auto *app = QCoreApplication::instance();
+    if (!app ||
+        !QMetaObject::invokeMethod(
+            app,
+            [state, operation, data = std::move(data)] {
+                {
+                    std::lock_guard lock(state->mutex);
+                    if (state->done) {
+                        return;
+                    }
+                }
+                const auto complete = [state](std::expected<QString, QString>
+                                                  result) {
+                    {
+                        std::lock_guard lock(state->mutex);
+                        if (state->done) {
+                            return;
+                        }
+                        state->result =
+                            result ? std::expected<std::string, std::string>(
+                                         result->toUtf8().toStdString())
+                                   : std::unexpected(
+                                         result.error().toUtf8().toStdString());
+                        state->done = true;
+                    }
+                    state->condition.notify_all();
+                };
+                auto *controller = VoicePipelineController::instance();
+                if (!controller) {
+                    complete(std::unexpected(
+                        QStringLiteral("Voice input controller unavailable.")));
+                }
+                else if (operation == StreamOperation::Start) {
+                    controller->startApiStream(complete);
+                }
+                else if (operation == StreamOperation::Accept) {
+                    controller->acceptApiStream(data, complete);
+                }
+                else {
+                    controller->finishApiStream(complete);
+                }
+            },
+            Qt::QueuedConnection))
+    {
+        return std::unexpected("cannot dispatch streaming recognition");
+    }
+    std::unique_lock lock(state->mutex);
+    if (!state->condition.wait_for(lock, token, std::chrono::minutes(5),
+                                   [&] { return state->done; }))
+    {
+        state->done = true;
+        lock.unlock();
+        cancelGuiStream();
+        return std::unexpected(token.stop_requested() ? "streaming cancelled"
+                                                      : "streaming timed out");
+    }
+    return std::move(state->result);
+}
+} // namespace
+
+core::ServiceStreamingRecognizer makeGuiStreamingRecognizer()
+{
+    return {[](std::stop_token token) -> std::expected<void, std::string> {
+                auto result = dispatchStream(StreamOperation::Start, {}, token);
+                if (!result) {
+                    return std::unexpected(result.error());
+                }
+                return {};
+            },
+            [](std::span<const std::uint8_t> pcm, std::stop_token token) {
+                return dispatchStream(
+                    StreamOperation::Accept,
+                    QByteArray(reinterpret_cast<const char *>(pcm.data()),
+                               static_cast<qsizetype>(pcm.size())),
+                    token);
+            },
+            [](std::stop_token token) {
+                return dispatchStream(StreamOperation::Finish, {}, token);
+            },
+            cancelGuiStream};
+}
+
 std::expected<core::ServiceTranscription, std::string>
 transcribeWithGuiRecognizer(std::span<const std::uint8_t> audio,
                             std::stop_token cancellation)

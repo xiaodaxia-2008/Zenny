@@ -1,12 +1,12 @@
 #include "voice_pipeline_controller.h"
-#include "logging.h"
-#include "platform_utils.h"
-#include "utils.h"
 #include "app_config.h"
 #include "audio_utils.h"
 #include "llm_post_processor.h"
+#include "logging.h"
 #include "ocr_recognizer.h"
+#include "platform_utils.h"
 #include "speech_recognizer.h"
+#include "utils.h"
 #include "voice_hotkey.h"
 #include "voice_overlay.h"
 
@@ -698,6 +698,7 @@ void VoicePipelineController::reloadOcrRecognizer()
 
 void VoicePipelineController::unloadSpeechRecognitionModel()
 {
+    cancelApiStream();
     stopAudioCapture();
 
     if (m_recognizer) {
@@ -724,6 +725,113 @@ void VoicePipelineController::unloadSpeechRecognitionModel()
         m_recognizerThread.reset();
     }
     m_loadedPresetId.clear();
+}
+
+void VoicePipelineController::startApiStream(StreamCallback callback)
+{
+    if (m_stage != PipelineStage::Idle) {
+        callback(std::unexpected(tr("ASR engine is busy.")));
+        return;
+    }
+    if (!m_recognizer || !m_recognizer->isStreaming()) {
+        callback(
+            std::unexpected(tr("Selected model does not support streaming.")));
+        return;
+    }
+    m_apiStreamActive = true;
+    ++m_apiStreamGeneration;
+    m_apiStreamText.clear();
+    setStage(PipelineStage::ApiTranscribing);
+    queueRecognizerReset();
+    callback(QString{});
+}
+
+void VoicePipelineController::acceptApiStream(const QByteArray &pcm16,
+                                              StreamCallback callback)
+{
+    executeApiStreamOperation(pcm16, false, std::move(callback));
+}
+
+void VoicePipelineController::finishApiStream(StreamCallback callback)
+{
+    executeApiStreamOperation({}, true, std::move(callback));
+}
+
+void VoicePipelineController::cancelApiStream()
+{
+    if (!m_apiStreamActive) {
+        return;
+    }
+    m_apiStreamActive = false;
+    ++m_apiStreamGeneration;
+    if (auto pending = std::exchange(m_apiStreamPending, {})) {
+        (*pending)(std::unexpected(tr("Streaming session cancelled.")));
+    }
+    queueRecognizerReset();
+    setStage(PipelineStage::Idle);
+}
+
+void VoicePipelineController::executeApiStreamOperation(const QByteArray &pcm16,
+                                                        bool finish,
+                                                        StreamCallback callback)
+{
+    if (!m_apiStreamActive || !m_recognizer) {
+        callback(std::unexpected(tr("No active streaming session.")));
+        return;
+    }
+    const auto generation = m_apiStreamGeneration;
+    QPointer<SpeechRecognizer> recognizer(m_recognizer);
+    QPointer<VoicePipelineController> controller(this);
+    auto completion = std::make_shared<StreamCallback>(std::move(callback));
+    m_apiStreamPending = completion;
+    const bool queued = QMetaObject::invokeMethod(
+        recognizer,
+        [recognizer, controller, generation, pcm16, finish,
+         completion]() mutable {
+            QString text;
+            const auto connection = QObject::connect(
+                recognizer, &SpeechRecognizer::resultChanged, recognizer,
+                [&text](const QString &value, bool) { text = value; },
+                Qt::DirectConnection);
+            if (finish) {
+                recognizer->finish();
+            }
+            else {
+                recognizer->acceptPcm16(pcm16, 16000, 1);
+            }
+            QObject::disconnect(connection);
+            if (controller) {
+                QMetaObject::invokeMethod(
+                    controller,
+                    [controller, generation, finish, text,
+                     completion]() mutable {
+                        if (!controller || !controller->m_apiStreamActive ||
+                            controller->m_apiStreamGeneration != generation)
+                        {
+                            (*completion)(std::unexpected(QStringLiteral(
+                                "Streaming session cancelled.")));
+                            return;
+                        }
+                        if (controller->m_apiStreamPending == completion) {
+                            controller->m_apiStreamPending.reset();
+                        }
+                        if (!text.isEmpty() || finish) {
+                            controller->m_apiStreamText = text;
+                        }
+                        auto result = controller->m_apiStreamText;
+                        if (finish) {
+                            controller->m_apiStreamActive = false;
+                            controller->setStage(PipelineStage::Idle);
+                        }
+                        (*completion)(result);
+                    },
+                    Qt::QueuedConnection);
+            }
+        },
+        Qt::QueuedConnection);
+    if (!queued) {
+        cancelApiStream();
+    }
 }
 
 void VoicePipelineController::submitApiTranscription(

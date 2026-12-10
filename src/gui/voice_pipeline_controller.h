@@ -107,6 +107,12 @@ public:
         const QByteArray &pcm16, int sampleRate, int channels,
         std::function<void(const ApiTranscriptionResult &)> callback);
 
+    using StreamCallback = std::function<void(std::expected<QString, QString>)>;
+    void startApiStream(StreamCallback callback);
+    void acceptApiStream(const QByteArray &pcm16, StreamCallback callback);
+    void finishApiStream(StreamCallback callback);
+    void cancelApiStream();
+
     /// Recognizes @p image with the configured OCR provider. Runs on the GUI
     /// thread and rejects the request when another input pipeline is active.
     void submitApiOcr(const QImage &image,
@@ -149,6 +155,8 @@ private:
     void queueRecognizerAudio(const QByteArray &pcm16, int sampleRate,
                               int channels);
     void queueRecognizerFinish();
+    void executeApiStreamOperation(const QByteArray &pcm16, bool finish,
+                                   StreamCallback callback);
 
     SpeechRecognizer *m_recognizer = nullptr;
     std::unique_ptr<QThread> m_recognizerThread;
@@ -167,6 +175,10 @@ private:
     PipelineMode m_pipelineMode = PipelineMode::AsrLlmOcr;
     QPromise<QString> *m_finalResultPromise = nullptr;
     std::string m_loadedPresetId;
+    bool m_apiStreamActive = false;
+    quint64 m_apiStreamGeneration = 0;
+    QString m_apiStreamText;
+    std::shared_ptr<StreamCallback> m_apiStreamPending;
 };
 
 } // namespace zenny

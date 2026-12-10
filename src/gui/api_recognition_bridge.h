@@ -6,6 +6,7 @@ class QImage;
 
 namespace zenny
 {
+core::ServiceStreamingRecognizer makeGuiStreamingRecognizer();
 std::expected<core::ServiceTranscription, std::string>
 transcribeWithGuiRecognizer(std::span<const std::uint8_t> audio,
                             std::stop_token cancellation);

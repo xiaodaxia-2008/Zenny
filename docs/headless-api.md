@@ -1,9 +1,12 @@
 # Headless API
 
-`ZennyHeadless` is a standalone HTTP host for the Qt-independent core. By
+`ZennyHeadless` is a standalone HTTP host for the Qt-independent core. Open
+`http://127.0.0.1:8767/ui` to chat, configure the selected LLM provider and
+common settings, or control recording. The page is served by the executable;
+it sends LLM requests through the service, and the configured API key is never
+returned to the page. By
 default it listens on `127.0.0.1:8767` (the port is configurable). The service
-rejects requests carrying
-`Origin` or `Sec-Fetch-Site` and accepts only `Host: 127.0.0.1:8767` or
+rejects cross-origin browser requests by default and accepts only `Host: 127.0.0.1:8767` or
 `Host: localhost:8767`. This protects the local service from browser-based
 cross-origin access; it is not an authentication mechanism and must not be
 exposed on a network interface.
@@ -72,6 +75,9 @@ All responses are JSON and use `Cache-Control: no-store`.
 | Method | Path | Behavior |
 |---|---|---|
 | `GET` | `/health` | Service health and version. |
+| `GET` | `/ui` | Built-in browser interface. |
+| `POST` | `/api/chat` | Chat with the configured LLM using a `messages` array of user and assistant messages. |
+| `GET`, `POST` | `/api/config/llm` | Read or update the selected LLM endpoint and model; an omitted API key keeps the existing key. |
 | `GET` | `/api/state` | Read exposed application settings. |
 | `GET` | `/api/config` | Alias for `/api/state`. |
 | `GET` | `/api/tools` | List the supported operations. |

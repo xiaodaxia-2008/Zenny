@@ -5,10 +5,18 @@
 
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace zenny::core
 {
+struct LlmProviderUpdate
+{
+    std::string endpoint;
+    std::string model;
+    std::optional<std::string> apiKey;
+};
+
 class ConfigStore final
 {
 public:
@@ -25,6 +33,8 @@ public:
     nlohmann::json state() const;
     std::string triggerHotkey() const;
     bool applyPatch(const nlohmann::json &patch, std::string &error);
+    std::expected<void, std::string>
+    updateLlmProvider(const LlmProviderUpdate &update);
     bool reset(std::string &error);
 
 private:

@@ -18,6 +18,7 @@
 #include "core/text_filter.h"
 #include "core/tts_service.h"
 #include "core/wav_encoder.h"
+#include "core/web_ui.h"
 
 #include <algorithm>
 #include <array>
@@ -384,6 +385,7 @@ int zenny::core::runService(const ServiceOptions &options,
             options.onListening(actualPort);
         }
         std::cout << "ZennyHeadless listening on http://" << allowedHost
+                  << "/ui"
                   << " (config: "
                   << options.configFile.value_or(options.root /
                                                  "zenny-data/config.json")
@@ -489,6 +491,18 @@ int zenny::core::runService(const ServiceOptions &options,
                                 origin == *options.allowedOrigin;
                             const auto requestHost =
                                 std::string(request[http::field::host]);
+                            const auto fetchSite =
+                                std::string(request["Sec-Fetch-Site"]);
+                            const bool sameOrigin =
+                                (origin.empty() &&
+                                 fetchSite == "same-origin") ||
+                                (origin == "http://" + requestHost &&
+                                 (fetchSite.empty() ||
+                                  fetchSite == "same-origin"));
+                            const bool pageNavigation =
+                                request.method() == http::verb::get &&
+                                request.target() == "/ui" && origin.empty() &&
+                                fetchSite == "none";
                             const auto apiKey =
                                 request.target().starts_with("/v1/")
                                     ? store.document()
@@ -496,7 +510,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                           .value("apiServerApiKey",
                                                  std::string{})
                                     : std::string{};
-                            if ((browserOrigin && !allowedBrowser) ||
+                            if ((browserOrigin && !allowedBrowser &&
+                                 !sameOrigin && !pageNavigation) ||
                                 requestHost.empty() ||
                                 (requestHost != allowedHost &&
                                  requestHost != allowedLocalhost))
@@ -534,6 +549,22 @@ int zenny::core::runService(const ServiceOptions &options,
                                             {"type", "authentication_error"}}}};
                             }
                             else if (request.method() == http::verb::get &&
+                                     request.target() == "/ui")
+                            {
+                                response.set(http::field::content_type,
+                                             "text/html; charset=utf-8");
+                                response.set(
+                                    "Content-Security-Policy",
+                                    "default-src 'self'; style-src "
+                                    "'unsafe-inline'; script-src "
+                                    "'unsafe-inline'; connect-src 'self'; "
+                                    "base-uri 'none'; frame-ancestors 'none'");
+                                response.set("X-Content-Type-Options",
+                                             "nosniff");
+                                response.body() = zenny::core::webUi;
+                                binaryResponse = true;
+                            }
+                            else if (request.method() == http::verb::get &&
                                      (request.target() == "/health" ||
                                       request.target() == "/healthz" ||
                                       request.target() == "/"))
@@ -561,6 +592,60 @@ int zenny::core::runService(const ServiceOptions &options,
                                 }
                                 result = {{"object", "list"},
                                           {"data", std::move(models)}};
+                            }
+                            else if (request.target() == "/api/config/llm" &&
+                                     request.method() == http::verb::get)
+                            {
+                                const auto document = store.document();
+                                const auto id = document.at("settings")
+                                                    .at("llmProviderId")
+                                                    .get<std::string>();
+                                const auto &provider =
+                                    document.at("llmPresets").at(id);
+                                result = {
+                                    {"success", true},
+                                    {"data",
+                                     {{"id", id},
+                                      {"endpoint",
+                                       provider.value("endpoint",
+                                                      std::string{})},
+                                      {"model", provider.value("currentModel",
+                                                               std::string{})},
+                                      {"apiKeyConfigured",
+                                       !provider.value("apiKey", std::string{})
+                                            .empty()}}}};
+                            }
+                            else if (request.target() == "/api/config/llm" &&
+                                     request.method() == http::verb::post)
+                            {
+                                if (!isJsonContentType(std::string(
+                                        request[http::field::content_type])))
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "application/json is required"}};
+                                }
+                                else {
+                                    const auto input =
+                                        nlohmann::json::parse(request.body());
+                                    zenny::core::LlmProviderUpdate update{
+                                        input.at("endpoint").get<std::string>(),
+                                        input.at("model").get<std::string>(),
+                                        std::nullopt};
+                                    if (input.contains("apiKey")) {
+                                        update.apiKey = input.at("apiKey")
+                                                            .get<std::string>();
+                                    }
+                                    auto saved =
+                                        store.updateLlmProvider(update);
+                                    if (!saved) {
+                                        throw std::invalid_argument(
+                                            saved.error());
+                                    }
+                                    result = {{"success", true}};
+                                }
                             }
                             else if (request.method() == http::verb::post &&
                                      request.target() == "/api/chat")

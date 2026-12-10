@@ -100,6 +100,43 @@ nlohmann::json ConfigStore::document() const
     return m_config;
 }
 
+std::expected<void, std::string>
+ConfigStore::updateLlmProvider(const LlmProviderUpdate &update)
+{
+    if ((!update.endpoint.starts_with("https://") &&
+         !update.endpoint.starts_with("http://")) ||
+        update.endpoint.size() > 2048 ||
+        update.endpoint.find_first_of(" \t\r\n") != std::string::npos ||
+        update.model.empty() || update.model.size() > 256 ||
+        (update.apiKey &&
+         (update.apiKey->size() > 4096 ||
+          update.apiKey->find_first_of("\r\n") != std::string::npos)))
+    {
+        return std::unexpected("invalid LLM provider settings");
+    }
+    std::lock_guard lock(m_mutex);
+    try {
+        auto document = m_config;
+        const auto id =
+            document.at("settings").at("llmProviderId").get<std::string>();
+        auto &provider = document.at("llmPresets").at(id);
+        provider["endpoint"] = update.endpoint;
+        provider["currentModel"] = update.model;
+        if (update.apiKey) {
+            provider["apiKey"] = *update.apiKey;
+        }
+        std::string error;
+        if (!saveLocked(document, error)) {
+            return std::unexpected(error);
+        }
+        m_config = std::move(document);
+        return {};
+    }
+    catch (const std::exception &error) {
+        return std::unexpected(error.what());
+    }
+}
+
 bool ConfigStore::replaceDocument(nlohmann::json document, std::string &error)
 {
     if (!document.is_object()) {

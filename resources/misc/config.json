@@ -9,7 +9,7 @@
     "llmProviderId": "deepseek",
     "llmSystemPrompt": "You are a helpful assistant",
     "llmUserPrompt": "请结合上下文处理这段语音识别的文本, 修改错误，使之通顺，只返回处理结果。待处理文本是：\n{{input}}\n屏幕OCR上下文（仅供参考判断专有名词）是：\n{{context}}\n{{hotwords}}",
-    "activeMode": "asr",
+    "activeMode": "asr_only",
     "triggerHotkey": "Ctrl+Alt+Space",
     "modeSwitchHotkey": "Ctrl+Alt+Enter",
     "useClipboard": false,

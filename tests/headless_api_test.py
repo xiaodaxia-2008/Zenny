@@ -96,6 +96,18 @@ def main():
             else:
                 raise AssertionError("headless service did not start")
             assert state["success"] is True
+            with urllib.request.urlopen(urllib.request.Request(
+                    "http://127.0.0.1:8767/ui",
+                    headers={"Sec-Fetch-Site": "none"}), timeout=5) as page:
+                html = page.read().decode("utf-8")
+                assert page.headers.get_content_type() == "text/html" and "AI 对话" in html
+            browser_headers = {"Origin": "http://127.0.0.1:8767", "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"}
+            status, provider = request("http://127.0.0.1:8767", "GET", "/api/config/llm", headers=browser_headers)
+            assert status == 200 and provider["data"]["apiKeyConfigured"] and "test-secret" not in json.dumps(provider)
+            status, saved = request("http://127.0.0.1:8767", "POST", "/api/config/llm",
+                                    {"endpoint": provider["data"]["endpoint"], "model": "test"}, browser_headers)
+            assert status == 200 and saved["success"]
+            assert json.loads(user_config.read_text(encoding="utf-8"))["llmPresets"]["custom"]["apiKey"] == "test-secret"
             status, models = request("http://127.0.0.1:8767", "GET", "/v1/models",
                                      headers={"Host": "127.0.0.1:8767"})
             assert status == 200 and models["object"] == "list"

@@ -20,23 +20,84 @@ struct SingleKeyState
     std::function<void()> callback;
 };
 
+struct ModifierChordState
+{
+    UINT requiredMods = 0;
+    bool ctrl = false;
+    bool alt = false;
+    bool shift = false;
+    bool win = false;
+    bool armed = false;
+    std::function<void()> callback;
+};
+
 thread_local SingleKeyState *singleKeyState = nullptr;
+thread_local ModifierChordState *chordState = nullptr;
 
 LRESULT CALLBACK keyboardHook(int code, WPARAM message, LPARAM data)
 {
-    if (code == HC_ACTION && singleKeyState) {
+    if (code == HC_ACTION) {
         const auto &event = *reinterpret_cast<const KBDLLHOOKSTRUCT *>(data);
-        if (!(event.flags & LLKHF_INJECTED) &&
-            event.vkCode == singleKeyState->key)
-        {
-            if (message == WM_KEYUP || message == WM_SYSKEYUP) {
-                singleKeyState->pressed = false;
+        if (!(event.flags & LLKHF_INJECTED)) {
+            const bool isDown =
+                message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+            const bool isUp = message == WM_KEYUP || message == WM_SYSKEYUP;
+            if (singleKeyState && event.vkCode == singleKeyState->key) {
+                if (isUp) {
+                    singleKeyState->pressed = false;
+                }
+                else if (isDown && !singleKeyState->pressed) {
+                    singleKeyState->pressed = true;
+                    PostThreadMessageW(GetCurrentThreadId(), WM_APP, 0, 0);
+                }
             }
-            else if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) &&
-                     !singleKeyState->pressed)
-            {
-                singleKeyState->pressed = true;
-                PostThreadMessageW(GetCurrentThreadId(), WM_APP, 0, 0);
+            if (chordState) {
+                bool isModifier = true;
+                if (event.vkCode == VK_LCONTROL || event.vkCode == VK_RCONTROL)
+                {
+                    chordState->ctrl = isDown ? true
+                                       : isUp ? false
+                                              : chordState->ctrl;
+                }
+                else if (event.vkCode == VK_LMENU || event.vkCode == VK_RMENU) {
+                    chordState->alt = isDown ? true
+                                      : isUp ? false
+                                             : chordState->alt;
+                }
+                else if (event.vkCode == VK_LSHIFT || event.vkCode == VK_RSHIFT)
+                {
+                    chordState->shift = isDown ? true
+                                        : isUp ? false
+                                               : chordState->shift;
+                }
+                else if (event.vkCode == VK_LWIN || event.vkCode == VK_RWIN) {
+                    chordState->win = isDown ? true
+                                      : isUp ? false
+                                             : chordState->win;
+                }
+                else {
+                    isModifier = false;
+                    if (isDown) {
+                        chordState->armed = false;
+                    }
+                }
+                if (isModifier) {
+                    const UINT current = (chordState->ctrl ? MOD_CONTROL : 0) |
+                                         (chordState->alt ? MOD_ALT : 0) |
+                                         (chordState->shift ? MOD_SHIFT : 0) |
+                                         (chordState->win ? MOD_WIN : 0);
+                    if (isDown) {
+                        chordState->armed =
+                            (current == chordState->requiredMods);
+                    }
+                    else if (isUp && chordState->armed &&
+                             (current & chordState->requiredMods) !=
+                                 chordState->requiredMods)
+                    {
+                        chordState->armed = false;
+                        PostThreadMessageW(GetCurrentThreadId(), WM_APP, 0, 0);
+                    }
+                }
             }
         }
     }
@@ -246,8 +307,78 @@ public:
                 key = candidate;
             }
         }
-        if (!key || shortcut.empty() || shortcut.back() == '+') {
+        if (shortcut.empty() || shortcut.back() == '+') {
             return std::unexpected("hotkey requires a key");
+        }
+        if (!key) {
+            const UINT requiredMods = mods & ~MOD_NOREPEAT;
+            if (!requiredMods) {
+                return std::unexpected("hotkey requires a key");
+            }
+            std::promise<DWORD> ready;
+            auto future = ready.get_future();
+            m_thread = std::thread([requiredMods,
+                                    callback = std::move(callback),
+                                    ready = std::move(ready)]() mutable {
+                MSG msg;
+                PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+                ModifierChordState state{
+                    requiredMods,
+                    (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0,
+                    (GetAsyncKeyState(VK_MENU) & 0x8000) != 0,
+                    (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0,
+                    ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) &
+                     0x8000) != 0,
+                    false,
+                    std::move(callback)};
+                chordState = &state;
+                HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, keyboardHook,
+                                               GetModuleHandleW(nullptr), 0);
+                ready.set_value(hook ? GetCurrentThreadId() : 0);
+                if (hook) {
+                    std::mutex mutex;
+                    std::condition_variable condition;
+                    std::size_t pending = 0;
+                    bool stopping = false;
+                    std::thread worker([&] {
+                        std::unique_lock lock(mutex);
+                        while (true) {
+                            condition.wait(lock,
+                                           [&] { return stopping || pending; });
+                            if (stopping) {
+                                return;
+                            }
+                            --pending;
+                            lock.unlock();
+                            state.callback();
+                            lock.lock();
+                        }
+                    });
+                    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+                        if (msg.message == WM_APP) {
+                            {
+                                std::lock_guard lock(mutex);
+                                ++pending;
+                            }
+                            condition.notify_one();
+                        }
+                    }
+                    UnhookWindowsHookEx(hook);
+                    {
+                        std::lock_guard lock(mutex);
+                        stopping = true;
+                    }
+                    condition.notify_one();
+                    worker.join();
+                }
+                chordState = nullptr;
+            });
+            m_id = future.get();
+            if (!m_id) {
+                m_thread.join();
+                return std::unexpected("failed to register global hotkey");
+            }
+            return {};
         }
         std::promise<DWORD> ready;
         auto future = ready.get_future();

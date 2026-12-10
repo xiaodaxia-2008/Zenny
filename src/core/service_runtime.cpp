@@ -836,7 +836,16 @@ int zenny::core::runService(const ServiceOptions &options,
                 const auto registered =
                     hotkey->start(shortcut, [&, completeRecordingAndOutput] {
                         if (recording.recording()) {
-                            completeRecordingAndOutput(std::nullopt);
+                            const auto stopAsr = store.state().value(
+                                "stopAsrHotkey", std::string{});
+                            if (!stopAsr.empty() &&
+                                stopAsr == store.triggerHotkey())
+                            {
+                                completeRecordingAndOutput("asr_only");
+                            }
+                            else {
+                                completeRecordingAndOutput(std::nullopt);
+                            }
                             return;
                         }
                         const auto mode = store.state().value(
@@ -889,15 +898,26 @@ int zenny::core::runService(const ServiceOptions &options,
                 return;
             }
             const auto state = store.state();
+            const auto trigger = store.triggerHotkey();
             for (auto &slot : stopHotkeys) {
                 const auto shortcut =
                     state.value(slot.configKey, std::string{});
-                if (slot.activeShortcut && *slot.activeShortcut == shortcut) {
+                const bool sharedWithTrigger =
+                    !shortcut.empty() && shortcut == trigger &&
+                    std::string_view(slot.configKey) == "stopAsrHotkey";
+                if (slot.activeShortcut && *slot.activeShortcut == shortcut &&
+                    !sharedWithTrigger)
+                {
                     continue;
                 }
                 slot.activeShortcut = shortcut;
                 std::string error;
-                if (!slot.hotkey) {
+                if (sharedWithTrigger) {
+                    if (slot.hotkey) {
+                        slot.hotkey->stop();
+                    }
+                }
+                else if (!slot.hotkey) {
                     if (!shortcut.empty()) {
                         error =
                             "global hotkeys are not supported on this platform";

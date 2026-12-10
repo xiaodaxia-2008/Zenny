@@ -690,6 +690,55 @@ int zenny::core::runService(const ServiceOptions &options,
                                 result = {{"object", "list"},
                                           {"data", std::move(models)}};
                             }
+                            else if (request.target() == "/api/options" &&
+                                     request.method() == http::verb::get)
+                            {
+                                const auto document = store.document();
+                                nlohmann::json asr = nlohmann::json::array();
+                                for (const auto &[id, preset] :
+                                     document.at("asrPresets").items())
+                                {
+                                    const auto directory =
+                                        resolveModelDir(preset.value(
+                                            "modelDirName", std::string{}));
+                                    bool installed =
+                                        std::filesystem::is_directory(
+                                            directory);
+                                    for (const auto &file :
+                                         preset
+                                             .value("files",
+                                                    nlohmann::json::object())
+                                             .items())
+                                    {
+                                        if (file.value().is_string() &&
+                                            !file.value()
+                                                 .get_ref<const std::string &>()
+                                                 .empty() &&
+                                            !std::filesystem::exists(
+                                                directory /
+                                                file.value()
+                                                    .get<std::string>()))
+                                        {
+                                            installed = false;
+                                        }
+                                    }
+                                    asr.push_back(
+                                        {{"id", id},
+                                         {"name", preset.value("name", id)},
+                                         {"installed", installed}});
+                                }
+                                nlohmann::json llm = nlohmann::json::array();
+                                for (const auto &[id, preset] :
+                                     document.at("llmPresets").items())
+                                {
+                                    llm.push_back(
+                                        {{"id", id},
+                                         {"name", preset.value("name", id)}});
+                                }
+                                result = {{"success", true},
+                                          {"asr", std::move(asr)},
+                                          {"llm", std::move(llm)}};
+                            }
                             else if (request.target() == "/api/config/llm" &&
                                      request.method() == http::verb::get)
                             {

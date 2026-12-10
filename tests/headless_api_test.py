@@ -96,6 +96,11 @@ def main():
             else:
                 raise AssertionError("headless service did not start")
             assert state["success"] is True
+            status, choices = request("http://127.0.0.1:8767", "GET", "/api/options",
+                                      headers={"Host": "127.0.0.1:8767"})
+            assert status == 200 and any(item["name"] == "SenseVoice" and item["installed"] for item in choices["asr"])
+            assert any(item["id"] == "custom" for item in choices["llm"])
+            assert "test-secret" not in json.dumps(choices)
             with urllib.request.urlopen(urllib.request.Request(
                     "http://127.0.0.1:8767/ui",
                     headers={"Sec-Fetch-Site": "none"}), timeout=5) as page:

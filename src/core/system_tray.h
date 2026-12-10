@@ -11,6 +11,7 @@ struct TrayCallbacks
 {
     std::function<void()> onExit;
     std::filesystem::path dataDir;
+    std::string startUrl;
 };
 
 class SystemTray

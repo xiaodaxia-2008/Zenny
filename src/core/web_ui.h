@@ -285,6 +285,43 @@ inline constexpr std::string_view webUiHead3 = R"ZENNY(" alt="Zenny">
 </header>
 
 <main>
+  <section id="setup-view" class="settings-stack" hidden>
+    <wa-card class="panel-card">
+      <div class="card-head">
+        <h2>欢迎使用 Zenny — 首次使用引导</h2>
+      </div>
+      <p style="margin:.2rem 0 .8rem;color:var(--muted);line-height:1.65">
+        完成下面两步即可开始语音输入（默认按 <code>RightCtrl</code> 开始/停止录音）。进入控制台后，你也可以直接在「AI 对话」中让智能体帮你查看和修改软件配置。
+      </p>
+      <form id="setup-llm">
+        <h3 style="margin:.4rem 0 .4rem;font-size:.98rem">1. 配置大模型 API（可选，用于 AI 润色与智能助手）</h3>
+        <label><span class="lbl">接口地址</span><input name="endpoint" type="url" required placeholder="https://api.deepseek.com/v1/chat/completions"></label>
+        <div class="grid-2">
+          <label><span class="lbl">模型</span><input name="model" required placeholder="deepseek-chat"></label>
+          <label><span class="lbl">API 密钥</span><input name="apiKey" type="password" autocomplete="off" placeholder="sk-..."></label>
+        </div>
+        <div class="composer-actions" style="margin-top:.5rem">
+          <p id="setup-llm-status" class="status" role="status"></p>
+          <button type="submit">保存 LLM 配置</button>
+        </div>
+      </form>
+      <wa-divider></wa-divider>
+      <div>
+        <h3 style="margin:.4rem 0 .4rem;font-size:.98rem">2. 下载语音识别模型</h3>
+        <label><span class="lbl">识别模型</span><select id="setup-asr"></select></label>
+        <div class="btn-group">
+          <button type="button" id="setup-install" class="secondary">安装所选模型</button>
+          <button type="button" id="setup-cancel" class="secondary">取消下载</button>
+        </div>
+        <progress id="setup-progress" max="100" value="0" hidden></progress>
+        <p id="setup-model-status" class="status" role="status"></p>
+      </div>
+      <div class="composer-actions" style="margin-top:1rem">
+        <span style="color:var(--muted);font-size:.86rem">提示：稍后随时可在「AI 对话」或「配置状态」中调整所有设置</span>
+        <button type="button" id="setup-finish">进入控制台</button>
+      </div>
+    </wa-card>
+  </section>
   <div class="tabs" role="tablist">
     <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-tab="chat-tab">
       <wa-icon name="comments"></wa-icon>AI 对话
@@ -894,6 +931,95 @@ for (const btn of document.querySelectorAll('.tab-btn')) {
     if (btn.dataset.tab === 'history-tab') {
       document.querySelector('zenny-history')?.refresh();
     }
+  };
+}
+
+if (new URLSearchParams(location.search).get('setup') === '1') {
+  const setupView = el('setup-view');
+  const tabsBar = document.querySelector('.tabs');
+  const panels = document.querySelectorAll('.tab-panel');
+  setupView.hidden = false;
+  tabsBar.hidden = true;
+  panels.forEach(p => { p.hidden = true; });
+
+  const refreshSetupModel = async () => {
+    try {
+      const s = await api('/api/models/install');
+      const bar = el('setup-progress');
+      bar.hidden = !s.active;
+      bar.value = s.progress || 0;
+      el('setup-install').disabled = !!s.active;
+      el('setup-cancel').disabled = !s.active;
+      setStatus(el('setup-model-status'), s.error || s.message || '', s.error ? 'err' : s.done ? 'ok' : '');
+      if (s.done) {
+        const opts = await api('/api/options');
+        const sel = el('setup-asr');
+        const cur = sel.value;
+        sel.replaceChildren();
+        for (const item of opts.asr) {
+          const opt = document.createElement('option');
+          opt.value = item.id;
+          opt.textContent = item.name + (item.installed === false ? '（未安装）' : '（已安装）');
+          sel.append(opt);
+        }
+        if (cur) sel.value = cur;
+      }
+    } catch {}
+  };
+
+  (async () => {
+    try {
+      const [p, opts, cfg] = await Promise.all([api('/api/config/llm'), api('/api/options'), api('/api/config')]);
+      const form = el('setup-llm');
+      form.elements.endpoint.value = p.endpoint || '';
+      form.elements.model.value = p.model || '';
+      const sel = el('setup-asr');
+      sel.replaceChildren();
+      for (const item of opts.asr) {
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        opt.textContent = item.name + (item.installed === false ? '（未安装）' : '（已安装）');
+        sel.append(opt);
+      }
+      if (cfg.asrProviderId) sel.value = cfg.asrProviderId;
+    } catch {}
+    refreshSetupModel();
+  })();
+  const setupTimer = setInterval(refreshSetupModel, 1500);
+
+  el('setup-llm').onsubmit = async e => {
+    e.preventDefault();
+    const form = el('setup-llm');
+    const payload = { endpoint: form.elements.endpoint.value, model: form.elements.model.value };
+    if (form.elements.apiKey.value) payload.apiKey = form.elements.apiKey.value;
+    try {
+      await api('/api/config/llm', payload);
+      setStatus(el('setup-llm-status'), 'LLM 配置已保存', 'ok');
+    } catch (err) {
+      setStatus(el('setup-llm-status'), err.message, 'err');
+    }
+  };
+  el('setup-install').onclick = async () => {
+    try {
+      await api('/api/config', { asrProviderId: el('setup-asr').value });
+      await api('/api/models/install', { id: el('setup-asr').value });
+      await refreshSetupModel();
+    } catch (err) {
+      setStatus(el('setup-model-status'), err.message, 'err');
+    }
+  };
+  el('setup-cancel').onclick = async () => {
+    await api('/api/models/install/cancel', {});
+    await refreshSetupModel();
+  };
+  el('setup-finish').onclick = () => {
+    clearInterval(setupTimer);
+    setupView.hidden = true;
+    tabsBar.hidden = false;
+    el('chat-tab').hidden = false;
+    history.replaceState(null, '', '/ui');
+    document.querySelector('zenny-provider')?.load();
+    document.querySelector('zenny-settings')?.load();
   };
 }
 </script>

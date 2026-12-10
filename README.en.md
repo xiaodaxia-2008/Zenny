@@ -2,7 +2,7 @@ English | [简体中文](README.md)
 
 # Zenny
 
-A lightweight, Qt-free local voice input tool and speech service. It captures microphone audio via global hotkeys, combines offline ASR, screen OCR context awareness, and LLM post-processing, and automatically injects the result into any application's text field — while also providing a browser-based Web Console and OpenAI-compatible local HTTP endpoints for STT, TTS, and OCR.
+A lightweight local voice input tool and speech service. It captures microphone audio via global hotkeys, combines offline ASR, screen OCR context awareness, and LLM post-processing, and automatically injects the result into any application's text field — while also providing a browser-based Web Console and OpenAI-compatible local HTTP endpoints for STT, TTS, and OCR.
 
 ## Features
 

@@ -77,6 +77,10 @@ int zenny::core::runService(const ServiceOptions &options,
     };
     const auto resolvedConfigPath =
         options.configFile.value_or(defaultUserConfigPath());
+    std::error_code configExistsError;
+    const bool firstLaunch =
+        !options.printState && !options.validateOnly &&
+        !std::filesystem::exists(resolvedConfigPath, configExistsError);
     std::string error;
     auto storeOwner = options.configStore;
     if (!storeOwner) {
@@ -1090,7 +1094,8 @@ int zenny::core::runService(const ServiceOptions &options,
             const std::string webUiUrl = "http://" + allowedHost + "/ui";
             systemTray->start(
                 "ZennyCLI", webUiUrl,
-                {[&] { trayExitRequested = true; }, configPath.parent_path()});
+                {[&] { trayExitRequested = true; }, configPath.parent_path(),
+                 firstLaunch ? webUiUrl + "?setup=1" : std::string{}});
         }
         if (options.onListening) {
             options.onListening(actualPort);
@@ -1270,9 +1275,12 @@ int zenny::core::runService(const ServiceOptions &options,
                                 (origin == "http://" + requestHost &&
                                  (fetchSite.empty() ||
                                   fetchSite == "same-origin"));
+                            const bool isUiTarget =
+                                request.target() == "/ui" ||
+                                request.target().starts_with("/ui?");
                             const bool pageNavigation =
                                 request.method() == http::verb::get &&
-                                request.target() == "/ui" && origin.empty();
+                                isUiTarget && origin.empty();
                             const auto apiKey =
                                 request.target().starts_with("/v1/")
                                     ? store.document()
@@ -1319,7 +1327,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                             {"type", "authentication_error"}}}};
                             }
                             else if (request.method() == http::verb::get &&
-                                     request.target() == "/ui")
+                                     isUiTarget)
                             {
                                 response.set(http::field::content_type,
                                              "text/html; charset=utf-8");

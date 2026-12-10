@@ -193,6 +193,11 @@ private:
 
         addTrayIcon(hwnd);
         ready.set_value(true);
+        if (!m_callbacks.startUrl.empty()) {
+            const auto initialUrl = utf8ToWide(m_callbacks.startUrl);
+            ShellExecuteW(nullptr, L"open", initialUrl.c_str(), nullptr,
+                          nullptr, SW_SHOWNORMAL);
+        }
 
         MSG msg;
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

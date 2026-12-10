@@ -72,7 +72,8 @@ and OCR-context polishing; the new mode is persisted in the configuration.
 On Windows, `revisionHotkey` revises the selected text of the focused control:
 the service copies the selection, sends it to the configured LLM provider with
 the current polishing prompts, and pastes the result back only after confirming
-that the same window, control, and selection are still present. `/api/recording`
+that the same window, control, and selection are still present. Controls that do
+not answer the copy shortcut cannot be revised. `/api/recording`
 reports registration failures for both shortcuts as `hotkey_error` and
 `revision_hotkey_error`.
 Windows recording output honors `useClipboard`, `copyToClipboard`, and

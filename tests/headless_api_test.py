@@ -69,6 +69,17 @@ def main():
         archive_bytes = archive.getvalue()
         class LlmHandler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if self.path == "/slow":
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(8 * 1024 * 1024))
+                    self.end_headers()
+                    try:
+                        for _ in range(1024):
+                            self.wfile.write(b"0" * 8192)
+                            time.sleep(0.02)
+                    except OSError:
+                        pass
+                    return
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(archive_bytes)))
                 self.end_headers()
@@ -92,7 +103,7 @@ def main():
         user_config.write_text(json.dumps({
             "settings": {"llmProviderId": "custom", "llmUserPrompt": "{{input}} | {{context}}", "ocrEnglishWordsOnly": True, "triggerHotkey": "invalid shortcut", "revisionHotkey": "invalid shortcut"},
             "llmPresets": {"custom": {"endpoint": f"http://127.0.0.1:{mock.server_port}/v1/chat/completions", "currentModel": "test", "apiKey": "test-secret"}},
-            "asrPresets": {"test-model": {"name": "Test model", "modelDirName": "tiny", "url": f"http://127.0.0.1:{mock.server_port}/model", "files": {"senseVoiceModelFile": "model.onnx", "tokensFile": "tokens.txt"}}}
+            "asrPresets": {"test-model": {"name": "Test model", "modelDirName": "tiny", "url": f"http://127.0.0.1:{mock.server_port}/model", "files": {"senseVoiceModelFile": "model.onnx", "tokensFile": "tokens.txt"}}, "slow-model": {"name": "Slow model", "modelDirName": "slow", "url": f"http://127.0.0.1:{mock.server_port}/slow", "files": {"senseVoiceModelFile": "model.onnx", "tokensFile": "tokens.txt"}}}
         }), encoding="utf-8")
         history_file = root / "shared" / "history.db"
         models_dir = root / "models"
@@ -125,6 +136,26 @@ def main():
             assert status == 200 and any(item["name"] == "SenseVoice" and item["installed"] for item in choices["asr"])
             assert any(item["id"] == "custom" for item in choices["llm"])
             assert "test-secret" not in json.dumps(choices)
+            status, install = request("http://127.0.0.1:8767", "POST", "/api/models/install",
+                                      {"id": "slow-model"}, {"Content-Type": "application/json"})
+            assert status == 200 and install["success"]
+            progress = {}
+            for _ in range(100):
+                _, progress = request("http://127.0.0.1:8767", "GET", "/api/models/install")
+                if not progress["running"] or progress["received"]:
+                    break
+                time.sleep(.05)
+            assert progress["running"] and progress["received"], progress
+            status, _ = request("http://127.0.0.1:8767", "POST", "/api/models/install/cancel", {})
+            assert status == 200
+            for _ in range(100):
+                _, cancelled = request("http://127.0.0.1:8767", "GET", "/api/models/install")
+                if not cancelled["running"]:
+                    break
+                time.sleep(.05)
+            assert cancelled["phase"] == "failed" and "cancel" in cancelled["error"], cancelled
+            assert not (models_dir / "slow").exists()
+            assert not list(models_dir.glob(".zenny-install-*"))
             status, install = request("http://127.0.0.1:8767", "POST", "/api/models/install",
                                       {"id": "test-model"}, {"Content-Type": "application/json"})
             assert status == 200 and install["success"]

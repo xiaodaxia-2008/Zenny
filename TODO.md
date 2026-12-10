@@ -12,7 +12,8 @@ The current priority is the Windows CLI service and browser interface. Linux and
 - [x] Register and update the Windows CLI mode-switch shortcut; verify a real shortcut event cycles the saved mode.
 - [x] Honor Windows recording output clipboard settings, including restoration of preservable formats.
 - [x] Implement the Windows CLI revision shortcut: copy the focused selection, revise it with the configured LLM provider, and paste back only after verifying the same window, control, and selection remain.
-- [ ] Verify real model download cancellation, cleanup and retry; validate browser configuration and model flows with a clean installed distribution.
+- [x] Verify model download cancellation, staging cleanup and retry against an interrupted transfer.
+- [ ] Validate browser configuration and model flows with a clean installed distribution.
 - [ ] Run a clean Windows build and complete test suite after the SDK migration; verify proxy/provider compatibility and document known limitations.
 
 ## Deferred Platform Plan
@@ -26,7 +27,7 @@ The current priority is the Windows CLI service and browser interface. Linux and
 - [x] Connect the Qt application configuration loader and updates to the shared ConfigStore and ApplicationApi.
 - [x] Preserve the Qt typed settings, migration behavior, persistence, defaults, and secrets handling while routing disk access through the shared store.
 - [x] Make headless configuration/default-file behavior explicit and verify first-write behavior against an absent user file.
-- [ ] Add integration tests covering configuration changes through both Qt and headless entry points. Headless endpoint coverage and Qt compilation pass; a Qt runtime configuration test remains.
+- [x] Add integration tests covering configuration changes through both Qt and headless entry points; the opt-in GUI API test persists a configuration update through the Qt application.
 
 ## Service Runtime Migration
 
@@ -40,7 +41,7 @@ The current priority is the Windows CLI service and browser interface. Linux and
 - [x] Run GUI and CLI HTTP endpoints through the shared core service runtime. GUI configuration and recognition are dispatched to its existing controllers; integration coverage includes configuration persistence and history deduplication. Loopback binding and explicit browser-origin policy now apply to both entry points.
 - [ ] Complete core desktop hotkeys for Linux and macOS and context capture for macOS and native Wayland. Linux X11/Xwayland combination hotkeys support registration; WSLg registration and conflict handling pass, but injected key events did not reach the callback. Modifier-only hotkeys and native Wayland remain unsupported. Linux X11/Xwayland capture has been exercised with a WSLg test window; other X11 desktops remain to be validated.
 - [x] Integrate MiniaudioCapture into the active recording path, including PCM16 format, lifecycle, callback handoff, and error reporting. Device selection remains the platform default until an explicit selector is added.
-- [ ] Keep OS-specific hotkey and text-integration implementations behind the core interfaces, with platform sources selected by CMake rather than platform macros in shared source.
+- [x] Keep OS-specific hotkey, text-integration and selection-revision implementations behind the core interfaces, with platform sources selected by CMake rather than platform macros in shared source.
 - [x] Keep Qt dynamically linked and vcpkg-managed dependencies statically linked with the selected x64-windows-static-md triplet.
 
 ## Headless Service

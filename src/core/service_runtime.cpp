@@ -499,11 +499,8 @@ int zenny::core::runService(const ServiceOptions &options,
                         settings.value("restoreClipboard", true)};
                     auto revised = zenny::core::reviseActiveSelection(
                         reviseSelection, outputOptions);
-                    std::lock_guard lock(resultMutex);
-                    if (revised) {
-                        lastError.clear();
-                    }
-                    else {
+                    if (!revised) {
+                        std::lock_guard lock(resultMutex);
                         lastError = "revision: " + revised.error();
                     }
                 });

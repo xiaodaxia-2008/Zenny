@@ -85,6 +85,10 @@ if(UV_EXECUTABLE)
             ${CMAKE_CURRENT_SOURCE_DIR}/../tests/headless_dependencies_test.py
             $<TARGET_FILE:ZennyHeadless>)
         set_tests_properties(ZennyHeadlessDependencies PROPERTIES SKIP_RETURN_CODE 77)
+        add_test(NAME ZennyBrowserUi COMMAND ${UV_EXECUTABLE} run --script
+            ${CMAKE_CURRENT_SOURCE_DIR}/../tests/browser_ui_test.py
+            $<TARGET_FILE:ZennyHeadless> ${CMAKE_CURRENT_SOURCE_DIR}/..)
+        set_tests_properties(ZennyBrowserUi PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
     endif()
     add_test(NAME ZennyCliOptions COMMAND ${UV_EXECUTABLE} run --script
         ${CMAKE_CURRENT_SOURCE_DIR}/../tests/cli_options_test.py

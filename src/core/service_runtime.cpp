@@ -563,9 +563,52 @@ int zenny::core::runService(const ServiceOptions &options,
             auto addRule = [&](const char *key, const char *fallback,
                                std::optional<std::string> mode,
                                bool isSend = false) {
-                std::string kw = settings.value(key, std::string(fallback));
-                if (!kw.empty()) {
-                    rules.push_back({std::move(kw), std::move(mode), isSend});
+                const std::string raw =
+                    settings.value(key, std::string(fallback));
+                static constexpr std::array<std::string_view, 5> kSeparators = {
+                    ",", "，", "、", ";", "；"};
+                static constexpr std::array<std::string_view, 3> kSpaces = {
+                    " ", "\t", "　"};
+                const auto trimSpaces = [](std::string_view sv) {
+                    while (!sv.empty()) {
+                        bool stripped = false;
+                        for (const auto sp : kSpaces) {
+                            if (sv.starts_with(sp)) {
+                                sv.remove_prefix(sp.size());
+                                stripped = true;
+                            }
+                            if (sv.ends_with(sp)) {
+                                sv.remove_suffix(sp.size());
+                                stripped = true;
+                            }
+                        }
+                        if (!stripped) {
+                            break;
+                        }
+                    }
+                    return sv;
+                };
+                std::size_t pos = 0;
+                const std::string_view view(raw);
+                while (pos <= view.size()) {
+                    std::size_t next = view.size();
+                    std::size_t sepLen = 0;
+                    for (const auto sep : kSeparators) {
+                        if (const auto found = view.find(sep, pos);
+                            found != std::string_view::npos && found < next)
+                        {
+                            next = found;
+                            sepLen = sep.size();
+                        }
+                    }
+                    const auto token = trimSpaces(view.substr(pos, next - pos));
+                    if (!token.empty()) {
+                        rules.push_back({std::string(token), mode, isSend});
+                    }
+                    if (sepLen == 0) {
+                        break;
+                    }
+                    pos = next + sepLen;
                 }
             };
             addRule("voiceStopOcrLlmKeyword", "结束录音并修复", "asr_llm_ocr");

@@ -77,7 +77,7 @@ settings.mode.record,录制,Record
 settings.mode.recording,请按键...,Press key...
 
 settings.keywords.section,语音控制关键词,Voice Control Keywords
-settings.keywords.enable,启用语音控制关键词（识别末尾命中时自动结束）,Enable voice control keywords (auto-stop at end of speech)
+settings.keywords.enable,启用语音控制关键词（多个关键词可用逗号分隔）,Enable voice control keywords (separate multiple keywords with commas)
 settings.keywords.asr,结束并直接插入文本,Stop & Insert Text
 settings.keywords.llm,结束并 AI 整理润色,Stop & AI Polish
 settings.keywords.ocr_llm,结束并 OCR + AI 修复,Stop & OCR + AI Fix

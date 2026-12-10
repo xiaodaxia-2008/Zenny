@@ -17,8 +17,7 @@
         "FETCHCONTENT_UPDATE_DISCONNECTED": "ON",
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/../vcpkg/scripts/buildsystems/vcpkg.cmake",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_POLICY_VERSION_MINIMUM": "3.5",
-        "CMAKE_PREFIX_PATH": "${sourceDir}/../Qt/6.8.3/msvc2022_64"
+        "CMAKE_POLICY_VERSION_MINIMUM": "3.5"
       }
     },
     {
@@ -38,10 +37,7 @@
     {
       "name": "cli",
       "inherits": "release",
-      "binaryDir": "${sourceDir}/build-cli",
-      "cacheVariables": {
-        "ZENNY_BUILD_GUI": "OFF"
-      }
+      "binaryDir": "${sourceDir}/build-cli"
     }
   ]
 }

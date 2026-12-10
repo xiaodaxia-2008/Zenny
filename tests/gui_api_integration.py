@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import socket
 import sqlite3
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,12 @@ temp_root = root / "temp"
 temp_root.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
     directory = Path(temp)
+    melo_fixture = root / "temp/vits-melo-tts-zh_en"
+    bundled_melo = exe.parent / "models/vits-melo-tts-zh_en"
+    test_user_melo = (melo_fixture / "model.onnx").is_file() and not bundled_melo.is_dir()
+    if test_user_melo:
+        shutil.copytree(melo_fixture, directory / "models/vits-melo-tts-zh_en",
+                        copy_function=os.link)
     (directory / "config.json").write_text(json.dumps({
         "settings": {
             "apiServerEnabled": True, "apiServerHost": "127.0.0.1",
@@ -102,6 +109,14 @@ with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
             assert json.loads((directory / "config.json").read_text(encoding="utf-8"))["settings"]["theme"] == "dark"
             state = json.load(opener.open(base + "/api/config", timeout=10))
             assert state["data"]["theme"] == "dark", state
+            if test_user_melo:
+                speech = urllib.request.Request(
+                    base + "/api/speech",
+                    data=json.dumps({"text": "你好", "provider": "melo"}).encode(),
+                    headers={"Content-Type": "application/json"})
+                with opener.open(speech, timeout=120) as synthesized:
+                    assert synthesized.headers.get_content_type() == "audio/wav"
+                    assert synthesized.read(4) == b"RIFF"
             wav = root / "models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/test_wavs/zh.wav"
             if wav.is_file():
                 audio = (b'--test-boundary\r\nContent-Disposition: form-data; '

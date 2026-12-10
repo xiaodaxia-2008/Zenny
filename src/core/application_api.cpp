@@ -39,10 +39,17 @@ bool isJsonContentType(std::string_view contentType)
 }
 
 ApplicationApi::ApplicationApi(ReadState readState, ApplyPatch applyPatch,
-                               ResetConfig resetConfig)
+                               ResetConfig resetConfig,
+                               SearchHistory searchHistory)
     : m_readState(std::move(readState)), m_applyPatch(std::move(applyPatch)),
-      m_resetConfig(std::move(resetConfig))
+      m_resetConfig(std::move(resetConfig)),
+      m_searchHistory(std::move(searchHistory))
 {
+}
+
+void ApplicationApi::setSearchHistory(SearchHistory searchHistory)
+{
+    m_searchHistory = std::move(searchHistory);
 }
 
 ApiResult ApplicationApi::execute(const std::string &operation,
@@ -66,6 +73,12 @@ ApiResult ApplicationApi::execute(const std::string &operation,
             return std::unexpected("reset_config is not available");
         }
         return m_resetConfig();
+    }
+    if (operation == "search_history") {
+        if (!m_searchHistory) {
+            return std::unexpected("search_history is not available");
+        }
+        return m_searchHistory(args);
     }
     return std::unexpected("Unknown operation: " + operation);
 }

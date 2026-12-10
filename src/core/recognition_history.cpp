@@ -144,18 +144,39 @@ std::expected<void, std::string> RecognitionHistory::clear()
 std::expected<std::vector<HistoryEntry>, std::string>
 RecognitionHistory::entries(int offset, int limit) const
 {
+    return search({}, offset, limit);
+}
+
+std::expected<std::vector<HistoryEntry>, std::string>
+RecognitionHistory::search(std::string_view query, int offset, int limit) const
+{
     if (offset < 0 || limit <= 0) {
         return std::unexpected("Invalid history pagination");
     }
     std::scoped_lock lock(m_impl->mutex);
     Statement statement;
     auto *db = m_impl->db;
-    if (sqlite3_prepare_v2(db,
-                           "SELECT id, text, created_at FROM recognitions "
-                           "ORDER BY id DESC LIMIT ? OFFSET ?",
-                           -1, &statement.value, nullptr) != SQLITE_OK ||
-        sqlite3_bind_int(statement.value, 1, limit) != SQLITE_OK ||
-        sqlite3_bind_int(statement.value, 2, offset) != SQLITE_OK)
+    const char *sql = query.empty()
+                          ? "SELECT id, text, created_at FROM recognitions "
+                            "ORDER BY id DESC LIMIT ? OFFSET ?"
+                          : "SELECT id, text, created_at FROM recognitions "
+                            "WHERE instr(lower(text), lower(?)) > 0 "
+                            "ORDER BY id DESC LIMIT ? OFFSET ?";
+    if (sqlite3_prepare_v2(db, sql, -1, &statement.value, nullptr) != SQLITE_OK)
+    {
+        return error(db);
+    }
+    int paramIndex = 1;
+    if (!query.empty()) {
+        if (sqlite3_bind_text(statement.value, paramIndex++, query.data(),
+                              static_cast<int>(query.size()),
+                              SQLITE_TRANSIENT) != SQLITE_OK)
+        {
+            return error(db);
+        }
+    }
+    if (sqlite3_bind_int(statement.value, paramIndex++, limit) != SQLITE_OK ||
+        sqlite3_bind_int(statement.value, paramIndex++, offset) != SQLITE_OK)
     {
         return error(db);
     }

@@ -30,6 +30,8 @@ public:
     std::expected<void, std::string> clear();
     std::expected<std::vector<HistoryEntry>, std::string>
     entries(int offset, int limit) const;
+    std::expected<std::vector<HistoryEntry>, std::string>
+    search(std::string_view query, int offset, int limit) const;
 
 private:
     RecognitionHistory();

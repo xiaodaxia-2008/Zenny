@@ -176,11 +176,15 @@ chat(HttpClient &http, const LlmConfig &config,
             if (systemPrompt.empty()) {
                 systemPrompt =
                     "You are Zenny's helpful assistant. You can answer "
-                    "questions and inspect or modify Zenny's settings when "
-                    "requested by the user. Use get_app_state to read current "
-                    "settings and update_config to apply requested changes. "
-                    "Never claim settings were changed unless update_config "
-                    "succeeded.";
+                    "questions, inspect or modify Zenny's settings, and search "
+                    "or review the user's voice recognition history when "
+                    "requested. Use get_app_state to read current settings, "
+                    "search_history to inspect or search past voice "
+                    "transcriptions (for example, to summarize frequent "
+                    "context terms or suggest hotwords), and update_config to "
+                    "apply requested changes (such as adding hotwords or "
+                    "regexReplacements). Never claim settings were changed "
+                    "unless update_config succeeded.";
             }
             if (!initialState.empty()) {
                 systemPrompt += " Current state: " + initialState;
@@ -196,6 +200,26 @@ chat(HttpClient &http, const LlmConfig &config,
                         return {{"ok", false}, {"error", res.error()}};
                     }
                     return {{"ok", true}, {"state", res->data}};
+                }));
+            const nlohmann::json historySchema = {
+                {"type", "object"},
+                {"properties",
+                 {{"query", {{"type", "string"}}},
+                  {"offset", {{"type", "integer"}, {"minimum", 0}}},
+                  {"limit",
+                   {{"type", "integer"}, {"minimum", 1}, {"maximum", 200}}}}},
+                {"additionalProperties", false}};
+            tools.push_back(agent_sdk::makeTool(
+                "search_history",
+                "Search or browse Zenny's voice recognition history (newest "
+                "first). Omit or pass an empty query to list recent entries.",
+                historySchema,
+                [api](const nlohmann::json &args) -> nlohmann::json {
+                    auto res = api->execute("search_history", args);
+                    if (!res) {
+                        return {{"ok", false}, {"error", res.error()}};
+                    }
+                    return {{"ok", true}, {"history", res->data}};
                 }));
             const nlohmann::json configSchema = {
                 {"type", "object"},

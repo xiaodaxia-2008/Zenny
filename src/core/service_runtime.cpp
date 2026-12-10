@@ -181,6 +181,36 @@ int zenny::core::runService(const ServiceOptions &options,
         if (!history) {
             throw std::runtime_error("Cannot open history: " + history.error());
         }
+        api.setSearchHistory(
+            [&history](const nlohmann::json &args) -> zenny::core::ApiResult {
+                const auto query = args.is_object()
+                                       ? args.value("query", std::string{})
+                                       : std::string{};
+                const int offset =
+                    args.is_object() ? args.value("offset", 0) : 0;
+                const int limit =
+                    args.is_object() ? args.value("limit", 50) : 50;
+                if (offset < 0 || limit < 1 || limit > 200) {
+                    return std::unexpected(
+                        "offset must be >= 0 and limit must be 1..200");
+                }
+                auto entries = (*history)->search(query, offset, limit);
+                if (!entries) {
+                    return std::unexpected(entries.error());
+                }
+                auto rows = nlohmann::json::array();
+                for (const auto &entry : *entries) {
+                    rows.push_back({{"id", entry.id},
+                                    {"text", entry.text},
+                                    {"createdAt", entry.createdAt}});
+                }
+                const auto count = rows.size();
+                return zenny::core::ApiResponse{"Recognition history entries",
+                                                {{"entries", std::move(rows)},
+                                                 {"count", count},
+                                                 {"query", query},
+                                                 {"offset", offset}}};
+            });
         const auto saveHistory = [&](const std::string &text) {
             if (text.empty()) {
                 return;
@@ -2471,6 +2501,7 @@ int zenny::core::runService(const ServiceOptions &options,
                             {
                                 int offset = 0;
                                 int limit = 100;
+                                std::string query;
                                 if (request.method() == http::verb::post) {
                                     if (!isJsonContentType(std::string(
                                             request
@@ -2489,6 +2520,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                             request.body());
                                         offset = args.value("offset", 0);
                                         limit = args.value("limit", 100);
+                                        query =
+                                            args.value("query", std::string{});
                                     }
                                 }
                                 if (response.result() == http::status::ok) {
@@ -2499,8 +2532,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                             "nonnegative and limit must be "
                                             "1..1000");
                                     }
-                                    auto entries =
-                                        (*history)->entries(offset, limit);
+                                    auto entries = (*history)->search(
+                                        query, offset, limit);
                                     if (!entries) {
                                         response.result(
                                             http::status::

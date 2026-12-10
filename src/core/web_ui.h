@@ -104,6 +104,15 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .status{min-height:1.35rem;font-size:.86rem;color:var(--muted);margin:.45rem 0 0}
 .status.ok{color:var(--ok)}
 .status.err{color:var(--danger)}
+.history-toolbar{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-bottom:.85rem}
+.history-toolbar input{flex:1;min-width:180px}
+.history-list{display:flex;flex-direction:column;gap:.65rem;max-height:58vh;overflow:auto}
+.history-item{border:1px solid var(--border);border-radius:var(--radius-sm);padding:.75rem .9rem;background:var(--bg);display:flex;flex-direction:column;gap:.45rem}
+.history-meta{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.82rem;color:var(--muted)}
+.history-text{white-space:pre-wrap;word-break:break-word;line-height:1.5}
+.history-actions{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}
+.history-actions button{padding:.32rem .65rem;font-size:.82rem}
+.history-pager{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.85rem;flex-wrap:wrap}
 progress{width:100%;height:7px;border-radius:999px;overflow:hidden;margin-top:.4rem}
 progress[hidden]{display:none}
 @media(max-width:860px){
@@ -125,10 +134,19 @@ progress[hidden]{display:none}
 <main>
   <div class="tabs" role="tablist">
     <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-tab="chat-tab">AI 对话</button>
+    <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="history-tab">识别历史</button>
     <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="config-tab">配置状态<span class="tab-badge" aria-hidden="true"></span></button>
   </div>
   <section id="chat-tab" class="tab-panel">
     <zenny-chat class="card" style="display:block"></zenny-chat>
+  </section>
+  <section id="history-tab" class="tab-panel" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2>识别历史</h2>
+      </div>
+      <zenny-history></zenny-history>
+    </div>
   </section>
   <section id="config-tab" class="tab-panel" hidden>
     <div class="card">
@@ -447,7 +465,10 @@ class ZennyRecorder extends HTMLElement {
       el('record-' + action).onclick = async () => {
         try {
           const r = await api('/api/recording/' + action, {});
-          if (r.text) document.querySelector('zenny-chat')?.addMessage('user', r.text);
+          if (r.text) {
+            document.querySelector('zenny-chat')?.addMessage('user', r.text);
+            document.querySelector('zenny-history')?.refresh();
+          }
           await this.refresh();
         } catch (e) {
           el('recording').textContent = e.message;
@@ -476,8 +497,185 @@ class ZennyRecorder extends HTMLElement {
     }
   }
 }
+)ZENNY";
+inline constexpr std::string_view webUiScriptTail = R"ZENNY(
+class ZennyHistory extends HTMLElement {
+  connectedCallback() {
+    this.offset = 0;
+    this.limit = 50;
+    this.query = '';
+    this.innerHTML = `
+      <form id="history-search-form" class="history-toolbar">
+        <input id="history-query" type="search" placeholder="搜索识别历史关键词...">
+        <button type="submit">搜索</button>
+        <button id="history-refresh" type="button" class="secondary">刷新</button>
+        <button id="history-clear" type="button" class="danger">清空</button>
+      </form>
+      <div id="history-list" class="history-list"></div>
+      <div class="history-pager">
+        <div class="btn-group">
+          <button id="history-prev" type="button" class="secondary">上一页</button>
+          <button id="history-next" type="button" class="secondary">下一页</button>
+        </div>
+        <div id="history-status" class="status" style="margin:0"></div>
+      </div>`;
+    el('history-search-form').onsubmit = e => {
+      e.preventDefault();
+      this.query = el('history-query').value.trim();
+      this.offset = 0;
+      this.refresh();
+    };
+    el('history-refresh').onclick = () => this.refresh();
+    el('history-prev').onclick = () => {
+      this.offset = Math.max(0, this.offset - this.limit);
+      this.refresh();
+    };
+    el('history-next').onclick = () => {
+      this.offset += this.limit;
+      this.refresh();
+    };
+    el('history-clear').onclick = async () => {
+      if (!confirm('确定要清空所有识别历史吗？')) return;
+      try {
+        await api('/api/history/clear', { confirmed: true });
+        this.offset = 0;
+        await this.refresh();
+        setStatus(el('history-status'), '历史记录已清空', 'ok');
+      } catch (e) {
+        setStatus(el('history-status'), e.message, 'err');
+      }
+    };
+    this.refresh();
+  }
+  async refresh() {
+    try {
+      setStatus(el('history-status'), '正在加载...');
+      const r = await api('/api/history/list', {
+        query: this.query,
+        offset: this.offset,
+        limit: this.limit
+      });
+      const list = el('history-list');
+      list.innerHTML = '';
+      const entries = r.entries || [];
+      if (!entries.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-hint';
+        empty.textContent = this.query ? '未找到匹配的识别记录。' : '暂无识别历史。';
+        list.appendChild(empty);
+      } else {
+        for (const item of entries) {
+          list.appendChild(this.renderItem(item));
+        }
+      }
+      el('history-prev').disabled = this.offset === 0;
+      el('history-next').disabled = entries.length < this.limit;
+      setStatus(el('history-status'), `第 ${Math.floor(this.offset / this.limit) + 1} 页，当前 ${entries.length} 条`);
+    } catch (e) {
+      setStatus(el('history-status'), e.message, 'err');
+    }
+  }
+  renderItem(item) {
+    const card = document.createElement('div');
+    card.className = 'history-item';
+
+    const meta = document.createElement('div');
+    meta.className = 'history-meta';
+    const time = document.createElement('span');
+    const parsedDate = item.createdAt ? new Date(item.createdAt) : null;
+    time.textContent = parsedDate && !Number.isNaN(parsedDate.getTime())
+      ? parsedDate.toLocaleString()
+      : (item.createdAt || '');
+    const idTag = document.createElement('span');
+    idTag.textContent = `#${item.id}`;
+    meta.append(time, idTag);
+
+    const textEl = document.createElement('div');
+    textEl.className = 'history-text';
+    textEl.textContent = item.text || '';
+
+    const actions = document.createElement('div');
+    actions.className = 'history-actions';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'secondary';
+    copyBtn.textContent = '复制';
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(item.text || '');
+        setStatus(el('history-status'), '已复制到剪贴板', 'ok');
+      } catch {
+        setStatus(el('history-status'), '复制失败，请手动选择文本', 'err');
+      }
+    };
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'secondary';
+    editBtn.textContent = '编辑';
+    editBtn.onclick = () => {
+      if (card.querySelector('textarea')) return;
+      const editor = document.createElement('textarea');
+      editor.rows = 3;
+      editor.value = item.text || '';
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.textContent = '保存';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'secondary';
+      cancelBtn.textContent = '取消';
+      const editActions = document.createElement('div');
+      editActions.className = 'history-actions';
+      editActions.append(saveBtn, cancelBtn);
+      textEl.hidden = true;
+      actions.hidden = true;
+      card.append(editor, editActions);
+      cancelBtn.onclick = () => {
+        editor.remove();
+        editActions.remove();
+        textEl.hidden = false;
+        actions.hidden = false;
+      };
+      saveBtn.onclick = async () => {
+        const nextText = editor.value.trim();
+        if (!nextText) {
+          setStatus(el('history-status'), '文本不能为空', 'err');
+          return;
+        }
+        try {
+          await api('/api/history/update', { id: item.id, text: nextText });
+          await this.refresh();
+          setStatus(el('history-status'), '记录已更新', 'ok');
+        } catch (e) {
+          setStatus(el('history-status'), e.message, 'err');
+        }
+      };
+    };
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'secondary';
+    delBtn.textContent = '删除';
+    delBtn.onclick = async () => {
+      try {
+        await api('/api/history/delete', { id: item.id });
+        await this.refresh();
+        setStatus(el('history-status'), '记录已删除', 'ok');
+      } catch (e) {
+        setStatus(el('history-status'), e.message, 'err');
+      }
+    };
+
+    actions.append(copyBtn, editBtn, delBtn);
+    card.append(meta, textEl, actions);
+    return card;
+  }
+}
 
 customElements.define('zenny-chat', ZennyChat);
+customElements.define('zenny-history', ZennyHistory);
 customElements.define('zenny-settings', ZennySettings);
 customElements.define('zenny-provider', ZennyProvider);
 customElements.define('zenny-recorder', ZennyRecorder);
@@ -493,6 +691,9 @@ for (const btn of document.querySelectorAll('.tab-btn')) {
     for (const p of document.querySelectorAll('.tab-panel')) {
       p.hidden = p.id !== btn.dataset.tab;
     }
+    if (btn.dataset.tab === 'history-tab') {
+      document.querySelector('zenny-history')?.refresh();
+    }
   };
 }
 </script>
@@ -501,8 +702,9 @@ for (const btn of document.querySelectorAll('.tab-btn')) {
 
 inline const std::string &webUi()
 {
-    static const std::string html =
-        std::string(webUiHead) + std::string(webUiScript);
+    static const std::string html = std::string(webUiHead) +
+                                    std::string(webUiScript) +
+                                    std::string(webUiScriptTail);
     return html;
 }
 } // namespace zenny::core

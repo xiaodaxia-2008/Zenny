@@ -27,9 +27,12 @@ public:
     using ReadState = std::function<nlohmann::json()>;
     using ApplyPatch = std::function<ApiResult(const nlohmann::json &)>;
     using ResetConfig = std::function<ApiResult()>;
+    using SearchHistory = std::function<ApiResult(const nlohmann::json &)>;
 
     ApplicationApi(ReadState readState, ApplyPatch applyPatch,
-                   ResetConfig resetConfig = {});
+                   ResetConfig resetConfig = {},
+                   SearchHistory searchHistory = {});
+    void setSearchHistory(SearchHistory searchHistory);
     ApiResult execute(const std::string &operation,
                       const nlohmann::json &args) const;
 
@@ -37,6 +40,7 @@ private:
     ReadState m_readState;
     ApplyPatch m_applyPatch;
     ResetConfig m_resetConfig;
+    SearchHistory m_searchHistory;
 };
 
 } // namespace zenny::core

@@ -73,6 +73,11 @@ core::ApiResult dispatchConfig(const std::string &operation,
                     state->done = true;
                 }
                 state->condition.notify_all();
+                if (result && operation == "reset_config" && server) {
+                    QMetaObject::invokeMethod(server,
+                                              &LocalAiApiServer::applySettings,
+                                              Qt::QueuedConnection);
+                }
             },
             Qt::QueuedConnection))
     {

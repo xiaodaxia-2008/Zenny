@@ -115,10 +115,29 @@ core::ApiResult ApplicationService::executeTool(const std::string &name,
         [this] { return getAppState(); },
         [this](const nlohmann::json &patch) { return updateConfig(patch); },
         [this] {
-            return resetAppConfigToDefaults()
-                       ? success("Configuration reset to defaults",
-                                 getAppState())
-                       : failure("Failed to save default configuration");
+            auto *controller = VoicePipelineController::instance();
+            if (controller && controller->stage() != PipelineStage::Idle) {
+                return failure(
+                    "cannot reset settings while the voice pipeline is active");
+            }
+            const bool reloadAsr =
+                controller && controller->isSpeechRecognitionModelLoaded();
+            if (!resetAppConfigToDefaults()) {
+                return failure("Failed to save default configuration");
+            }
+            if (reloadAsr) {
+                controller->loadSpeechRecognitionModel(
+                    appConfig().asrPresets.at(
+                        appConfig().settings.asrProviderId));
+                if (!controller->isSpeechRecognitionModelLoaded()) {
+                    return failure("Configuration reset, but the ASR model "
+                                   "could not be loaded");
+                }
+            }
+            if (controller) {
+                controller->reloadOcrRecognizer();
+            }
+            return success("Configuration reset to defaults", getAppState());
         });
     return api.execute(name, arguments);
 }

@@ -187,6 +187,20 @@ with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
                     assert error.code == expected, error.code
                 else:
                     raise AssertionError("invalid speech request succeeded")
+            reset = urllib.request.Request(
+                base + "/api/config/reset", data=b'{"confirmed":true}',
+                headers={"Content-Type": "application/json"})
+            assert json.load(opener.open(reset, timeout=90))["success"]
+            for _ in range(100):
+                try:
+                    opener.open(base + "/health", timeout=1)
+                except OSError:
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError("GUI service remained enabled after reset")
+            saved = json.loads((directory / "config.json").read_text(encoding="utf-8"))
+            assert not saved["settings"]["apiServerEnabled"]
         finally:
             process.terminate()
             process.wait(timeout=15)

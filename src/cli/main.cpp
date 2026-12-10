@@ -32,6 +32,8 @@ int parseOptions(int argc, char **argv, zenny::core::ServiceOptions &options)
         ->check(CLI::Range(1U, 65535U));
     app.add_option("--host", options.listenAddress,
                    "Loopback listen address (default: 127.0.0.1)");
+    app.add_option("--allow-origin", options.allowedOrigin,
+                   "Allow browser requests from this exact origin");
     app.add_flag("--print-state", options.printState,
                  "Load and print public state, then exit");
     app.add_flag("--validate", options.validateOnly,

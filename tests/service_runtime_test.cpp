@@ -43,6 +43,7 @@ int main(int argc, char **argv)
     options.root = root;
     options.port = 0;
     options.noHotkey = true;
+    options.allowedOrigin = "http://localhost:3000";
     options.modelsDir = std::filesystem::path(argv[1]) / "models";
     std::promise<std::string> transcription;
     auto transcript = transcription.get_future();
@@ -116,6 +117,25 @@ int main(int argc, char **argv)
         ok = response.result() == boost::beast::http::status::ok &&
              nlohmann::json::parse(response.body()).at("data").at("theme") ==
                  "dark";
+        boost::asio::ip::tcp::socket browser(io);
+        browser.connect({boost::asio::ip::make_address("127.0.0.1"), port});
+        const auto preflight =
+            "OPTIONS /api/config HTTP/1.1\r\nHost: 127.0.0.1:" +
+            std::to_string(port) +
+            "\r\nOrigin: "
+            "http://localhost:3000\r\nAccess-Control-Request-Method: "
+            "POST\r\n\r\n";
+        boost::asio::write(browser, boost::asio::buffer(preflight));
+        boost::beast::flat_buffer browserBuffer;
+        boost::beast::http::response<boost::beast::http::string_body>
+            browserResponse;
+        boost::beast::http::read(browser, browserBuffer, browserResponse);
+        ok = ok &&
+             browserResponse.result() ==
+                 boost::beast::http::status::no_content &&
+             browserResponse
+                     [boost::beast::http::field::access_control_allow_origin] ==
+                 "http://localhost:3000";
         boost::asio::ip::tcp::socket update(io);
         update.connect({boost::asio::ip::make_address("127.0.0.1"), port});
         const std::string body = R"({"theme":"light"})";

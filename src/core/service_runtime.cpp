@@ -110,6 +110,17 @@ int zenny::core::runService(const ServiceOptions &options,
     }
 
     try {
+        if (options.allowedOrigin &&
+            (!(options.allowedOrigin->starts_with("http://") ||
+               options.allowedOrigin->starts_with("https://")) ||
+             options.allowedOrigin->find_first_of(
+                 " \t\r\n/?#@*", options.allowedOrigin->find("://") + 3) !=
+                 std::string::npos ||
+             options.allowedOrigin->size() <=
+                 options.allowedOrigin->find("://") + 3))
+        {
+            throw std::invalid_argument("invalid allowed browser origin");
+        }
         const auto configPath = options.configFile.value_or(
             options.root / "zenny-data/config.json");
         const auto historyPath = options.historyFile.value_or(
@@ -375,6 +386,11 @@ int zenny::core::runService(const ServiceOptions &options,
                                 request.find(http::field::origin) !=
                                     request.end() ||
                                 request.find("Sec-Fetch-Site") != request.end();
+                            const auto origin =
+                                std::string(request[http::field::origin]);
+                            const bool allowedBrowser =
+                                options.allowedOrigin &&
+                                origin == *options.allowedOrigin;
                             const auto requestHost =
                                 std::string(request[http::field::host]);
                             const auto apiKey =
@@ -384,7 +400,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                           .value("apiServerApiKey",
                                                  std::string{})
                                     : std::string{};
-                            if (browserOrigin || requestHost.empty() ||
+                            if ((browserOrigin && !allowedBrowser) ||
+                                requestHost.empty() ||
                                 (requestHost != allowedHost &&
                                  requestHost != allowedLocalhost))
                             {
@@ -392,6 +409,22 @@ int zenny::core::runService(const ServiceOptions &options,
                                 result = {{"success", false},
                                           {"message", "browser-origin requests "
                                                       "are not allowed"}};
+                            }
+                            else if (allowedBrowser &&
+                                     request.method() == http::verb::options)
+                            {
+                                response.result(http::status::no_content);
+                                response.set(
+                                    http::field::access_control_allow_origin,
+                                    origin);
+                                response.set(
+                                    http::field::access_control_allow_methods,
+                                    "GET, POST, OPTIONS");
+                                response.set(
+                                    http::field::access_control_allow_headers,
+                                    "Content-Type, Authorization");
+                                response.set(http::field::vary, "Origin");
+                                binaryResponse = true;
                             }
                             else if (!zenny::core::authorizeBearer(
                                          std::string(
@@ -1462,6 +1495,16 @@ int zenny::core::runService(const ServiceOptions &options,
                             response.result(http::status::bad_request);
                             result = {{"success", false},
                                       {"message", e.what()}};
+                        }
+                        if (options.allowedOrigin &&
+                            std::string(request[http::field::origin]) ==
+                                *options.allowedOrigin &&
+                            response.result() != http::status::forbidden)
+                        {
+                            response.set(
+                                http::field::access_control_allow_origin,
+                                *options.allowedOrigin);
+                            response.set(http::field::vary, "Origin");
                         }
                         if (!binaryResponse) {
                             response.body() = result.dump();

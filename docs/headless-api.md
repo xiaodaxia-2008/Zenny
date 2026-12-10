@@ -45,6 +45,12 @@ and waits for active requests to finish (up to their configured request
 timeouts). `--validate` loads and validates configuration without starting the
 server; `--print-state` prints only the public settings view.
 
+Browser access is disabled by default. To allow a web interface hosted at a
+specific origin, start the service with `--allow-origin http://localhost:3000`.
+The value must match the browser's Origin header exactly; the service still
+binds only to a loopback address. An allowed origin can call the configuration
+and other API operations, so select only an origin you control.
+
 On Windows, the configured `triggerHotkey` is registered at startup: one
 press starts microphone capture and another stops it and runs recognition.
 The transcription is available through `/api/recording`; it is not inserted

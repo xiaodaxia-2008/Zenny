@@ -13,7 +13,8 @@ The current priority is the Windows CLI service and browser interface. Linux and
 - [x] Honor Windows recording output clipboard settings, including restoration of preservable formats.
 - [x] Implement the Windows CLI revision shortcut: copy the focused selection, revise it with the configured LLM provider, and paste back only after verifying the same window, control, and selection remain.
 - [x] Verify model download cancellation, staging cleanup and retry against an interrupted transfer.
-- [ ] Validate browser configuration and model flows with a clean installed distribution.
+- [x] Validate browser configuration flows through the automated Chrome test: chat, settings round-trip, revision shortcut field, and LLM provider update with the API key preserved.
+- [ ] Validate model installation flows from a clean installed distribution; the API test covers installation, cancellation, retry, and staging cleanup with local fixtures.
 - [x] Run a clean Windows build and complete test suite: a fresh configure and full rebuild of the Qt application and the headless tree, then the Qt test binary, the opt-in GUI API test, and the full headless suite.
 - [x] Verify proxy and provider compatibility: LLM requests follow the service `HTTP_PROXY`/`HTTPS_PROXY`, and the OpenAI-compatible mock provider covers polish, chat, and model listing.
 - [ ] Document remaining limitations for the MVP: physical hotkey-to-microphone-to-text insertion in a real target application is not yet exercised end to end.
@@ -55,9 +56,9 @@ The current priority is the Windows CLI service and browser interface. Linux and
 
 ## Verification and Completion
 
-- [x] Build the full Qt application and the standalone CLI/headless target from the configured build directories. A clean-directory rebuild remains release validation.
+- [x] Build the full Qt application and the standalone CLI/headless target from the configured build directories, including a clean configure and full rebuild of both trees.
 - [x] Run all existing tests plus the new core API reset test. Socket-level endpoint coverage remains.
-- [ ] Exercise OCR, ASR, TTS, recording, networking, configuration, and UI workflows to confirm behavior is preserved. Automated configuration/headless and core tests pass; hardware/model-dependent workflows remain.
+- [ ] Exercise OCR, ASR, TTS, recording, networking, configuration, and UI workflows to confirm behavior is preserved. Automated OCR, ASR-model, TTS, proxy, browser, configuration, text-input, and selection-revision tests pass; a physical microphone-to-hotkey-to-target-application run remains.
 - [x] Confirm the headless core and executable do not include or link Qt; inspect the executable dependency tree as part of verification.
 - [x] Update user/developer documentation with the current architecture, build instructions, API contract, and remaining platform limitations.
 - [x] Stage changes after successful compilation as required by AGENTS.md. Commit creation remains an explicit release action.

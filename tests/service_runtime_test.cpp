@@ -218,6 +218,29 @@ int main(int argc, char **argv)
         ok = ok && hostResponse.result() == boost::beast::http::status::ok &&
              hostJson.at("text") == "host result" &&
              hostJson.at("language") == "zh" && hostJson.at("duration") == 1.25;
+        boost::asio::ip::tcp::socket failedSpeech(io);
+        failedSpeech.connect(
+            {boost::asio::ip::make_address("127.0.0.1"), port});
+        const std::string badMultipart =
+            "--test\r\nContent-Disposition: form-data; name=\"file\"; "
+            "filename=\"a.wav\"\r\n\r\na\r\n--test--\r\n";
+        const auto failedRequest =
+            "POST /v1/audio/transcriptions HTTP/1.1\r\nHost: 127.0.0.1:" +
+            std::to_string(port) +
+            "\r\nContent-Type: multipart/form-data; "
+            "boundary=test\r\nContent-Length: " +
+            std::to_string(badMultipart.size()) + "\r\n\r\n" + badMultipart;
+        boost::asio::write(failedSpeech, boost::asio::buffer(failedRequest));
+        boost::beast::flat_buffer failedBuffer;
+        boost::beast::http::response<boost::beast::http::string_body>
+            failedResponse;
+        boost::beast::http::read(failedSpeech, failedBuffer, failedResponse);
+        ok = ok &&
+             failedResponse.result() ==
+                 boost::beast::http::status::internal_server_error &&
+             nlohmann::json::parse(failedResponse.body())
+                     .at("error")
+                     .at("message") == "invalid test audio";
         boost::asio::ip::tcp::socket imageSocket(io);
         imageSocket.connect({boost::asio::ip::make_address("127.0.0.1"), port});
         const auto imageRequest =

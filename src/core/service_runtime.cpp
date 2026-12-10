@@ -43,6 +43,15 @@ namespace http = beast::http;
 using tcp = boost::asio::ip::tcp;
 using zenny::core::isJsonContentType;
 
+namespace
+{
+class HostServiceError : public std::runtime_error
+{
+public:
+    using std::runtime_error::runtime_error;
+};
+} // namespace
+
 int zenny::core::runService(const ServiceOptions &options,
                             const std::function<bool()> &stopRequested)
 {
@@ -217,7 +226,7 @@ int zenny::core::runService(const ServiceOptions &options,
                 auto result =
                     options.recognizeImage(image, options.cancellation);
                 if (!result) {
-                    throw std::runtime_error(result.error());
+                    throw HostServiceError(result.error());
                 }
                 return std::move(*result);
             }
@@ -942,7 +951,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                                     file->data,
                                                     options.cancellation);
                                             if (!hostResult) {
-                                                throw std::runtime_error(
+                                                throw HostServiceError(
                                                     hostResult.error());
                                             }
                                             transcript = std::move(*hostResult);
@@ -1490,6 +1499,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                 result = {{"success", false},
                                           {"message", "not found"}};
                             }
+                        }
+                        catch (const HostServiceError &e) {
+                            response.result(
+                                http::status::internal_server_error);
+                            result = {{"error",
+                                       {{"message", e.what()},
+                                        {"type", "server_error"}}}};
                         }
                         catch (const std::exception &e) {
                             response.result(http::status::bad_request);

@@ -46,9 +46,8 @@ zenny-recorder{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}
 .rec-pill.active .rec-dot{background:var(--danger);box-shadow:0 0 0 4px rgba(220,38,38,.2)}
 .rec-pill.active{color:var(--danger);border-color:rgba(220,38,38,.35)}
 main{
-  width:100%;max-width:1280px;margin:1.25rem auto;padding:0 1rem;
-  display:grid;grid-template-columns:minmax(0,1.25fr) minmax(340px,1fr);gap:1.1rem;
-  align-items:start;flex:1;
+  width:100%;max-width:1040px;margin:1.25rem auto;padding:0 1rem;
+  display:flex;flex-direction:column;gap:1rem;flex:1;
 }
 .card{
   background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
@@ -92,6 +91,12 @@ button.secondary{background:var(--surface-2);color:var(--text);border:1px solid 
 button.secondary:hover:not(:disabled){background:var(--border)}
 button.danger{background:var(--danger)}
 button:disabled{opacity:.48;cursor:not-allowed}
+.tabs{display:flex;gap:.5rem;align-items:center}
+.tab-btn{background:var(--surface-2);color:var(--muted);border:1px solid var(--border);padding:.45rem 1rem;border-radius:10px;display:inline-flex;align-items:center;gap:.45rem}
+.tab-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tab-badge{width:8px;height:8px;border-radius:50%;background:#22c55e;display:none}
+.tab-btn.updated .tab-badge{display:inline-block}
+.tab-panel[hidden]{display:none}
 .section-box{border-top:1px solid var(--border);margin-top:1rem;padding-top:.9rem}
 .section-box summary{cursor:pointer;font-weight:650;font-size:1rem;list-style:none;display:flex;align-items:center;justify-content:space-between;margin-bottom:.6rem}
 .section-box summary::-webkit-details-marker{display:none}
@@ -118,17 +123,25 @@ progress[hidden]{display:none}
 </header>
 
 <main>
-  <zenny-chat class="card"></zenny-chat>
-  <div class="card">
-    <div class="card-head">
-      <h2>服务设置</h2>
-    </div>
-    <zenny-settings></zenny-settings>
-    <details class="section-box" open>
-      <summary>当前 LLM 配置</summary>
-      <zenny-provider></zenny-provider>
-    </details>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-tab="chat-tab">AI 对话</button>
+    <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="config-tab">配置状态<span class="tab-badge" aria-hidden="true"></span></button>
   </div>
+  <section id="chat-tab" class="tab-panel">
+    <zenny-chat class="card" style="display:block"></zenny-chat>
+  </section>
+  <section id="config-tab" class="tab-panel" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2>当前配置状态</h2>
+      </div>
+      <zenny-settings></zenny-settings>
+      <details class="section-box" open>
+        <summary>当前 LLM 配置</summary>
+        <zenny-provider></zenny-provider>
+      </details>
+    </div>
+  </section>
 </main>
 
 )ZENNY";
@@ -201,6 +214,10 @@ class ZennyChat extends HTMLElement {
           document.querySelector('zenny-settings')?.load(),
           document.querySelector('zenny-provider')?.load()
         ]);
+        const cfgTab = document.querySelector('[data-tab="config-tab"]');
+        if (cfgTab && !cfgTab.classList.contains('active')) {
+          cfgTab.classList.add('updated');
+        }
       }
       this.history.push({ role: 'assistant', content: r.text });
       this.addMessage('assistant', r.text);
@@ -241,6 +258,10 @@ class ZennySettings extends HTMLElement {
             </select>
           </label>
         </div>
+        <div class="grid-2">
+          <label><span class="lbl">粘贴延迟 (ms)</span><input name="pasteDelayMs" type="number" min="0" max="5000"></label>
+          <label><span class="lbl">浮窗透明度</span><input name="overlayOpacity" type="number" min="0.1" max="1" step="0.05"></label>
+        </div>
         <label class="check"><input type="checkbox" name="useClipboard">使用剪贴板粘贴</label>
         <label class="check"><input type="checkbox" name="copyToClipboard">保留结果在剪贴板</label>
         <label class="check"><input type="checkbox" name="restoreClipboard">粘贴后恢复剪贴板</label>
@@ -279,9 +300,11 @@ class ZennySettings extends HTMLElement {
         if (!field.name) continue;
         data[field.name] = field.type === 'checkbox'
           ? field.checked
-          : field.name === 'hotwords'
-            ? field.value.split('\n').map(x => x.trim()).filter(Boolean)
-            : field.value;
+          : field.type === 'number'
+            ? Number(field.value)
+            : field.name === 'hotwords'
+              ? field.value.split('\n').map(x => x.trim()).filter(Boolean)
+              : field.value;
       }
       try {
         await api('/api/config', data);
@@ -444,6 +467,20 @@ customElements.define('zenny-chat', ZennyChat);
 customElements.define('zenny-settings', ZennySettings);
 customElements.define('zenny-provider', ZennyProvider);
 customElements.define('zenny-recorder', ZennyRecorder);
+
+for (const btn of document.querySelectorAll('.tab-btn')) {
+  btn.onclick = () => {
+    for (const b of document.querySelectorAll('.tab-btn')) {
+      const active = b === btn;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+    }
+    btn.classList.remove('updated');
+    for (const p of document.querySelectorAll('.tab-panel')) {
+      p.hidden = p.id !== btn.dataset.tab;
+    }
+  };
+}
 </script>
 </body>
 </html>)ZENNY";

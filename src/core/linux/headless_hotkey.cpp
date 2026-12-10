@@ -31,15 +31,20 @@ std::uint32_t keySymbol(const std::string &key)
         }
     }
     constexpr std::array keys{
-        std::pair{"SPACE", 0x20},       std::pair{"ENTER", 0xff0d},
-        std::pair{"RETURN", 0xff0d},    std::pair{"TAB", 0xff09},
-        std::pair{"ESC", 0xff1b},       std::pair{"ESCAPE", 0xff1b},
-        std::pair{"BACKSPACE", 0xff08}, std::pair{"DELETE", 0xffff},
-        std::pair{"INSERT", 0xff63},    std::pair{"HOME", 0xff50},
-        std::pair{"END", 0xff57},       std::pair{"PAGEUP", 0xff55},
-        std::pair{"PAGEDOWN", 0xff56},  std::pair{"LEFT", 0xff51},
-        std::pair{"UP", 0xff52},        std::pair{"RIGHT", 0xff53},
-        std::pair{"DOWN", 0xff54}};
+        std::pair{"SPACE", 0x20},       std::pair{"空格", 0x20},
+        std::pair{"ENTER", 0xff0d},     std::pair{"RETURN", 0xff0d},
+        std::pair{"回车", 0xff0d},      std::pair{"TAB", 0xff09},
+        std::pair{"制表符", 0xff09},    std::pair{"ESC", 0xff1b},
+        std::pair{"ESCAPE", 0xff1b},    std::pair{"退出", 0xff1b},
+        std::pair{"BACKSPACE", 0xff08}, std::pair{"退格", 0xff08},
+        std::pair{"DELETE", 0xffff},    std::pair{"删除", 0xffff},
+        std::pair{"INSERT", 0xff63},    std::pair{"插入", 0xff63},
+        std::pair{"HOME", 0xff50},      std::pair{"END", 0xff57},
+        std::pair{"PAGEUP", 0xff55},    std::pair{"PAGEDOWN", 0xff56},
+        std::pair{"LEFT", 0xff51},      std::pair{"左", 0xff51},
+        std::pair{"UP", 0xff52},        std::pair{"上", 0xff52},
+        std::pair{"RIGHT", 0xff53},     std::pair{"右", 0xff53},
+        std::pair{"DOWN", 0xff54},      std::pair{"下", 0xff54}};
     for (auto [name, value] : keys) {
         if (key == name) {
             return value;

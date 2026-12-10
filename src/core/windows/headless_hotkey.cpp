@@ -87,25 +87,25 @@ UINT shortcutKey(const std::string &name)
             return VK_F1 + number - 1;
         }
     }
-    if (name == "SPACE") {
+    if (name == "SPACE" || name == "空格") {
         return VK_SPACE;
     }
-    if (name == "ENTER" || name == "RETURN") {
+    if (name == "ENTER" || name == "RETURN" || name == "回车") {
         return VK_RETURN;
     }
-    if (name == "TAB") {
+    if (name == "TAB" || name == "制表符") {
         return VK_TAB;
     }
-    if (name == "ESC" || name == "ESCAPE") {
+    if (name == "ESC" || name == "ESCAPE" || name == "退出") {
         return VK_ESCAPE;
     }
-    if (name == "BACKSPACE") {
+    if (name == "BACKSPACE" || name == "退格") {
         return VK_BACK;
     }
-    if (name == "DELETE" || name == "DEL") {
+    if (name == "DELETE" || name == "DEL" || name == "删除") {
         return VK_DELETE;
     }
-    if (name == "INSERT" || name == "INS") {
+    if (name == "INSERT" || name == "INS" || name == "插入") {
         return VK_INSERT;
     }
     if (name == "HOME") {
@@ -120,16 +120,16 @@ UINT shortcutKey(const std::string &name)
     if (name == "PAGEDOWN" || name == "PGDOWN") {
         return VK_NEXT;
     }
-    if (name == "LEFT") {
+    if (name == "LEFT" || name == "左") {
         return VK_LEFT;
     }
-    if (name == "RIGHT") {
+    if (name == "RIGHT" || name == "右") {
         return VK_RIGHT;
     }
-    if (name == "UP") {
+    if (name == "UP" || name == "上") {
         return VK_UP;
     }
-    if (name == "DOWN") {
+    if (name == "DOWN" || name == "下") {
         return VK_DOWN;
     }
     return 0;

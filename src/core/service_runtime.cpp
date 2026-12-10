@@ -57,6 +57,10 @@ class HostServiceError : public std::runtime_error
 public:
     using std::runtime_error::runtime_error;
 };
+
+struct IdleSocketClose
+{
+};
 } // namespace
 
 int zenny::core::runService(const ServiceOptions &options,
@@ -808,13 +812,28 @@ int zenny::core::runService(const ServiceOptions &options,
                         stream.socket().non_blocking(true);
                         const auto deadline = std::chrono::steady_clock::now() +
                                               std::chrono::seconds(5);
+                        bool receivedAnyBytes = false;
+                        bool idleClosed = false;
                         while (!parser.complete()) {
                             if (std::chrono::steady_clock::now() >= deadline) {
+                                if (!receivedAnyBytes) {
+                                    idleClosed = true;
+                                    break;
+                                }
                                 throw std::runtime_error("request timed out");
                             }
                             beast::error_code readError;
                             const auto size = stream.read_some(
                                 boost::asio::buffer(buffer), readError);
+                            if (size > 0) {
+                                receivedAnyBytes = true;
+                            }
+                            if (readError == boost::asio::error::eof &&
+                                !receivedAnyBytes)
+                            {
+                                idleClosed = true;
+                                break;
+                            }
                             if (readError == boost::asio::error::would_block ||
                                 readError == boost::asio::error::try_again)
                             {
@@ -828,6 +847,12 @@ int zenny::core::runService(const ServiceOptions &options,
                             const auto parsed =
                                 parser.append({buffer.data(), size});
                             if (!parsed) {
+                                if (idleClosed) {
+                                    beast::error_code ec;
+                                    stream.socket().shutdown(
+                                        tcp::socket::shutdown_both, ec);
+                                    throw IdleSocketClose{};
+                                }
                                 stream.socket().non_blocking(false);
                                 http::response<http::string_body> response{
                                     http::status::bad_request, 11};
@@ -841,6 +866,12 @@ int zenny::core::runService(const ServiceOptions &options,
                                 http::write(stream, response);
                                 throw std::runtime_error(parsed.error());
                             }
+                        }
+                        if (idleClosed) {
+                            beast::error_code ec;
+                            stream.socket().shutdown(tcp::socket::shutdown_both,
+                                                     ec);
+                            throw IdleSocketClose{};
                         }
                         stream.socket().non_blocking(false);
                         const auto &request = parser.request();
@@ -2350,6 +2381,8 @@ int zenny::core::runService(const ServiceOptions &options,
                         beast::error_code ec;
                         stream.socket().shutdown(tcp::socket::shutdown_both,
                                                  ec);
+                    }
+                    catch (const IdleSocketClose &) {
                     }
                     catch (const std::exception &e) {
                         std::cerr << "request failed: " << e.what() << '\n';

@@ -271,6 +271,7 @@ class ZennySettings extends HTMLElement {
         <label class="check"><input type="checkbox" name="copyToClipboard">保留结果在剪贴板</label>
         <label class="check"><input type="checkbox" name="restoreClipboard">粘贴后恢复剪贴板</label>
         <label><span class="lbl">热词（每行一个）</span><textarea name="hotwords" rows="3"></textarea></label>
+        <label><span class="lbl">正则替换规则（每行一条：正则 => 替换文本）</span><textarea name="regexReplacements" rows="3" placeholder="[Cc]\s*加\s*加 => C++"></textarea></label>
         <div class="grid-2">
           <label><span class="lbl">语音合成</span>
             <select name="ttsProvider">
@@ -300,18 +301,24 @@ class ZennySettings extends HTMLElement {
     };
     form.onsubmit = async e => {
       e.preventDefault();
-      const data = {};
-      for (const field of form.elements) {
-        if (!field.name) continue;
-        data[field.name] = field.type === 'checkbox'
-          ? field.checked
-          : field.type === 'number'
-            ? Number(field.value)
-            : field.name === 'hotwords'
-              ? field.value.split('\n').map(x => x.trim()).filter(Boolean)
-              : field.value;
-      }
       try {
+        const data = {};
+        for (const field of form.elements) {
+          if (!field.name) continue;
+          data[field.name] = field.type === 'checkbox'
+            ? field.checked
+            : field.type === 'number'
+              ? Number(field.value)
+              : field.name === 'hotwords'
+                ? field.value.split('\n').map(x => x.trim()).filter(Boolean)
+                : field.name === 'regexReplacements'
+                  ? field.value.split('\n').map(x => x.trim()).filter(Boolean).map(line => {
+                      const sep = line.indexOf('=>');
+                      if (sep < 0) throw new Error('正则替换格式应为：正则 => 替换文本');
+                      return { pattern: line.slice(0, sep).trim(), replacement: line.slice(sep + 2).replace(/^\s+/, '') };
+                    })
+                  : field.value;
+        }
         await api('/api/config', data);
         setStatus(el('settings-status'), '设置已保存', 'ok');
         await document.querySelector('zenny-provider')?.load();
@@ -346,7 +353,9 @@ class ZennySettings extends HTMLElement {
         }
         field.value = field.name === 'hotwords'
           ? (s.hotwords || []).join('\n')
-          : (field.name === 'activeMode' && s.activeMode === 'asr' ? 'asr_only' : s[field.name] ?? '');
+          : field.name === 'regexReplacements'
+            ? (s.regexReplacements || []).map(r => `${r.pattern} => ${r.replacement}`).join('\n')
+            : (field.name === 'activeMode' && s.activeMode === 'asr' ? 'asr_only' : s[field.name] ?? '');
       }
       setStatus(el('settings-status'), '');
     } catch (e) {

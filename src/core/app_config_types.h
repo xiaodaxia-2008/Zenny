@@ -1,5 +1,6 @@
 #pragma once
 
+#include "text_filter.h"
 #include <cstdint>
 #include <map>
 #include <string>
@@ -90,6 +91,7 @@ struct AppSettings
     std::string theme = "system";
     bool startMinimized = false;
     std::vector<std::string> hotwords;
+    std::vector<core::RegexReplacementRule> regexReplacements;
     std::string asrProviderId;
     std::string ocrProviderId;
     std::string llmProviderId;

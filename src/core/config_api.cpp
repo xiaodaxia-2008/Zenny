@@ -1,5 +1,6 @@
 #include "config_api.h"
 #include <cmath>
+#include <regex>
 #include <set>
 #include <utility>
 
@@ -46,6 +47,14 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("overlayOpacity", settings.overlayOpacity);
     assign("asrProviderId", settings.asrProviderId);
     assign("hotwords", settings.hotwords);
+    if (const auto it = patch.find("regexReplacements"); it != patch.end()) {
+        settings.regexReplacements.clear();
+        for (const auto &item : *it) {
+            settings.regexReplacements.push_back(
+                {item.at("pattern").get<std::string>(),
+                 item.at("replacement").get<std::string>()});
+        }
+    }
     assign("llmProviderId", settings.llmProviderId);
     assign("llmSystemPrompt", settings.llmSystemPrompt);
     assign("llmUserPrompt", settings.llmUserPrompt);
@@ -107,6 +116,39 @@ validateConfigPatch(const nlohmann::json &patch)
                 {
                     return fail("each hotword must be a single-line string of "
                                 "at most 256 bytes");
+                }
+            }
+        }
+        else if (key == "regexReplacements") {
+            if (!value.is_array() || value.size() > 200) {
+                return fail(
+                    "regexReplacements must be an array of at most 200 rules");
+            }
+            for (const auto &item : value) {
+                if (!item.is_object() || !item.contains("pattern") ||
+                    !item.contains("replacement") ||
+                    !item.at("pattern").is_string() ||
+                    !item.at("replacement").is_string())
+                {
+                    return fail("each regex replacement rule must have string "
+                                "pattern and replacement");
+                }
+                const auto &pattern =
+                    item.at("pattern").get_ref<const std::string &>();
+                const auto &replacement =
+                    item.at("replacement").get_ref<const std::string &>();
+                if (pattern.empty() || pattern.size() > 512 ||
+                    replacement.size() > 512)
+                {
+                    return fail("regex pattern must be 1..512 bytes and "
+                                "replacement at most 512 bytes");
+                }
+                try {
+                    (void)std::regex(pattern, std::regex_constants::ECMAScript);
+                }
+                catch (const std::regex_error &error) {
+                    return fail(std::string("invalid regex '") + pattern +
+                                "': " + error.what());
                 }
             }
         }

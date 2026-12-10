@@ -344,4 +344,28 @@ std::string extractEnglishWords(std::string_view text)
     }
     return output;
 }
+
+std::expected<std::string, std::string>
+applyRegexReplacements(std::string_view text,
+                       const std::vector<RegexReplacementRule> &rules)
+{
+    if (text.empty() || rules.empty()) {
+        return std::string(text);
+    }
+    std::string output(text);
+    for (const auto &rule : rules) {
+        if (rule.pattern.empty()) {
+            continue;
+        }
+        try {
+            const std::regex re(rule.pattern, std::regex_constants::ECMAScript);
+            output = std::regex_replace(output, re, rule.replacement);
+        }
+        catch (const std::regex_error &error) {
+            return std::unexpected(std::string("invalid regex '") +
+                                   rule.pattern + "': " + error.what());
+        }
+    }
+    return output;
+}
 } // namespace zenny::core

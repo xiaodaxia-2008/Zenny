@@ -230,7 +230,16 @@ chat(HttpClient &http, const LlmConfig &config,
                    {{"type", "string"}, {"enum", {"edge", "melo"}}}},
                   {"ttsEdgeVoice", {{"type", "string"}}},
                   {"hotwords",
-                   {{"type", "array"}, {"items", {{"type", "string"}}}}}}},
+                   {{"type", "array"}, {"items", {{"type", "string"}}}}},
+                  {"regexReplacements",
+                   {{"type", "array"},
+                    {"items",
+                     {{"type", "object"},
+                      {"properties",
+                       {{"pattern", {{"type", "string"}}},
+                        {"replacement", {{"type", "string"}}}}},
+                      {"required", {"pattern", "replacement"}},
+                      {"additionalProperties", false}}}}}}},
                 {"additionalProperties", false}};
             tools.push_back(agent_sdk::makeTool(
                 "update_config",
@@ -269,6 +278,7 @@ chat(HttpClient &http, const LlmConfig &config,
         }
         return ChatResult{std::move(text), configUpdated};
     }
+
     catch (const std::exception &error) {
         return std::unexpected(std::string("LLM response error: ") +
                                error.what());

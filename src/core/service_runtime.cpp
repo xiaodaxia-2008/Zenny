@@ -434,6 +434,42 @@ int zenny::core::runService(const ServiceOptions &options,
         std::mutex resultMutex;
         std::string lastText;
         std::string lastError;
+        const auto applyConfiguredRegex = [&](std::string &value,
+                                              std::string &warningOut) {
+            if (value.empty()) {
+                return;
+            }
+            const auto rulesJson = store.state().value("regexReplacements",
+                                                       nlohmann::json::array());
+            if (!rulesJson.is_array() || rulesJson.empty()) {
+                return;
+            }
+            std::vector<zenny::core::RegexReplacementRule> rules;
+            for (const auto &item : rulesJson) {
+                if (item.is_object() && item.contains("pattern") &&
+                    item.contains("replacement") &&
+                    item.at("pattern").is_string() &&
+                    item.at("replacement").is_string())
+                {
+                    rules.push_back(
+                        {item.at("pattern").get<std::string>(),
+                         item.at("replacement").get<std::string>()});
+                }
+            }
+            if (rules.empty()) {
+                return;
+            }
+            auto replaced = zenny::core::applyRegexReplacements(value, rules);
+            if (replaced) {
+                value = std::move(*replaced);
+            }
+            else {
+                if (!warningOut.empty()) {
+                    warningOut += "; ";
+                }
+                warningOut += "regex: " + replaced.error();
+            }
+        };
         auto finishRecording = [&](const std::function<void(std::string_view)>
                                        &onStage = {},
                                    std::optional<std::string> modeOverride =
@@ -479,6 +515,7 @@ int zenny::core::runService(const ServiceOptions &options,
                     text = ensureAsr().transcribePcm(*samples, 16000);
                 }
                 std::string warning;
+                applyConfiguredRegex(text, warning);
                 const auto document = store.document();
                 const auto &settings = document.at("settings");
                 const auto mode =
@@ -551,6 +588,7 @@ int zenny::core::runService(const ServiceOptions &options,
                         }
                         if (!polished->text.empty()) {
                             text = std::move(polished->text);
+                            applyConfiguredRegex(text, warning);
                         }
                     }
                     catch (const std::exception &error) {
@@ -906,15 +944,19 @@ int zenny::core::runService(const ServiceOptions &options,
                         if (auto started = startRecording([&, icon](
                                                               std::string_view
                                                                   partial) {
-                                showOverlay(icon, std::string(partial), true);
+                                std::string displayText(partial);
+                                std::string ignoredWarning;
+                                applyConfiguredRegex(displayText,
+                                                     ignoredWarning);
+                                showOverlay(icon, displayText, true);
                                 if (!options.insertText) {
                                     std::lock_guard streamLock(
                                         streamedTextMutex);
                                     if (zenny::core::
                                             replaceStreamedTextInActiveWindow(
-                                                streamedText, partial, {}))
+                                                streamedText, displayText, {}))
                                     {
-                                        streamedText = std::string(partial);
+                                        streamedText = displayText;
                                     }
                                 }
                             });

@@ -102,7 +102,7 @@ add_executable(Zenny WIN32
 )
 
 qt_add_translations(Zenny
-    TS_FILES ${PROJECT_SOURCE_DIR}/src/Zenny_zh.ts
+    TS_FILES Zenny_zh.ts
     LUPDATE_OPTIONS -no-obsolete
 )
 

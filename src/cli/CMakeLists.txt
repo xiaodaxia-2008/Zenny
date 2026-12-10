@@ -3,6 +3,7 @@ find_package(Boost REQUIRED COMPONENTS system)
 
 add_executable(ZennyCLI main.cpp)
 if(WIN32)
+    target_sources(ZennyCLI PRIVATE ../gui/resources/misc/app.rc)
     target_link_libraries(ZennyCLI PRIVATE user32)
 endif()
 target_link_libraries(ZennyCLI PRIVATE zenny_core Boost::system

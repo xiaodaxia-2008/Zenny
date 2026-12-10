@@ -19,6 +19,7 @@
 #include "core/screen_capture.h"
 #include "core/selection_revision.h"
 #include "core/speaker_embedding.h"
+#include "core/system_tray.h"
 #include "core/text_filter.h"
 #include "core/tts_service.h"
 #include "core/voice_overlay.h"
@@ -1040,6 +1041,14 @@ int zenny::core::runService(const ServiceOptions &options,
         refreshModeHotkey();
         refreshRevisionHotkey();
         refreshStopHotkeys();
+        std::atomic_bool trayExitRequested = false;
+        auto systemTray =
+            options.noHotkey ? nullptr : zenny::core::createSystemTray();
+        if (systemTray) {
+            const std::string webUiUrl = "http://" + allowedHost + "/ui";
+            systemTray->start("ZennyCLI", webUiUrl,
+                              {[&] { trayExitRequested = true; }});
+        }
         if (options.onListening) {
             options.onListening(actualPort);
         }
@@ -1065,7 +1074,7 @@ int zenny::core::runService(const ServiceOptions &options,
                       << "  selection revision:   "
                       << formatShortcut("revisionHotkey") << std::endl;
         }
-        while (!stopRequested()) {
+        while (!stopRequested() && !trayExitRequested.load()) {
             refreshHotkey();
             refreshModeHotkey();
             refreshRevisionHotkey();
@@ -2704,6 +2713,9 @@ int zenny::core::runService(const ServiceOptions &options,
         }
         beast::error_code ignored;
         acceptor.close(ignored);
+        if (systemTray) {
+            systemTray->stop();
+        }
         stopStreamWorker();
         if (hotkey) {
             hotkey->stop();

@@ -233,6 +233,7 @@ int zenny::core::runService(const ServiceOptions &options,
 
         std::vector<Worker> workers;
         std::mutex asrMutex;
+        std::atomic_bool asrLoaded{false};
         std::unique_ptr<zenny::core::AsrService> asrService;
         bool hostStreamActive = false;
         std::size_t hostStreamBytes = 0;
@@ -266,9 +267,11 @@ int zenny::core::runService(const ServiceOptions &options,
                     zenny::core::asrConfigFromJson(config, models));
                 asrService = std::move(next);
                 asrConfig = signature;
+                asrLoaded = true;
             }
             return *asrService;
         };
+        std::jthread asrWarmupThread;
         std::mutex speakerMutex;
         std::unique_ptr<zenny::core::SpeakerEmbedding> speaker;
         zenny::core::OcrModelCache ocrService;
@@ -943,6 +946,12 @@ int zenny::core::runService(const ServiceOptions &options,
                         const auto mode = store.state().value(
                             "activeMode", std::string("asr_only"));
                         const auto icon = modeIcon(mode);
+                        showOverlay(
+                            icon,
+                            (!options.transcribeAudio && !asrLoaded.load())
+                                ? "Loading model..."
+                                : "Recording...",
+                            true);
                         {
                             std::lock_guard streamLock(streamedTextMutex);
                             streamedText.clear();
@@ -1078,6 +1087,19 @@ int zenny::core::runService(const ServiceOptions &options,
                       << formatShortcut("modeSwitchHotkey") << '\n'
                       << "  selection revision:   "
                       << formatShortcut("revisionHotkey") << std::endl;
+        }
+        if (!options.transcribeAudio && !options.noHotkey) {
+            asrWarmupThread = std::jthread([&] {
+                try {
+                    std::lock_guard lock(asrMutex);
+                    (void)ensureAsr();
+                    std::cout << "[asr] Model preloaded" << std::endl;
+                }
+                catch (const std::exception &e) {
+                    std::cerr << "[asr] Model preload skipped: " << e.what()
+                              << std::endl;
+                }
+            });
         }
         while (!stopRequested() && !trayExitRequested.load()) {
             refreshHotkey();
@@ -2741,6 +2763,9 @@ int zenny::core::runService(const ServiceOptions &options,
         }
         for (auto &worker : workers) {
             worker.thread.join();
+        }
+        if (asrWarmupThread.joinable()) {
+            asrWarmupThread.join();
         }
         if (recording.recording()) {
             (void)recording.stop();

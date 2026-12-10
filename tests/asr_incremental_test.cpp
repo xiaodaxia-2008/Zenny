@@ -1,4 +1,4 @@
-#include "../src/cli/asr_config.h"
+#include "../src/core/asr_config_json.h"
 #include "../src/core/asr_incremental.h"
 #include "../src/core/asr_service.h"
 
@@ -18,7 +18,7 @@ int main(int argc, char **argv)
     std::ifstream configFile(root / "resources/misc/config.json");
     nlohmann::json config = nlohmann::json::parse(configFile);
     auto offlineConfig =
-        zenny::headless::asrConfigFromJson(config, root / "models");
+        zenny::core::asrConfigFromJson(config, root / "models");
     if (argc == 4) {
         const auto vadPath = std::filesystem::u8path(argv[3]) /
                              "sherpa-onnx-silero-vad" / "silero_vad.onnx";
@@ -67,7 +67,7 @@ int main(int argc, char **argv)
     if (argc == 4) {
         config["settings"]["asrProviderId"] =
             "streaming-paraformer-bilingual-zh-en-punct-int8";
-        zenny::core::AsrService online(zenny::headless::asrConfigFromJson(
+        zenny::core::AsrService online(zenny::core::asrConfigFromJson(
             config, std::filesystem::u8path(argv[3])));
         std::vector<std::int16_t> upsampled;
         upsampled.reserve(stereo.size() * 3);

@@ -312,9 +312,28 @@ int zenny::core::runService(const ServiceOptions &options,
         };
         bool recordingStreamActive = false;
         std::string lastPartialText;
+        std::mutex streamQueueMutex;
+        std::condition_variable streamQueueCv;
+        std::vector<std::int16_t> streamPendingSamples;
+        bool streamQueueStopping = false;
+        std::thread streamWorker;
+        const auto stopStreamWorker = [&] {
+            {
+                std::lock_guard queueLock(streamQueueMutex);
+                streamQueueStopping = true;
+            }
+            streamQueueCv.notify_all();
+            if (streamWorker.joinable()) {
+                streamWorker.join();
+            }
+            std::lock_guard queueLock(streamQueueMutex);
+            streamPendingSamples.clear();
+            streamQueueStopping = false;
+        };
         auto startRecording =
             [&](std::function<void(std::string_view)> onPartialText = {})
             -> std::expected<void, std::string> {
+            stopStreamWorker();
             std::lock_guard lock(recordingMutex);
             if (recording.recording()) {
                 return std::unexpected("already recording");
@@ -339,18 +358,41 @@ int zenny::core::runService(const ServiceOptions &options,
                         recordingStreamActive = true;
                         recOptions.retainSamples = false;
                         recOptions.onSamples =
-                            [&, onPartialText = std::move(onPartialText)](
-                                std::span<const std::int16_t> samples) {
+                            [&](std::span<const std::int16_t> samples) {
+                                std::lock_guard queueLock(streamQueueMutex);
+                                streamPendingSamples.insert(
+                                    streamPendingSamples.end(), samples.begin(),
+                                    samples.end());
+                                streamQueueCv.notify_one();
+                            };
+                        streamWorker = std::thread([&,
+                                                    onPartialText = std::move(
+                                                        onPartialText)] {
+                            std::vector<std::int16_t> chunk;
+                            while (true) {
+                                {
+                                    std::unique_lock queueLock(
+                                        streamQueueMutex);
+                                    streamQueueCv.wait(queueLock, [&] {
+                                        return streamQueueStopping ||
+                                               !streamPendingSamples.empty();
+                                    });
+                                    if (streamPendingSamples.empty() &&
+                                        streamQueueStopping)
+                                    {
+                                        break;
+                                    }
+                                    chunk.swap(streamPendingSamples);
+                                }
                                 std::string partial;
                                 {
                                     std::lock_guard asrLock(asrMutex);
-                                    if (!asrService ||
-                                        !asrService->streaming()) {
-                                        return;
+                                    if (asrService && asrService->streaming()) {
+                                        partial = asrService->acceptStream(
+                                            chunk, 16000, 1);
                                     }
-                                    partial = asrService->acceptStream(
-                                        samples, 16000, 1);
                                 }
+                                chunk.clear();
                                 if (!partial.empty() &&
                                     partial != lastPartialText)
                                 {
@@ -359,10 +401,12 @@ int zenny::core::runService(const ServiceOptions &options,
                                         onPartialText(partial);
                                     }
                                 }
-                            };
+                            }
+                        });
                     }
                 }
                 catch (const std::exception &e) {
+                    stopStreamWorker();
                     if (recordingStreamActive && asrService &&
                         asrService->streaming())
                     {
@@ -375,6 +419,7 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             auto started = recording.start(std::move(recOptions));
             if (!started) {
+                stopStreamWorker();
                 if (recordingStreamActive) {
                     std::lock_guard asrLock(asrMutex);
                     if (asrService && asrService->streaming()) {
@@ -397,6 +442,7 @@ int zenny::core::runService(const ServiceOptions &options,
             const bool wasStreaming = recordingStreamActive;
             recordingStreamActive = false;
             auto samples = recording.stop();
+            stopStreamWorker();
             releaseRecording();
             if (!samples) {
                 if (wasStreaming) {
@@ -732,6 +778,8 @@ int zenny::core::runService(const ServiceOptions &options,
                 std::cout << "[voice] Recording stopped (" << mode
                           << "), recognizing..." << std::endl;
                 showOverlay(icon, "Recognizing...", true);
+                // Capture the tail of the final syllable before closing mic.
+                std::this_thread::sleep_for(std::chrono::milliseconds(150));
                 const auto error = finishRecording(
                     [&](std::string_view stage) {
                         std::cout << "[voice] " << stage << std::endl;
@@ -2614,6 +2662,7 @@ int zenny::core::runService(const ServiceOptions &options,
         }
         beast::error_code ignored;
         acceptor.close(ignored);
+        stopStreamWorker();
         if (hotkey) {
             hotkey->stop();
         }

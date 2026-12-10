@@ -311,7 +311,9 @@ std::string AsrService::finishStream()
         throw std::runtime_error("no active streaming session");
     }
     const int rate = m_impl->streamRate ? m_impl->streamRate : 16000;
-    const std::vector<float> silence(static_cast<std::size_t>(rate / 2), 0.0F);
+    // Feed 1s of trailing silence so streaming models flush their lookahead
+    // window and do not drop the final syllable.
+    const std::vector<float> silence(static_cast<std::size_t>(rate), 0.0F);
     SherpaOnnxOnlineStreamAcceptWaveform(m_impl->stream, rate, silence.data(),
                                          static_cast<int32_t>(silence.size()));
     SherpaOnnxOnlineStreamInputFinished(m_impl->stream);

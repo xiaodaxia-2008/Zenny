@@ -1,24 +1,451 @@
 #pragma once
+#include <string>
 #include <string_view>
 
 namespace zenny::core
 {
-inline constexpr std::string_view webUi = R"ZENNY(<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zenny</title>
+inline constexpr std::string_view webUiHead = R"ZENNY(<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zenny — 语音服务与 AI 对话</title>
 <style>
-:root{font:16px system-ui,sans-serif;color:#18243b;background:#f1f4f9}body{margin:0}header{background:#203e70;color:white;padding:1rem 5vw}main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr);gap:1rem;max-width:1200px;margin:1.5rem auto;padding:0 1rem}section{background:white;border-radius:12px;padding:1.2rem;box-shadow:0 2px 15px #1c355612}h1,h2{margin:0 0 1rem}#messages{height:45vh;overflow:auto;border:1px solid #d5dce8;border-radius:8px;padding:.7rem;white-space:pre-wrap}.msg{padding:.7rem;margin:.4rem 0;border-radius:8px;background:#eef3fa}.user{background:#e1ecff}textarea,input,select{box-sizing:border-box;width:100%;padding:.55rem;border:1px solid #b7c5d7;border-radius:6px;font:inherit}textarea{resize:vertical}label{display:block;margin:.75rem 0}button{background:#285aa3;color:white;border:0;border-radius:6px;padding:.6rem 1rem;font:inherit;cursor:pointer}button:disabled{opacity:.5}.row{display:flex;gap:.5rem;align-items:center}.row input[type=checkbox]{width:auto}#status{min-height:1.5rem;color:#9b332d}@media(max-width:760px){main{grid-template-columns:1fr}#messages{height:35vh}}
-</style></head><body><header><h1>Zenny</h1><span>语音服务与设置</span></header><main>
-<section><h2>AI 对话</h2><div id="messages" aria-live="polite"></div><label for="prompt">输入消息</label><textarea id="prompt" rows="3" placeholder="输入消息，Ctrl+Enter 发送"></textarea><p><button id="send">发送</button> <button id="clear" type="button">清空对话</button></p><div id="status" role="status"></div></section>
-<section><h2>服务设置</h2><form id="settings"><label>录音快捷键<input name="triggerHotkey" placeholder="例如 Ctrl+Alt+Space"></label><label>模式切换快捷键<input name="modeSwitchHotkey"></label><label>修订选中文字快捷键<input name="revisionHotkey" placeholder="例如 Ctrl+Alt+R"></label><label>识别模型<select name="asrProviderId"></select></label><div class="row"><button type="button" id="install-model">安装所选模型</button><button type="button" id="cancel-model">取消下载</button></div><p id="model-status" role="status"></p><label>LLM 提供商<select name="llmProviderId"></select></label><label>处理模式<select name="activeMode"><option value="asr_only">语音识别</option><option value="asr_llm">识别并润色</option><option value="asr_llm_ocr">识别、截图上下文并润色</option></select></label><label class="row"><input type="checkbox" name="useClipboard">使用剪贴板粘贴</label><label class="row"><input type="checkbox" name="copyToClipboard">保留结果在剪贴板</label><label class="row"><input type="checkbox" name="restoreClipboard">粘贴后恢复剪贴板</label><label>热词（每行一个）<textarea name="hotwords" rows="3"></textarea></label><label>语音合成<select name="ttsProvider"><option value="edge">Edge TTS</option><option value="melo">Melo TTS</option></select></label><label>Edge 声音<input name="ttsEdgeVoice"></label><button type="submit">保存设置</button></form><p id="settings-status" role="status"></p><h2>当前 LLM 配置</h2><form id="provider"><label>接口地址<input name="endpoint" type="url" required></label><label>模型<input name="model" required></label><label>API 密钥（留空保留已有密钥）<input name="apiKey" type="password" autocomplete="off"></label><button type="submit">保存 LLM 配置</button></form><p id="provider-status" role="status"></p><p>录音状态：<span id="recording">读取中</span></p><div class="row"><button id="record-start">开始录音</button><button id="record-stop">结束录音</button></div></section></main>
-<script>
-'use strict';const history=[];const el=id=>document.getElementById(id);const api=async(path,body)=>{let r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let j=await r.json();if(!r.ok||j.success===false)throw Error(j.message||j.error?.message||'请求失败');return j};
-function add(role,text){const node=document.createElement('div');node.className='msg '+role;node.textContent=(role==='user'?'我：':'AI：')+text;el('messages').append(node);node.scrollIntoView({block:'nearest'})}
-async function send(){let text=el('prompt').value.trim();if(!text)return;el('prompt').value='';add('user',text);history.push({role:'user',content:text});el('send').disabled=true;el('status').textContent='正在生成…';try{let r=await api('/api/chat',{messages:history});history.push({role:'assistant',content:r.text});add('assistant',r.text);el('status').textContent=''}catch(e){history.pop();el('status').textContent=e.message}finally{el('send').disabled=false}}
-el('send').onclick=send;el('prompt').onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter')send()};el('clear').onclick=()=>{history.length=0;el('messages').replaceChildren()};
-const form=el('settings');async function load(){try{let [options,config]=await Promise.all([api('/api/options'),api('/api/config')]);for(const [name,items] of [['asrProviderId',options.asr],['llmProviderId',options.llm]]){const select=form.elements[name];select.replaceChildren();for(const item of items){const option=document.createElement('option');option.value=item.id;option.textContent=item.name+(item.installed===false?'（未安装）':'');select.append(option)}}let s=config.data;for(let field of form.elements){if(!field.name)continue;if(field.type==="checkbox"){field.checked=!!s[field.name];continue}field.value=field.name==='hotwords'?(s.hotwords||[]).join('\n'):(field.name==='activeMode'&&s.activeMode==='asr'?'asr_only':s[field.name]??'')}el('settings-status').textContent=''}catch(e){el('settings-status').textContent=e.message}}
-let installing=false;async function modelStatus(){try{let s=await api('/api/models/install');el('install-model').disabled=s.running;el('cancel-model').disabled=!s.running;if(s.running){installing=true;el('model-status').textContent=s.phase==='extracting'?'正在解压…':'正在下载 '+(s.total?Math.round(s.received*100/s.total)+'%':Math.round(s.received/1048576)+' MB')}else if(installing){installing=false;el('model-status').textContent=s.error||'模型安装完成';if(!s.error)await load()}}catch(e){el('model-status').textContent=e.message}}el('install-model').onclick=async()=>{try{await api('/api/models/install',{id:form.elements.asrProviderId.value});await modelStatus()}catch(e){el('model-status').textContent=e.message}};el('cancel-model').onclick=async()=>{await api('/api/models/install/cancel',{});await modelStatus()};setInterval(modelStatus,1500);modelStatus();
-form.onsubmit=async e=>{e.preventDefault();let data={};for(let field of form.elements){if(!field.name)continue;data[field.name]=field.type==="checkbox"?field.checked:field.name==='hotwords'?field.value.split('\n').map(x=>x.trim()).filter(Boolean):field.value}try{await api('/api/config',data);el('settings-status').textContent='设置已保存';await loadProvider()}catch(e){el('settings-status').textContent=e.message}};
-const provider=el('provider');async function loadProvider(){try{const p=(await api('/api/config/llm')).data;provider.elements.endpoint.value=p.endpoint;provider.elements.model.value=p.model;provider.elements.apiKey.value='';el('provider-status').textContent=p.apiKeyConfigured?'已配置密钥':''}catch(e){el('provider-status').textContent=e.message}}provider.onsubmit=async e=>{e.preventDefault();let p={endpoint:provider.elements.endpoint.value,model:provider.elements.model.value};if(provider.elements.apiKey.value)p.apiKey=provider.elements.apiKey.value;try{await api('/api/config/llm',p);await loadProvider();el('provider-status').textContent='LLM 配置已保存'}catch(e){el('provider-status').textContent=e.message}};
-async function recording(){try{let r=await api('/api/recording');el('recording').textContent=r.recording?'录音中':(r.hotkey_error?'快捷键错误：'+r.hotkey_error:r.mode_hotkey_error?'模式快捷键错误：'+r.mode_hotkey_error:r.error?'提示：'+r.error:r.text?'最近识别：'+r.text:'就绪')}catch(e){el('recording').textContent=e.message}}for(const action of ['start','stop'])el('record-'+action).onclick=async()=>{try{let r=await api('/api/recording/'+action,{});if(r.text)add('user',r.text);await recording()}catch(e){el('recording').textContent=e.message}};load();loadProvider();recording();setInterval(recording,3000);
-</script></body></html>)ZENNY";
+:root{
+  --bg:#f4f6fb;--surface:#ffffff;--surface-2:#eef2f8;--border:#dde3ee;
+  --text:#172236;--muted:#5b6b84;--accent:#2563eb;--accent-hover:#1d4ed8;
+  --accent-soft:#e8f0fe;--danger:#dc2626;--ok:#15803d;--shadow:0 6px 24px rgba(18,32,58,.07);
+  --radius:14px;--radius-sm:9px;
+  font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color:var(--text);background:var(--bg);
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#0f172a;--surface:#182235;--surface-2:#212e45;--border:#2b3a55;
+    --text:#e6edf7;--muted:#9aa9c1;--accent:#3b82f6;--accent-hover:#60a5fa;
+    --accent-soft:#1e3a5f;--danger:#f87171;--ok:#4ade80;--shadow:0 8px 28px rgba(0,0,0,.35);
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column}
+header{
+  background:var(--surface);border-bottom:1px solid var(--border);
+  padding:.85rem 1.5rem;display:flex;flex-wrap:wrap;gap:.8rem;
+  align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10;
+}
+.brand{display:flex;align-items:center;gap:.65rem}
+.brand h1{margin:0;font-size:1.18rem;font-weight:700;letter-spacing:-.01em}
+.brand span{font-size:.86rem;color:var(--muted)}
+zenny-recorder{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}
+.rec-pill{
+  display:inline-flex;align-items:center;gap:.45rem;padding:.32rem .75rem;
+  border-radius:999px;background:var(--surface-2);border:1px solid var(--border);
+  font-size:.86rem;color:var(--muted);
+}
+.rec-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.rec-pill.active .rec-dot{background:var(--danger);box-shadow:0 0 0 4px rgba(220,38,38,.2)}
+.rec-pill.active{color:var(--danger);border-color:rgba(220,38,38,.35)}
+main{
+  width:100%;max-width:1280px;margin:1.25rem auto;padding:0 1rem;
+  display:grid;grid-template-columns:minmax(0,1.25fr) minmax(340px,1fr);gap:1.1rem;
+  align-items:start;flex:1;
+}
+.card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  padding:1.15rem 1.25rem;box-shadow:var(--shadow);
+}
+.card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.9rem;gap:.5rem}
+.card-head h2{margin:0;font-size:1.05rem;font-weight:650}
+#messages{
+  height:54vh;min-height:280px;overflow:auto;background:var(--bg);
+  border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:.85rem;display:flex;flex-direction:column;gap:.65rem;
+}
+.empty-hint{margin:auto;color:var(--muted);font-size:.9rem;text-align:center}
+.msg{
+  max-width:88%;padding:.68rem .9rem;border-radius:12px;
+  white-space:pre-wrap;word-break:break-word;line-height:1.5;
+  background:var(--surface);border:1px solid var(--border);align-self:flex-start;
+}
+.msg.user{background:var(--accent-soft);border-color:transparent;align-self:flex-end}
+.composer{margin-top:.85rem;display:flex;flex-direction:column;gap:.55rem}
+.composer-actions{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.btn-group{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+textarea,input,select{
+  width:100%;padding:.52rem .7rem;border:1px solid var(--border);border-radius:var(--radius-sm);
+  background:var(--bg);color:var(--text);font:inherit;transition:border-color .15s;
+}
+textarea:focus,input:focus,select:focus{outline:none;border-color:var(--accent)}
+textarea{resize:vertical}
+label{display:block;margin:.68rem 0;font-size:.9rem;color:var(--muted)}
+label > span.lbl{display:block;margin-bottom:.28rem;color:var(--text);font-weight:500;font-size:.88rem}
+.row{display:flex;gap:.55rem;align-items:center}
+label.check{display:flex;align-items:center;gap:.5rem;margin:.48rem 0;color:var(--text);cursor:pointer}
+label.check input[type=checkbox]{width:auto;accent-color:var(--accent)}
+button{
+  background:var(--accent);color:#fff;border:0;border-radius:var(--radius-sm);
+  padding:.52rem .95rem;font:inherit;font-size:.9rem;font-weight:500;
+  cursor:pointer;transition:background .15s,opacity .15s;
+}
+button:hover:not(:disabled){background:var(--accent-hover)}
+button.secondary{background:var(--surface-2);color:var(--text);border:1px solid var(--border)}
+button.secondary:hover:not(:disabled){background:var(--border)}
+button.danger{background:var(--danger)}
+button:disabled{opacity:.48;cursor:not-allowed}
+.section-box{border-top:1px solid var(--border);margin-top:1rem;padding-top:.9rem}
+.section-box summary{cursor:pointer;font-weight:650;font-size:1rem;list-style:none;display:flex;align-items:center;justify-content:space-between;margin-bottom:.6rem}
+.section-box summary::-webkit-details-marker{display:none}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:.65rem}
+.status{min-height:1.35rem;font-size:.86rem;color:var(--muted);margin:.45rem 0 0}
+.status.ok{color:var(--ok)}
+.status.err{color:var(--danger)}
+progress{width:100%;height:7px;border-radius:999px;overflow:hidden;margin-top:.4rem}
+progress[hidden]{display:none}
+@media(max-width:860px){
+  main{grid-template-columns:1fr}
+  #messages{height:40vh}
+  .grid-2{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Zenny</h1>
+    <span>语音服务与 AI 控制台</span>
+  </div>
+  <zenny-recorder></zenny-recorder>
+</header>
+
+<main>
+  <zenny-chat class="card"></zenny-chat>
+  <div class="card">
+    <div class="card-head">
+      <h2>服务设置</h2>
+    </div>
+    <zenny-settings></zenny-settings>
+    <details class="section-box" open>
+      <summary>当前 LLM 配置</summary>
+      <zenny-provider></zenny-provider>
+    </details>
+  </div>
+</main>
+
+)ZENNY";
+inline constexpr std::string_view webUiScript = R"ZENNY(<script>
+'use strict';
+const el = id => document.getElementById(id);
+const api = async (path, body) => {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const j = await r.json();
+  if (!r.ok || j.success === false) {
+    throw new Error(j.message || j.error?.message || '请求失败');
+  }
+  return j;
+};
+const setStatus = (node, text, kind = '') => {
+  node.textContent = text;
+  node.className = 'status' + (kind ? ' ' + kind : '');
+};
+
+class ZennyChat extends HTMLElement {
+  connectedCallback() {
+    this.history = [];
+    this.innerHTML = `
+      <div class="card-head">
+        <h2>AI 对话</h2>
+        <button id="clear" type="button" class="secondary">清空对话</button>
+      </div>
+      <div id="messages" aria-live="polite"><div class="empty-hint">发送一条消息开始对话，或使用录音识别自动填入</div></div>
+      <div class="composer">
+        <textarea id="prompt" rows="3" placeholder="输入消息，Ctrl+Enter 发送"></textarea>
+        <div class="composer-actions">
+          <div id="status" class="status" role="status"></div>
+          <button id="send" type="button">发送</button>
+        </div>
+      </div>`;
+    el('send').onclick = () => this.send();
+    el('prompt').onkeydown = e => { if (e.ctrlKey && e.key === 'Enter') this.send(); };
+    el('clear').onclick = () => {
+      this.history.length = 0;
+      el('messages').innerHTML = '<div class="empty-hint">对话已清空</div>';
+    };
+  }
+  addMessage(role, text) {
+    const box = el('messages');
+    const hint = box.querySelector('.empty-hint');
+    if (hint) hint.remove();
+    const node = document.createElement('div');
+    node.className = 'msg ' + role;
+    node.textContent = (role === 'user' ? '我：' : 'AI：') + text;
+    box.append(node);
+    node.scrollIntoView({ block: 'nearest' });
+  }
+  async send() {
+    const prompt = el('prompt');
+    const text = prompt.value.trim();
+    if (!text) return;
+    prompt.value = '';
+    this.addMessage('user', text);
+    this.history.push({ role: 'user', content: text });
+    el('send').disabled = true;
+    setStatus(el('status'), '正在生成…');
+    try {
+      const r = await api('/api/chat', { messages: this.history });
+      this.history.push({ role: 'assistant', content: r.text });
+      this.addMessage('assistant', r.text);
+      setStatus(el('status'), '');
+    } catch (e) {
+      this.history.pop();
+      setStatus(el('status'), e.message, 'err');
+    } finally {
+      el('send').disabled = false;
+    }
+  }
+}
+
+class ZennySettings extends HTMLElement {
+  connectedCallback() {
+    this.installing = false;
+    this.innerHTML = `
+      <form id="settings">
+        <div class="grid-2">
+          <label><span class="lbl">录音快捷键</span><input name="triggerHotkey" placeholder="例如 Ctrl+Alt+Space"></label>
+          <label><span class="lbl">模式切换快捷键</span><input name="modeSwitchHotkey" placeholder="例如 Ctrl+Alt+Enter"></label>
+        </div>
+        <label><span class="lbl">修订选中文字快捷键</span><input name="revisionHotkey" placeholder="例如 Ctrl+Alt+R"></label>
+        <label><span class="lbl">识别模型</span><select name="asrProviderId"></select></label>
+        <div class="btn-group">
+          <button type="button" id="install-model" class="secondary">安装所选模型</button>
+          <button type="button" id="cancel-model" class="secondary">取消下载</button>
+        </div>
+        <progress id="model-progress" max="100" value="0" hidden></progress>
+        <p id="model-status" class="status" role="status"></p>
+        <div class="grid-2">
+          <label><span class="lbl">LLM 提供商</span><select name="llmProviderId"></select></label>
+          <label><span class="lbl">处理模式</span>
+            <select name="activeMode">
+              <option value="asr_only">语音识别</option>
+              <option value="asr_llm">识别并润色</option>
+              <option value="asr_llm_ocr">识别、截图上下文并润色</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" name="useClipboard">使用剪贴板粘贴</label>
+        <label class="check"><input type="checkbox" name="copyToClipboard">保留结果在剪贴板</label>
+        <label class="check"><input type="checkbox" name="restoreClipboard">粘贴后恢复剪贴板</label>
+        <label><span class="lbl">热词（每行一个）</span><textarea name="hotwords" rows="3"></textarea></label>
+        <div class="grid-2">
+          <label><span class="lbl">语音合成</span>
+            <select name="ttsProvider">
+              <option value="edge">Edge TTS</option>
+              <option value="melo">Melo TTS</option>
+            </select>
+          </label>
+          <label><span class="lbl">Edge 声音</span><input name="ttsEdgeVoice"></label>
+        </div>
+        <div class="composer-actions" style="margin-top:.8rem">
+          <p id="settings-status" class="status" role="status"></p>
+          <button type="submit">保存设置</button>
+        </div>
+      </form>`;
+    const form = el('settings');
+    el('install-model').onclick = async () => {
+      try {
+        await api('/api/models/install', { id: form.elements.asrProviderId.value });
+        await this.refreshModelStatus();
+      } catch (e) {
+        setStatus(el('model-status'), e.message, 'err');
+      }
+    };
+    el('cancel-model').onclick = async () => {
+      await api('/api/models/install/cancel', {});
+      await this.refreshModelStatus();
+    };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const data = {};
+      for (const field of form.elements) {
+        if (!field.name) continue;
+        data[field.name] = field.type === 'checkbox'
+          ? field.checked
+          : field.name === 'hotwords'
+            ? field.value.split('\n').map(x => x.trim()).filter(Boolean)
+            : field.value;
+      }
+      try {
+        await api('/api/config', data);
+        setStatus(el('settings-status'), '设置已保存', 'ok');
+        await document.querySelector('zenny-provider')?.load();
+      } catch (e) {
+        setStatus(el('settings-status'), e.message, 'err');
+      }
+    };
+    this.load();
+    this.refreshModelStatus();
+    setInterval(() => this.refreshModelStatus(), 1500);
+  }
+  async load() {
+    const form = el('settings');
+    try {
+      const [options, config] = await Promise.all([api('/api/options'), api('/api/config')]);
+      for (const [name, items] of [['asrProviderId', options.asr], ['llmProviderId', options.llm]]) {
+        const select = form.elements[name];
+        select.replaceChildren();
+        for (const item of items) {
+          const option = document.createElement('option');
+          option.value = item.id;
+          option.textContent = item.name + (item.installed === false ? '（未安装）' : '');
+          select.append(option);
+        }
+      }
+      const s = config.data;
+      for (const field of form.elements) {
+        if (!field.name) continue;
+        if (field.type === 'checkbox') {
+          field.checked = !!s[field.name];
+          continue;
+        }
+        field.value = field.name === 'hotwords'
+          ? (s.hotwords || []).join('\n')
+          : (field.name === 'activeMode' && s.activeMode === 'asr' ? 'asr_only' : s[field.name] ?? '');
+      }
+      setStatus(el('settings-status'), '');
+    } catch (e) {
+      setStatus(el('settings-status'), e.message, 'err');
+    }
+  }
+  async refreshModelStatus() {
+    try {
+      const s = await api('/api/models/install');
+      el('install-model').disabled = s.running;
+      el('cancel-model').disabled = !s.running;
+      const prog = el('model-progress');
+      prog.hidden = !s.running;
+      if (s.running) {
+        this.installing = true;
+        if (s.phase === 'extracting') {
+          prog.removeAttribute('value');
+          setStatus(el('model-status'), '正在解压…');
+        } else if (s.total) {
+          const pct = Math.round(s.received * 100 / s.total);
+          prog.value = pct;
+          setStatus(el('model-status'), '正在下载 ' + pct + '%');
+        } else {
+          prog.removeAttribute('value');
+          setStatus(el('model-status'), '正在下载 ' + Math.round(s.received / 1048576) + ' MB');
+        }
+      } else if (this.installing) {
+        this.installing = false;
+        setStatus(el('model-status'), s.error || '模型安装完成', s.error ? 'err' : 'ok');
+        if (!s.error) await this.load();
+      }
+    } catch (e) {
+      setStatus(el('model-status'), e.message, 'err');
+    }
+  }
+}
+
+class ZennyProvider extends HTMLElement {
+  connectedCallback() {
+    this.innerHTML = `
+      <form id="provider">
+        <label><span class="lbl">接口地址</span><input name="endpoint" type="url" required placeholder="https://api.deepseek.com/v1/chat/completions"></label>
+        <label><span class="lbl">模型</span><input name="model" required placeholder="deepseek-chat"></label>
+        <label><span class="lbl">API 密钥（留空保留已有密钥）</span><input name="apiKey" type="password" autocomplete="off"></label>
+        <div class="composer-actions" style="margin-top:.8rem">
+          <p id="provider-status" class="status" role="status"></p>
+          <button type="submit">保存 LLM 配置</button>
+        </div>
+      </form>`;
+    const form = el('provider');
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const payload = {
+        endpoint: form.elements.endpoint.value,
+        model: form.elements.model.value
+      };
+      if (form.elements.apiKey.value) payload.apiKey = form.elements.apiKey.value;
+      try {
+        await api('/api/config/llm', payload);
+        await this.load();
+        setStatus(el('provider-status'), 'LLM 配置已保存', 'ok');
+      } catch (e) {
+        setStatus(el('provider-status'), e.message, 'err');
+      }
+    };
+    this.load();
+  }
+  async load() {
+    const form = el('provider');
+    try {
+      const p = (await api('/api/config/llm')).data;
+      form.elements.endpoint.value = p.endpoint || '';
+      form.elements.model.value = p.model || '';
+      form.elements.apiKey.value = '';
+      setStatus(el('provider-status'), p.apiKeyConfigured ? '已配置密钥' : '');
+    } catch (e) {
+      setStatus(el('provider-status'), e.message, 'err');
+    }
+  }
+}
+
+class ZennyRecorder extends HTMLElement {
+  connectedCallback() {
+    this.innerHTML = `
+      <span class="rec-pill" id="rec-pill"><span class="rec-dot"></span><span id="recording">读取中</span></span>
+      <button id="record-start" type="button">开始录音</button>
+      <button id="record-stop" type="button" class="secondary">结束录音</button>`;
+    for (const action of ['start', 'stop']) {
+      el('record-' + action).onclick = async () => {
+        try {
+          const r = await api('/api/recording/' + action, {});
+          if (r.text) document.querySelector('zenny-chat')?.addMessage('user', r.text);
+          await this.refresh();
+        } catch (e) {
+          el('recording').textContent = e.message;
+        }
+      };
+    }
+    this.refresh();
+    setInterval(() => this.refresh(), 3000);
+  }
+  async refresh() {
+    try {
+      const r = await api('/api/recording');
+      el('rec-pill').classList.toggle('active', !!r.recording);
+      el('record-start').disabled = !!r.recording;
+      el('record-stop').disabled = !r.recording;
+      el('recording').textContent = r.recording
+        ? '录音中'
+        : (r.hotkey_error ? '快捷键错误：' + r.hotkey_error
+          : r.mode_hotkey_error ? '模式快捷键错误：' + r.mode_hotkey_error
+          : r.revision_hotkey_error ? '修订快捷键错误：' + r.revision_hotkey_error
+          : r.error ? '提示：' + r.error
+          : r.text ? '最近识别：' + r.text
+          : '就绪');
+    } catch (e) {
+      el('recording').textContent = e.message;
+    }
+  }
+}
+
+customElements.define('zenny-chat', ZennyChat);
+customElements.define('zenny-settings', ZennySettings);
+customElements.define('zenny-provider', ZennyProvider);
+customElements.define('zenny-recorder', ZennyRecorder);
+</script>
+</body>
+</html>)ZENNY";
+
+inline const std::string &webUi()
+{
+    static const std::string html =
+        std::string(webUiHead) + std::string(webUiScript);
+    return html;
+}
 } // namespace zenny::core

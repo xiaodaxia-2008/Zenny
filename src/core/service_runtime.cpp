@@ -933,7 +933,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                     "base-uri 'none'; frame-ancestors 'none'");
                                 response.set("X-Content-Type-Options",
                                              "nosniff");
-                                response.body() = zenny::core::webUi;
+                                response.body() = zenny::core::webUi();
                                 binaryResponse = true;
                             }
                             else if (request.method() == http::verb::get &&

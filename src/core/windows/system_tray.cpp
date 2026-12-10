@@ -1,5 +1,6 @@
 #include "../system_tray.h"
 
+#include <filesystem>
 #include <future>
 #include <mutex>
 #include <string>
@@ -17,6 +18,7 @@ namespace
 constexpr UINT kMsgTray = WM_APP + 10;
 constexpr UINT kCmdOpenUi = 1001;
 constexpr UINT kCmdExit = 1002;
+constexpr UINT kCmdOpenDataDir = 1003;
 constexpr wchar_t kTrayClassName[] = L"ZennyCliTrayWindowClass";
 
 std::wstring utf8ToWide(const std::string &text)
@@ -104,6 +106,17 @@ private:
         }
     }
 
+    void openDataDir() const
+    {
+        if (!m_callbacks.dataDir.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(m_callbacks.dataDir, ec);
+            ShellExecuteW(nullptr, L"open",
+                          m_callbacks.dataDir.wstring().c_str(), nullptr,
+                          nullptr, SW_SHOWNORMAL);
+        }
+    }
+
     void addTrayIcon(HWND hwnd)
     {
         NOTIFYICONDATAW nid{};
@@ -133,6 +146,9 @@ private:
             return;
         }
         AppendMenuW(menu, MF_STRING, kCmdOpenUi, L"打开网页配置");
+        if (!m_callbacks.dataDir.empty()) {
+            AppendMenuW(menu, MF_STRING, kCmdOpenDataDir, L"打开数据目录");
+        }
         SetMenuDefaultItem(menu, kCmdOpenUi, FALSE);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kCmdExit, L"退出");
@@ -214,6 +230,9 @@ private:
             switch (LOWORD(wParam)) {
             case kCmdOpenUi:
                 openWebUi();
+                return 0;
+            case kCmdOpenDataDir:
+                openDataDir();
                 return 0;
             case kCmdExit:
                 if (m_callbacks.onExit) {

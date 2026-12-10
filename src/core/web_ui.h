@@ -4,12 +4,125 @@
 
 namespace zenny::core
 {
-inline constexpr std::string_view webUiHead = R"ZENNY(<!doctype html>
+inline constexpr std::string_view webUiIconDataUri =
+    "data:image/"
+    "png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAQAUlEQVR4nO1aC3Bd1XVd+"
+    "5z7e0+"
+    "WZGP8wcUQu04oNh8H8wkNRDZ1U1MK5idPQsp40hBakhZImqShTUcWKQ00BYZJIInDBEj4DBYJ7"
+    "rjB0FBsESAEwh87kBpsDAVbliU96b13v+fszr7vCgTExgZJ+dR75s59795zzz17nb33WXufC+"
+    "yTfbJP9sk++f8rNO5vZKaO4r0rACYixu+9MFPbOnY6mNWvu9fBu7j3+2AB7atYdy0jM/x/"
+    "+Wae2KIwOVBQRqH/qj+g3uF7q5j1MsBiHK2CxkP5TzzMLe5E/"
+    "KXWOMtROMwj7Oc7IE9j0NV2E5G6p1bDzV+fTc/"
+    "Lcx0drDo7yeJ3GYD2Qvkzf5ae5Tapr7sT1CxRSWzBJSBwgMAFymWgXAKyOiJj8c3NG/"
+    "DPNy2iSFyik8YeBBqLTtuZdReROf2n/"
+    "GXVjK8lMQCDTDsgV0N5XgMAXwOeAnsa1nPhtOwPRBX78OCQWnrlHOoZD0ugsZr50/"
+    "+bP42JWDnUh4wIynGhtAM4DuC5gC8AyG/dAMJVYEVIW/"
+    "eHF1Xs470Dqm3KPNTHeqVQo9mZzFhXO+yZP+"
+    "HZGeGaSg9MFkNZA2VSwCRAlgBpAiQJEBfnJAXSDGQMvIEeJMEkdVRLyf67uEDXKI/"
+    "xraJGs7ONK0ASwWNjL0mBUlIFw0BxAlgBoDgyUTgtwEhHgCD3DdzKdhjtqU///"
+    "SY+"
+    "bBmR2ZMlMm9Dxfk3AgAzid8vXsWtaaTOqO8Ek4XiFLBZA4DXj6SwBlF6xFkASFNQEoN1AEUG5+"
+    "3pOPOAycNnpnEHoL1ruK90vmVMzkIwZyDOADmQArklFNYgwAgII92iAAAmA0VDgLX4E0gglBC6"
+    "Cxme8Y8/"
+    "lH3xs1v4yU89mi4UK5RYNK4A9EwpAqp1ZzODkcEiA4niufLFmQoLCKMRbiFAjHSRBCqu59ff9z"
+    "cfxf6ikMSXt75zwXfYXb8eSu4ldX1hZnEkW/"
+    "X9v3qAm+duAO+JJSiMssQ1tNoEBJn14UOUzwDKgDQCVA08E+"
+    "B8lpM3XOR1EIp2xqApczAl73jF29/"
+    "12F9T2r2Iss4V4LDfXDLwEqBcNdMk5kJZPjvWQ48fAOsbJxOCRKnXFS9mHQnAMWCrQOeHgO+"
+    "dDJx9IHio0rifx4oRLmISMFuQTdPS297FTO2r2Dvn/uxL53TzUrGQu9qdm+M+u8ZEMgv0mU/"
+    "8oLelcxFl72QFCqMsWQoWX6cUnCstYMh/"
+    "ifQhMBmMI2c03rxgGpMVK4iKI37zYeRI3JwDbOxquNj5v2BXzqGDBX6LvsJ3cOc598TzmZmiqu"
+    "qob0fquWqGU558qrR7JytQow2AjU0+0yxukAJKzLsBCFAolYh1yF8BKCwsI5+54vcIANJ6o+"
+    "3cdonxwMqjKZUZz2rY0LcJT2sf8BzvH4Us3b2cnjD9uN9hsJPgtBy4HY3nxg0ACO2VWRflU6A+"
+    "CJghRm2gUDJ5wyKF36kYiAeBpB+"
+    "o78xzggaAxZG70QgLWHonzz9tdW3G3efSYFrB5VEviBP8efuqcJbc1zWzhisgFdljlt/"
+    "AQSMT3bUbqFEHQJa9BNAGqA0BR09j3Hwe8PmF4GSoYRENYVIWSKrAQR7jqqXgi44Dm0qh/"
+    "LD7FACIIouu40N8H080ucFqqS/UtmJNuM2+6rtoKll3obSzQ/"
+    "qRtAegWM3UAzhYrnV07Jryq9HWX0x32OfjKnDGB4FZ0wlnHss0zWEkdZn5xoxoJsT9wEmzgVnT"
+    "QG1zmWZoludIFX0MAyAS9qEa9WDQUeqYA3qTw7s7qUp19aibgCmmI3P8B+"
+    "ovcwWDgYXjGBwo1zbOG0cAEL8xcDW8xAFcC4l1oRTn+"
+    "R2x3NBhEfklHIQAiZuEYESN33YozQffsY6dh79C/"
+    "2vr9kmHwJR4B4sV6ZrdqqogXcMB0s5wueLUbSVIAL+eTZJrczeMJwBZEQOGoz+"
+    "TMBiSMZOhHBhri+yOGSoqwBI/"
+    "ZWJKiFXYiA05GKn7pmVWxYqolt+"
+    "TFqxryrhVwKk3dAlf22bdEJkbAm5MxcO7FvWeFe7oUG8KMumbD2uYYIWUyUrADd+"
+    "2TJwxKQmCw5zBEqxlopRJQBHlKQbcwgU6Oyk78QKeWTY40WwHmcHol3LdCe10twY4g+iT/"
+    "x+olgM/"
+    "VCVdA2yN8zVk3rxdrwTOe1JefDmv2nSiOqMBgkoa638OQGHuaUJCjuEyk2R+or+"
+    "V6hAzyUwLEDl/YIJjmHIL0EX1KH491XbWb9myI+k96LsU8Eu3ryhtQRs7fh0L9ACgB/"
+    "lZaWfhT3XrmCyrvwp5h1zr6tq1Cs57AoCIF9/"
+    "KM+"
+    "69E9uFlubXRDFhf1kDiB29gBsAWRWoDgKuy7BGZlsABJwUqOwEHL8RH6JK49owAMNpkFhAWwdD"
+    "fwoX3XYQCXug5TOypROsMzvZhswMmfvkWrPJDm21cMMhDKpq8qI8O3fuilG2gA5WbTJx0+"
+    "31NkP7oo/"
+    "iufSosP2BS0ovcgYls28SULMH3LIaiOpMv3we6O8jzJwmAIjxMMm51QXu+y8ZCNO27UDfq4SW/"
+    "QDUACXtkgaT+9iN8Txvku3ynlPv+2SXWXlDO11cIvMP0zzo3l5723U/"
+    "8DdIuyAyJzen4CyzG77aNWEbS+zZTVlN7bXukpV1ko1bkkNJq+"
+    "XhDpQcjaMU3Jx6Ugo9zP19OUWElbcQHn+"
+    "G0OI1lJKZkrRXfMZnwMsIa24nPPswYaID6Lr4tphwbkn5GMl4p5dK6tCkgpJidVH7qsEpuq4uH"
+    "ei137L9tQtF0Uvm85SmRJ2h6yCqmrvkuRVtu6fCzt4CsHFjV+"
+    "7rnJAXV2BNhCxmOGaosdRQilqeuBbBy1PAAa0NpPO0VyK4AppamLOESKhwyQVaizYIhSA0RiYW"
+    "oqVYJs9WTS3ZqS3XYUwK5Q15U65dTf8JQA5cBeBybf61ldTkesXWsiT7fj6AbnHKUQSga2577k"
+    "9R5O70YI1JlDYWyoRoyRuE/KLlYuaKtcFSMdsKqO0gXH8d40N/"
+    "DFp7B1ASLiALmgWUApQ0dABypTJk40yZndKHDtGsa1BWXCO1Car+"
+    "YHs767lluJ03If7aEeZvm7Q6T1tJqe01nT8rb13VznpZ1xubMqMCADobS0qtD6/"
+    "pMrZxhpnGCM+nQ+"
+    "R6bKMndFSueEq1yromKgkJEC4ghjPBAf38XsLDdxEmloDWoEGGZMHWwgSkYQqrLVRmsbnqv/"
+    "CK9KtCej8NAW4ERYna4WxB7y1dZM5fkHfN4HjeRKWxIzTd1Z5Xviquuqxz97P/"
+    "LnlAozqz6RsUm4SflbpLWs0p8PEHt3Hw9E+"
+    "ae0yCe3NtM2WKoghJMUSlIEmQJgbg6S1AsyxVESAMUZZDHYN0BKII7MXix1jb1XVYsmQJ+"
+    "zpSx3MF8GSJrdvnbrqJIhnHysfyN6Cnf/vn+uL4tDiqntH50qyoM5+ody6nO3sPQE7KBDjx/"
+    "7XKx8kmROIrNWv/"
+    "yfFJL4HXJml6tafUWZIQ5eWx4f0HsQfOr5HYRj5EWTaLzDCHl8BageIUcRan35bgdu707MOBde"
+    "bYQSReAM/UeV0xFJn9HICrXzkoxCtY07gsnGTP9hLUuwGgO1/tgSiN78zqNrQWOq/"
+    "5kfslefFTD3gPxnX7bYfgcIY0L4o2SmKcW0LDGhp8QY4iRyBJahKkJQsdDWX/"
+    "dtWjwa8IxB6rL/jCCkOobAAmqWb/"
+    "UQxlhIkzrYIUQvdc+XdPhTvJSgDadH3TKyZBl3Khk8gmnqva5i/"
+    "JlkuTpKa+ENZst1bwrEFq06JIWtQG33pwCssJsrKFNzBo73oxdf5F+"
+    "jnv1HRpC6uTbQVJk4HDVbvuhhuCjW/"
+    "fNiNellOnvdtFUu8KgHw1EANmsqG6LI2QWCiVJjC+"
+    "T9847IT4iKefplo1VGeEdbtaNfZDlTEwNkPGqewUwiCF4QyZzWAk6AWAOxjaH+"
+    "2IKud0baTkk0eHs1tZfVfXYT3hBDWJvvYyef/"
+    "GjaOzrafe9ZO5FUA9dzv9Kgnt5eTCSfOQp5ontDg//"
+    "uBx8RHPPEP9aoJqr9fNhUlsNpGBdhiOZmhtoR0L7TXydp0mdnMlTC/ePuGJj618cb/"
+    "KBYfz7Ollb205VVP0INKWDF4yYG+99ofuerG+"
+    "rndY3vZU6L09ziQgdPWADplk7gtcfSLVEJcIPqXoN1Vzwc8fcm6XlkvmD05Rib84YPXhIKM5AV"
+    "OTz4hctltc2IciN7vn2uebXpW2X5yX/kWprFa6gTogZJsEgfJCti8Monrc/"
+    "ie09O9phB8HAEQkHb7Uzv5TO9UP7Dpfq7mqjjgAfKnn2siuQt1c+"
+    "dPHvEfwDnLxH1aPmlAqXey76lzhAykQBx78GLa3YsLFVz8y4akOyE7R6G2Z0+"
+    "h0k5MRO6etdqBbDn7ka3WMipB5FihrOFIi16m9X2Xmbh2bX+iQXvbTelhSJbcJ+sBA42hPqz/"
+    "ziE4qO0rHEhMUTMmFF1m7tT+Nzr5yQ9Ojo2n6o/"
+    "99QEcjSVqwoK+12tp8ja+d5ZLo6AyJx9BlDR0U6a8TW+"
+    "MbJEEGp0zKbRIWaPPymVFA5hF8ySEia9ZW3fQzVzxV2jIWyo/BBxKshPhoIv6jtrhdQX/ZU/"
+    "qoQBiXATyLNLCgEsMJDFDK8oqPcS0EEK+pYGaZtZsMJVfiiDXf67xjWdJ+"
+    "9tgoP0afyDC1tUHf303ZR9o2TxxIZ5yiyDnbYRwfQE2Tfa7AgssGkMJlUwYKcnJk+"
+    "z3w45rsDz1nYPVXnp/62rqPsLOwG0bIEMZI1Oh3SdzdTRm3s546tVZ/8kH/"
+    "1tPmbP34BKRtURgtjtLsdtJ5FMuEHKSJuSOLoyWE+"
+    "on7TXnk1Etf8L71gcOn9HR8hJ1F3ZSNpfLj8p1gWxs7pRJ0c/PLqqvroHDhsclnJwfuN/"
+    "06wv0MSulQ/"
+    "PnvbAquvmYJ+8EO2EmPwTYY3fiIGruumdo62MFCIDwOpqc8kyWrc1zlevJxlAJJoHOh3L+"
+    "bw35fCHp1AnhKG6ijjZ3dbWeNpjhj1zVxd2cjVS0k/33yCVlFKkCeAy5LpYdU5Zr/"
+    "oRibGo06x25Av36UGBNhWnA+nMkK5yprZmoDqzLSXsbGq9FxLUad4tWRTbI5R/"
+    "hxyTcPBqzJU8aUHQ2lzPZ+q2+"
+    "76G7ZGdi77O43bgFtHex0d1LWlPLndAlXcKql0pPXBj0CXAdIY7Cr4NQteKKHU8qsT8mLo0bnf"
+    "KDZ0YiHsvcD+KeONujO7jdZ0m+"
+    "5C6xvnKK6XWAjBVNH5Fm4vgV7BvANVNlAyTcCOgUNpVJYhPWFJzQGlLGDIEvUAuln3tTd7+//"
+    "1gHQXQw4rKU3puQuRoTWzMpHkIoya2GF6xnY4a/"
+    "HOJMqJpRhkGGwT8qpphgM4+zGvMPd7OqMhtBYdn74sbUDXQ/"
+    "TtAXpOFUegd0MCBhUli8p00YxVBihD5cVpdxMLsdp0nfZ1kmb8TstHW981pbX/"
+    "EagTRLWRl58awN5PE+wxl5obLvf+7V82OHHmgHuk32yT/"
+    "bJPsE+wf8BkgOeW2I43TQAAAAASUVORK5CYII=";
+
+inline constexpr std::string_view webUiHead1 = R"ZENNY(<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zenny — 语音服务与 AI 对话</title>
+<link rel="icon" type="image/png" href=")ZENNY";
+
+inline constexpr std::string_view webUiHead2 = R"ZENNY(">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.16.0/dist-cdn/styles/webawesome.css">
 <script type="module" src="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.16.0/dist-cdn/webawesome.loader.js"></script>
 <script>
@@ -64,10 +177,7 @@ header{
   backdrop-filter:blur(8px);
 }
 .brand{display:flex;align-items:center;gap:.65rem}
-.brand-icon{
-  width:2rem;height:2rem;border-radius:10px;background:var(--accent-soft);color:var(--accent);
-  display:inline-flex;align-items:center;justify-content:center;font-size:1rem;flex:none;
-}
+.brand-logo{width:2rem;height:2rem;border-radius:8px;flex:none;object-fit:contain}
 .brand h1{margin:0;font-size:1.18rem;font-weight:700;letter-spacing:-.01em}
 zenny-recorder{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}
 .rec-pill{
@@ -94,7 +204,8 @@ wa-card.panel-card{width:100%;--spacing:1.15rem}
   border:1px solid var(--border);border-radius:var(--radius-sm);
   padding:.85rem;display:flex;flex-direction:column;gap:.65rem;
 }
-.empty-hint{margin:auto;color:var(--muted);font-size:.9rem;text-align:center}
+.empty-hint{margin:auto;color:var(--muted);font-size:.9rem;text-align:center;line-height:1.7;max-width:540px;padding:.5rem 1rem}
+.empty-hint ul{text-align:left;margin:.45rem 0 0;padding-left:1.25rem}
 .msg{
   max-width:88%;padding:.68rem .95rem;border-radius:12px;
   white-space:pre-wrap;word-break:break-word;line-height:1.5;
@@ -138,6 +249,9 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .section-box summary{cursor:pointer;font-weight:650;font-size:1rem;list-style:none;display:flex;align-items:center;justify-content:space-between;margin-bottom:.6rem}
 .section-box summary::-webkit-details-marker{display:none}
 .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:.65rem}
+.hotkey-flex{display:flex;flex-wrap:wrap;gap:.55rem .65rem}
+.hotkey-flex > label{flex:1 1 210px;min-width:170px;margin:0}
+.settings-stack{display:flex;flex-direction:column;gap:1rem}
 .status{min-height:1.35rem;font-size:.86rem;color:var(--muted);margin:.45rem 0 0}
 .status.ok{color:var(--ok)}
 .status.err{color:var(--danger)}
@@ -161,7 +275,9 @@ progress[hidden]{display:none}
 <body>
 <header>
   <div class="brand">
-    <span class="brand-icon" aria-hidden="true"><wa-icon name="microphone-lines"></wa-icon></span>
+    <img class="brand-logo" src=")ZENNY";
+
+inline constexpr std::string_view webUiHead3 = R"ZENNY(" alt="Zenny">
     <h1>Zenny</h1>
     <wa-badge variant="brand" appearance="filled-outlined">语音服务与 AI 控制台</wa-badge>
   </div>
@@ -192,17 +308,15 @@ progress[hidden]{display:none}
     </wa-card>
   </section>
   <section id="config-tab" class="tab-panel" hidden>
-    <wa-card class="panel-card">
-      <div class="card-head">
-        <h2><wa-icon name="sliders"></wa-icon>当前配置状态</h2>
-      </div>
-      <zenny-settings></zenny-settings>
-      <wa-divider></wa-divider>
-      <details class="section-box" style="border-top:0;margin-top:0;padding-top:.2rem" open>
-        <summary>当前 LLM 配置</summary>
+    <div class="settings-stack">
+      <wa-card class="panel-card">
+        <div class="card-head">
+          <h2><wa-icon name="sliders"></wa-icon>当前 LLM 配置</h2>
+        </div>
         <zenny-provider></zenny-provider>
-      </details>
-    </wa-card>
+      </wa-card>
+      <zenny-settings></zenny-settings>
+    </div>
   </section>
 </main>
 
@@ -230,24 +344,49 @@ const setStatus = (node, text, kind = '') => {
 class ZennyChat extends HTMLElement {
   connectedCallback() {
     this.history = [];
+    const hintHtml = `<div class="empty-hint">
+      <strong>Zenny 智能助手</strong> — 你可以让我帮你：
+      <ul>
+        <li>查看或修改软件设置（如添加热词、修改快捷键、切换识别/润色模式、配置替换规则）</li>
+        <li>检索或总结最近的语音识别历史（如归纳常用术语、推荐热词）</li>
+        <li>了解 Zenny 功能用法与本地 OpenAI 兼容接口（<code>http://127.0.0.1:8767/v1</code>）</li>
+      </ul>
+      <div style="margin-top:.45rem;font-size:.82rem">提示：仅支持 Zenny 相关问题，每次输入不超过 100 字</div>
+    </div>`;
     this.innerHTML = `
       <div class="card-head">
         <h2><wa-icon name="comments"></wa-icon>AI 对话</h2>
         <button id="clear" type="button" class="secondary">清空对话</button>
       </div>
-      <div id="messages" aria-live="polite"><div class="empty-hint">发送一条消息开始对话，或使用录音识别自动填入</div></div>
+      <div id="messages" aria-live="polite">${hintHtml}</div>
       <div class="composer">
-        <textarea id="prompt" rows="3" maxlength="100" placeholder="输入消息（最多 100 字），Ctrl+Enter 发送"></textarea>
+        <textarea id="prompt" rows="3" maxlength="100" placeholder="输入消息（最多 100 字），Enter 发送，Ctrl+Enter 换行"></textarea>
         <div class="composer-actions">
           <div id="status" class="status" role="status"></div>
           <button id="send" type="button">发送</button>
         </div>
       </div>`;
     el('send').onclick = () => this.send();
-    el('prompt').onkeydown = e => { if (e.ctrlKey && e.key === 'Enter') this.send(); };
+    el('prompt').onkeydown = e => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      if (e.ctrlKey) {
+        e.preventDefault();
+        const box = el('prompt');
+        const start = box.selectionStart ?? box.value.length;
+        const end = box.selectionEnd ?? box.value.length;
+        if (Array.from(box.value).length - Array.from(box.value.slice(start, end)).length < 100) {
+          box.setRangeText('\n', start, end, 'end');
+        }
+        return;
+      }
+      if (!e.shiftKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        this.send();
+      }
+    };
     el('clear').onclick = () => {
       this.history.length = 0;
-      el('messages').innerHTML = '<div class="empty-hint">对话已清空</div>';
+      el('messages').innerHTML = hintHtml;
     };
   }
   addMessage(role, text) {
@@ -301,56 +440,69 @@ class ZennySettings extends HTMLElement {
   connectedCallback() {
     this.installing = false;
     this.innerHTML = `
-      <form id="settings">
-        <div class="grid-2">
-          <label><span class="lbl">录音快捷键</span><input name="triggerHotkey" placeholder="例如 Ctrl+Alt+Space"></label>
-          <label><span class="lbl">模式切换快捷键</span><input name="modeSwitchHotkey" placeholder="例如 Ctrl+Alt+Enter"></label>
-        </div>
-        <label><span class="lbl">修订选中文字快捷键</span><input name="revisionHotkey" placeholder="例如 Ctrl+Alt+R"></label>
-        <div class="grid-2">
-          <label><span class="lbl">停止并直接发送快捷键</span><input name="stopAsrHotkey" placeholder="可选"></label>
-          <label><span class="lbl">停止并 AI 修正快捷键</span><input name="stopLlmHotkey" placeholder="可选"></label>
-        </div>
-        <label><span class="lbl">停止并 OCR+AI 修正快捷键</span><input name="stopOcrLlmHotkey" placeholder="可选"></label>
-        <label><span class="lbl">识别模型</span><select name="asrProviderId"></select></label>
-        <div class="btn-group">
-          <button type="button" id="install-model" class="secondary">安装所选模型</button>
-          <button type="button" id="cancel-model" class="secondary">取消下载</button>
-        </div>
-        <progress id="model-progress" max="100" value="0" hidden></progress>
-        <p id="model-status" class="status" role="status"></p>
-        <div class="grid-2">
-          <label><span class="lbl">LLM 提供商</span><select name="llmProviderId"></select></label>
-          <label><span class="lbl">处理模式</span>
-            <select name="activeMode">
-              <option value="asr_only">语音识别</option>
-              <option value="asr_llm">识别并润色</option>
-              <option value="asr_llm_ocr">识别、截图上下文并润色</option>
-            </select>
-          </label>
-        </div>
-        <div class="grid-2">
-          <label><span class="lbl">粘贴延迟 (ms)</span><input name="pasteDelayMs" type="number" min="0" max="5000"></label>
-          <label><span class="lbl">浮窗透明度</span><input name="overlayOpacity" type="number" min="0.1" max="1" step="0.05"></label>
-        </div>
-        <label class="check"><input type="checkbox" name="useClipboard">使用剪贴板粘贴</label>
-        <label class="check"><input type="checkbox" name="copyToClipboard">保留结果在剪贴板</label>
-        <label class="check"><input type="checkbox" name="restoreClipboard">粘贴后恢复剪贴板</label>
-        <label><span class="lbl">热词（每行一个）</span><textarea name="hotwords" rows="3"></textarea></label>
-        <label><span class="lbl">正则替换规则（每行一条：正则 => 替换文本）</span><textarea name="regexReplacements" rows="3" placeholder="[Cc]\s*加\s*加 => C++"></textarea></label>
-        <div class="grid-2">
-          <label><span class="lbl">语音合成</span>
-            <select name="ttsProvider">
-              <option value="edge">Edge TTS</option>
-              <option value="melo">Melo TTS</option>
-            </select>
-          </label>
-          <label><span class="lbl">Edge 声音</span><input name="ttsEdgeVoice"></label>
-        </div>
-        <div class="composer-actions" style="margin-top:.8rem">
-          <p id="settings-status" class="status" role="status"></p>
-          <button type="submit">保存设置</button>
-        </div>
+      <form id="settings" class="settings-stack">
+        <wa-card class="panel-card">
+          <div class="card-head">
+            <h2>快捷键设置</h2>
+          </div>
+          <div class="hotkey-flex">
+            <label><span class="lbl">录音快捷键</span><input name="triggerHotkey" placeholder="例如 Ctrl+Alt+Space"></label>
+            <label><span class="lbl">模式切换快捷键</span><input name="modeSwitchHotkey" placeholder="例如 Ctrl+Alt+Enter"></label>
+            <label><span class="lbl">修订选中文字快捷键</span><input name="revisionHotkey" placeholder="例如 Ctrl+Alt+R"></label>
+            <label><span class="lbl">停止并直接发送快捷键</span><input name="stopAsrHotkey" placeholder="可选"></label>
+            <label><span class="lbl">停止并 AI 修正快捷键</span><input name="stopLlmHotkey" placeholder="可选"></label>
+            <label><span class="lbl">停止并 OCR+AI 修正快捷键</span><input name="stopOcrLlmHotkey" placeholder="可选"></label>
+          </div>
+        </wa-card>
+        <wa-card class="panel-card">
+          <div class="card-head">
+            <h2>语音识别与处理</h2>
+          </div>
+          <label><span class="lbl">识别模型</span><select name="asrProviderId"></select></label>
+          <div class="btn-group">
+            <button type="button" id="install-model" class="secondary">安装所选模型</button>
+            <button type="button" id="cancel-model" class="secondary">取消下载</button>
+          </div>
+          <progress id="model-progress" max="100" value="0" hidden></progress>
+          <p id="model-status" class="status" role="status"></p>
+          <div class="grid-2">
+            <label><span class="lbl">LLM 提供商</span><select name="llmProviderId"></select></label>
+            <label><span class="lbl">处理模式</span>
+              <select name="activeMode">
+                <option value="asr_only">语音识别</option>
+                <option value="asr_llm">识别并润色</option>
+                <option value="asr_llm_ocr">识别、截图上下文并润色</option>
+              </select>
+            </label>
+          </div>
+          <label><span class="lbl">热词（每行一个）</span><textarea name="hotwords" rows="3"></textarea></label>
+          <label><span class="lbl">正则替换规则（每行一条：正则 => 替换文本）</span><textarea name="regexReplacements" rows="3" placeholder="[Cc]\s*加\s*加 => C++"></textarea></label>
+        </wa-card>
+        <wa-card class="panel-card">
+          <div class="card-head">
+            <h2>语音合成与输出行为</h2>
+          </div>
+          <div class="grid-2">
+            <label><span class="lbl">语音合成</span>
+              <select name="ttsProvider">
+                <option value="edge">Edge TTS</option>
+                <option value="melo">Melo TTS</option>
+              </select>
+            </label>
+            <label><span class="lbl">Edge 声音</span><input name="ttsEdgeVoice"></label>
+          </div>
+          <div class="grid-2">
+            <label><span class="lbl">粘贴延迟 (ms)</span><input name="pasteDelayMs" type="number" min="0" max="5000"></label>
+            <label><span class="lbl">浮窗透明度</span><input name="overlayOpacity" type="number" min="0.1" max="1" step="0.05"></label>
+          </div>
+          <label class="check"><input type="checkbox" name="useClipboard">使用剪贴板粘贴</label>
+          <label class="check"><input type="checkbox" name="copyToClipboard">保留结果在剪贴板</label>
+          <label class="check"><input type="checkbox" name="restoreClipboard">粘贴后恢复剪贴板</label>
+          <div class="composer-actions" style="margin-top:.8rem">
+            <p id="settings-status" class="status" role="status"></p>
+            <button type="submit">保存设置</button>
+          </div>
+        </wa-card>
       </form>`;
     const form = el('settings');
     el('install-model').onclick = async () => {
@@ -750,9 +902,11 @@ for (const btn of document.querySelectorAll('.tab-btn')) {
 
 inline const std::string &webUi()
 {
-    static const std::string html = std::string(webUiHead) +
-                                    std::string(webUiScript) +
-                                    std::string(webUiScriptTail);
+    static const std::string html =
+        std::string(webUiHead1) + std::string(webUiIconDataUri) +
+        std::string(webUiHead2) + std::string(webUiIconDataUri) +
+        std::string(webUiHead3) + std::string(webUiScript) +
+        std::string(webUiScriptTail);
     return html;
 }
 } // namespace zenny::core

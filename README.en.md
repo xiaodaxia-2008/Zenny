@@ -2,143 +2,96 @@ English | [简体中文](README.md)
 
 # Zenny
 
-A local voice input tool that captures speech via microphone, supports OCR on the currently focused window for context, and uses LLM post-processing to correct recognition errors — results are automatically injected into any application's text field.
+A lightweight, Qt-free local voice input tool and speech service. It captures microphone audio via global hotkeys, combines offline ASR, screen OCR context awareness, and LLM post-processing, and automatically injects the result into any application's text field — while also providing a browser-based Web Console and OpenAI-compatible local HTTP endpoints for STT, TTS, and OCR.
 
 ## Features
 
-- **Multi-engine ASR**: Supports multiple ASR models.
-- **AI Polish**: Recognized text is refined by an LLM for corrections and improvements.
-- **OCR Context Awareness**: Captures the currently focused window, extracts text via OCR as LLM context, improving correction accuracy.
-
-![ASR Settings](docs/imgs/zenny_asr_setting_en.png)
-
-- **Global Hotkey**: `Ctrl+Alt+Space` to start anytime.
-- **Voice Overlay**: A floating text preview window appears during recording, showing real-time recognition progress and mode.
-
-![Voice Overlay](docs/imgs/overlay_en.png)
-
-- **Multiple Input Modes**:
-  - 🎙 (ASR only)
-  - 🎙✨ (ASR + AI polish)
-  - 🎙✨📄 (ASR + OCR context + AI polish)
-
-- **Recognition History**: All results are saved in a local SQLite database. Browse, copy, edit, or delete entries.
-
-![Recognition History](docs/imgs/zenny_history_en.png)
+- **Multi-Engine Offline ASR**: Supports streaming Paraformer, multilingual SenseVoice (zh/en/ja/ko/yue), and FunASR Nano (with hotword boosting).
+- **AI Polish & OCR Context Awareness**: Captures the currently focused window and extracts text via PP-OCRv6 as LLM context to improve accuracy on domain terms.
+- **Built-in Web Console (`http://127.0.0.1:8767/ui`)**:
+  - **AI Chat**: Built-in Zenny assistant to inspect or update settings, search/summarize transcription history, and answer Zenny usage & local API questions (`Enter` to send, `Ctrl+Enter` for newline, 100-character input limit, scoped strictly to Zenny).
+  - **Recognition History**: Stored locally in SQLite (`history.db`) with keyword search, copy, edit, and delete support.
+  - **Configuration**: Organized into cards — **LLM Configuration** (endpoint, model, API key at the top), **Hotkeys** (compact flex layout), **ASR & Processing** (one-click model download/cancel, LLM provider, mode, hotwords, regex replacements), and **TTS & Output Behavior**.
+- **System Tray Control**: Left-click opens the Web Console; right-click provides **Open Web Config**, **Open Data Directory**, and **Exit**.
+- **OpenAI-Compatible Local Service (`http://127.0.0.1:8767/v1`)**: Drop-in local STT, TTS, and OCR endpoints for clients such as Paseo.
+- **AppData Storage**: Writable data (`config.json`, `history.db`, downloaded `models/`, and `zenny-cli.log`) is stored in AppData (`%APPDATA%\ZenShawn\Zenny` on Windows, overridable via `ZENNY_DATA_DIR`), so the executable can be moved or placed in read-only directories safely.
 
 ## Installation
 
-On Windows, download the pre-built NSIS installer from [GitHub Releases](https://github.com/xiaodaxia-2008/Zenny/releases) and run it.
+On Windows, download the pre-built `ZennyCLI.exe` from [GitHub Releases](https://github.com/xiaodaxia-2008/Zenny/releases) and run it directly.
 
-On macOS / Linux, you need to build from source for now.
+On macOS / Linux, build from source.
 
 ## Usage
 
-After installation, click into any text input field, press `Ctrl+Alt+Space` to start recording, press again to stop and recognize. The result is automatically pasted into the input field.
+### 1. Launch & Tray Menu
 
-### Speech Recognition Models
+Running `ZennyCLI.exe` starts the local service on `127.0.0.1:8767` and adds a system tray icon:
+- **Left-click**: Open the Web Console (`http://127.0.0.1:8767/ui`).
+- **Right-click**: Open Web Config, Open Data Directory, or Exit.
 
-The installer bundles the `SenseVoice` model, which supports Chinese and English. The three preset ASR models are:
+### 2. Global Hotkeys (Customizable in Web Console)
+
+| Default Hotkey | Action |
+|---|---|
+| `RightCtrl` (customizable) | Start / stop voice input |
+| `Ctrl+Alt+M` | Cycle mode: ASR only → ASR + AI polish → ASR + OCR context + AI polish |
+| `Ctrl+Alt+Space` | Revise currently selected text |
+| `Ctrl+Alt+P` / `Ctrl+Alt+O` | Stop recording and trigger AI polish / OCR + AI polish (optional) |
+
+### 3. Speech & OCR Models
 
 | Model | Languages | Streaming | Hotwords | Notes |
-|---|---|---|---|
-| **Paraformer** | zh, en | ✅ | ❌ | Real-time streaming, low latency, ideal for conversations |
+|---|---|---|---|---|
+| **Paraformer** | zh, en | ✅ | ❌ | Real-time streaming, low latency |
 | **SenseVoice** | zh/en/ja/ko/yue | ❌ | ❌ | Multilingual high accuracy, offline, very fast |
-| **FunASR Nano** | zh, en | ❌ | ✅ | Highest accuracy, hotword correction, moderate speed |
+| **FunASR Nano** | zh, en | ❌ | ✅ | Highest accuracy, hotword correction |
+| **PP-OCRv6** | zh, en | — | — | Lightweight local OCR for window context and `/v1/ocr` |
 
-After switching models, click the checkmark button to load the model. If the model hasn't been downloaded, it will download automatically. If the download fails, click the browser button next to the checkmark to download with your system browser. Once downloaded, click the import button in the middle to load the model.
+Select a model under **Configuration → ASR & Processing** in the Web Console and click **Install Selected Model** to download it into the AppData `models/` directory.
 
-### Optical Character Recognition (OCR) Models
+### 4. Local HTTP / OpenAI-Compatible API
 
-Supports PP-OCRv6 for optical character recognition.
+Default base URL: `http://127.0.0.1:8767` (OpenAI-compatible base URL: `http://127.0.0.1:8767/v1`; clients requiring an API key can pass any non-empty placeholder such as `zenny`):
 
-### Large Language Model (LLM)
+- `GET /v1/models` — List the active ASR model
+- `POST /v1/audio/transcriptions` — OpenAI-compatible STT (`multipart/form-data`: `file`, optional `response_format`=`json`\|`text`\|`verbose_json`, optional `language`)
+- `POST /v1/audio/speech` — OpenAI-compatible TTS (`application/json`: `input`, optional `voice`, `response_format`=`pcm`\|`wav`\|`mp3`, `speed`)
+- `POST /v1/ocr` / `POST /v1/images/ocr` — Local OCR endpoint
+- `GET /api/tools` — Discover all native `/api/*` endpoints
 
-Supports any OpenAI-compatible API endpoint.
+> FFmpeg must be available on `PATH` to decode non-PCM16 WAV formats such as MP3 or M4A.
 
-With roughly 100 characters per recognition plus OCR context, a single recognition consumes less than 1,000 tokens. At DeepSeek V4 Flash pricing, this costs approximately $0.0001 per use.
-
-### Global Hotkeys
-
-| Hotkey (configurable) | Action |
-|---|---|
-| `Ctrl+Alt+Space` | Start / stop voice input |
-| `Ctrl+Alt+Enter` | Cycle input mode: 🎙 (ASR) → 🎙✨ (ASR + AI polish) → 🎙✨📄 (ASR + OCR context + AI polish) |
-
-In the settings, click into a hotkey input field and then press your desired key combination to customize.
-
-### Audio File Recognition
-
-Click "Recognize File" on the toolbar or select it from the menu to import audio files (WAV, MP3, M4A, etc.). The recognized text is displayed and saved to history.
-
-## Development
-
-### Qt-independent Core and Headless API
-
-The configuration, application API, platform service contracts, and HTTP
-client under `src/core` do not depend on Qt. `ZennyHeadless` can be built as a
-standalone loopback HTTP service for the exposed configuration allowlist. See
-the [Headless API documentation](docs/headless-api.md) for routes, data paths,
-CLI options, and limits. The CLI runs without Qt and supports SenseVoice,
-FunASR Nano and streaming Paraformer speech recognition, PP-OCRv6 image
-recognition, microphone recording, and local MeloTTS. Windows supports the
-configured recording shortcut.
-FFmpeg must be on PATH for MP3, M4A and other non-PCM16 WAV inputs.
+## CLI Options
 
 ```powershell
-cmake --preset windows-static -S headless
-cmake --build build/headless
-build\headless\ZennyHeadless.exe --root . --validate
-build\headless\ZennyHeadless.exe --root . --port 8767
+ZennyCLI.exe --root . --validate      # Validate configuration and exit
+ZennyCLI.exe --root . --port 8767     # Specify listen port (default: 8767)
+ZennyCLI.exe --no-hotkey              # Disable global hotkeys and tray icon
 ```
 
-### Project Structure
+See the [Headless API documentation](docs/headless-api.md) for full routes and options.
 
-```
-src/                 — Application source
-  recognizers/       — ASR engine implementations (Paraformer / SenseVoice / FunASR / System)
-  windows/           — Windows-specific implementation
-  linux/             — Linux-specific implementation
-  macos/             — macOS-specific implementation
-resources/           — Icons, stylesheets, default configuration
-cmake/               — CMake modules
-third_parties/       — Third-party libraries
-  sherpa-onnx/       — sherpa-onnx SDK and headers
-  KDToolBox/         — Utility library
-```
-
-### Build from Source
+## Build from Source
 
 **Prerequisites:**
 - C++23 compiler (MSVC / Clang / GCC)
 - [CMake](https://cmake.org/) ≥ 3.21
-- [Qt 6](https://www.qt.io/) (Widgets / Core / Gui / Multimedia / Network / Svg / Sql)
-- [vcpkg](https://github.com/microsoft/vcpkg) (libarchive, spdlog, nlohmann-json)
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v1.13.3 static library
+- [vcpkg](https://github.com/microsoft/vcpkg) (`libarchive`, `spdlog`, `nlohmann-json`, etc.)
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v1.13.3 static release archive under `third_parties/sherpa-onnx/`
 
-```bash
+```powershell
 git clone https://github.com/xiaodaxia-2008/Zenny.git
 cd Zenny
-cmake --preset release
-cmake --build build
-./build/bin/Zenny
+pwsh msvc.ps1 cmake --preset release
+pwsh msvc.ps1 cmake --build build
+.\build\bin\ZennyCLI.exe
 ```
-
-To package the installer
-
-```bash
-cd build
-cpack
-```
-
-> The preset file contains Qt and vcpkg paths — edit `CMakePresets.json` to match your environment before building.
 
 ## Credits
 
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — Offline speech recognition engine
-- [Qt](https://www.qt.io/) — Cross-platform framework
-- [QCoro](https://github.com/qcoro/qcoro) — C++ coroutine library
-- [QHotkey](https://github.com/Skycoder42/QHotkey) — Global hotkey library
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — Offline ASR and TTS engine
+- [Web Awesome](https://webawesome.com/) — Web Console UI components
 
 ## License
 

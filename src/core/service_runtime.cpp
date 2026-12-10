@@ -305,9 +305,17 @@ int zenny::core::runService(const ServiceOptions &options,
         std::mutex speakerMutex;
         std::unique_ptr<zenny::core::SpeakerEmbedding> speaker;
         zenny::core::OcrModelCache ocrService;
-        const auto ocrModelDir =
-            options.modelsDir.value_or(options.root / "models") /
-            "ppocrv6_small";
+        const auto resolveModelDir = [&](const std::string &name) {
+            auto primary =
+                options.modelsDir.value_or(options.root / "models") / name;
+            if (std::filesystem::is_directory(primary)) {
+                return primary;
+            }
+            return options.fallbackModelsDir.value_or(
+                       zenny::core::appDataDir() / "models") /
+                   name;
+        };
+        const auto ocrModelDir = resolveModelDir("ppocrv6_small");
         const auto recognizeImage = [&](std::span<const std::uint8_t> image) {
             if (options.recognizeImage) {
                 auto result =
@@ -321,16 +329,6 @@ int zenny::core::runService(const ServiceOptions &options,
         };
         zenny::core::TtsModelCache ttsService;
         zenny::core::ModelInstaller modelInstaller;
-        const auto resolveModelDir = [&](const std::string &name) {
-            auto primary =
-                options.modelsDir.value_or(options.root / "models") / name;
-            if (std::filesystem::is_directory(primary)) {
-                return primary;
-            }
-            return options.fallbackModelsDir.value_or(
-                       zenny::core::appDataDir() / "models") /
-                   name;
-        };
         const auto configDocument = store.document();
         zenny::core::RecordingService recording(
             options.createAudioCapture
@@ -1090,8 +1088,9 @@ int zenny::core::runService(const ServiceOptions &options,
             options.noHotkey ? nullptr : zenny::core::createSystemTray();
         if (systemTray) {
             const std::string webUiUrl = "http://" + allowedHost + "/ui";
-            systemTray->start("ZennyCLI", webUiUrl,
-                              {[&] { trayExitRequested = true; }});
+            systemTray->start(
+                "ZennyCLI", webUiUrl,
+                {[&] { trayExitRequested = true; }, configPath.parent_path()});
         }
         if (options.onListening) {
             options.onListening(actualPort);
@@ -1273,8 +1272,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                   fetchSite == "same-origin"));
                             const bool pageNavigation =
                                 request.method() == http::verb::get &&
-                                request.target() == "/ui" && origin.empty() &&
-                                fetchSite == "none";
+                                request.target() == "/ui" && origin.empty();
                             const auto apiKey =
                                 request.target().starts_with("/v1/")
                                     ? store.document()
@@ -1327,8 +1325,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                              "text/html; charset=utf-8");
                                 response.set(
                                     "Content-Security-Policy",
-                                    "default-src 'self'; style-src "
-                                    "'unsafe-inline'; script-src "
+                                    "default-src 'self'; img-src 'self' data:; "
+                                    "style-src 'unsafe-inline'; script-src "
                                     "'unsafe-inline'; connect-src 'self'; "
                                     "base-uri 'none'; frame-ancestors 'none'");
                                 response.set("X-Content-Type-Options",
@@ -1421,7 +1419,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                     install.modelsRoot =
                                         options.fallbackModelsDir.value_or(
                                             options.modelsDir.value_or(
-                                                options.root / "models"));
+                                                zenny::core::appDataDir() /
+                                                "models"));
                                     for (const auto &entry :
                                          preset.at("files").items())
                                     {
@@ -2326,16 +2325,15 @@ int zenny::core::runService(const ServiceOptions &options,
                                     for (const auto sample : decoded->samples) {
                                         audio.push_back(sample / 32768.0F);
                                     }
-                                    const auto models =
-                                        options.modelsDir.value_or(
-                                            options.root / "models");
+                                    const auto speakerModelDir =
+                                        resolveModelDir(
+                                            "sherpa-onnx-campplus-zh-cn-16k-"
+                                            "common");
                                     std::lock_guard lock(speakerMutex);
                                     if (!speaker) {
                                         auto created = zenny::core::
                                             SpeakerEmbedding::create(
-                                                models /
-                                                "sherpa-onnx-campplus-zh-cn-"
-                                                "16k-common" /
+                                                speakerModelDir /
                                                 "3dspeaker_speech_campplus_sv_"
                                                 "zh-cn_16k-common.onnx");
                                         if (!created) {
@@ -2344,9 +2342,10 @@ int zenny::core::runService(const ServiceOptions &options,
                                         }
                                         speaker = std::move(*created);
                                     }
-                                    const auto vad = models /
-                                                     "sherpa-onnx-silero-vad" /
-                                                     "silero_vad.onnx";
+                                    const auto vad =
+                                        resolveModelDir(
+                                            "sherpa-onnx-silero-vad") /
+                                        "silero_vad.onnx";
                                     const auto segments = speaker->diarize(
                                         audio, 16000, 0.55F,
                                         std::filesystem::is_regular_file(vad)

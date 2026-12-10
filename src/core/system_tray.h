@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -9,6 +10,7 @@ namespace zenny::core
 struct TrayCallbacks
 {
     std::function<void()> onExit;
+    std::filesystem::path dataDir;
 };
 
 class SystemTray

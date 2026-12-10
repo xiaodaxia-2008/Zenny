@@ -73,7 +73,10 @@ int zenny::core::runService(const ServiceOptions &options,
 
     zenny::core::ApplicationApi api(
         [&store] { return store.state(); },
-        [&store, &notifyConfigChanged](const nlohmann::json &patch) {
+        [&store, &options, &notifyConfigChanged](const nlohmann::json &patch) {
+            if (options.applyConfigPatch) {
+                return options.applyConfigPatch(patch);
+            }
             std::string message;
             const bool ok = store.applyPatch(patch, message);
             if (!ok) {
@@ -83,7 +86,10 @@ int zenny::core::runService(const ServiceOptions &options,
             return zenny::core::ApiResult(
                 zenny::core::ApiResponse{message, store.state()});
         },
-        [&store, &notifyConfigChanged] {
+        [&store, &options, &notifyConfigChanged] {
+            if (options.resetConfig) {
+                return options.resetConfig();
+            }
             std::string message;
             const bool ok = store.reset(message);
             if (!ok) {

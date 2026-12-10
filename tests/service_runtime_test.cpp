@@ -67,6 +67,16 @@ int main(int argc, char **argv)
     options.configStore = sharedStore;
     std::atomic_int notifications = 0;
     options.onConfigChanged = [&] { ++notifications; };
+    std::atomic_int hostUpdates = 0;
+    options.applyConfigPatch =
+        [&](const nlohmann::json &patch) -> zenny::core::ApiResult {
+        ++hostUpdates;
+        std::string message;
+        if (!sharedStore->applyPatch(patch, message)) {
+            return std::unexpected(message);
+        }
+        return zenny::core::ApiResponse{"updated", sharedStore->state()};
+    };
     options.onListening = [&](unsigned short port) {
         listening.set_value(port);
     };
@@ -107,7 +117,8 @@ int main(int argc, char **argv)
             updateResponse;
         boost::beast::http::read(update, updateBuffer, updateResponse);
         ok = ok && updateResponse.result() == boost::beast::http::status::ok &&
-             sharedStore->state().at("theme") == "light" && notifications == 1;
+             sharedStore->state().at("theme") == "light" && hostUpdates == 1 &&
+             notifications == 0;
         const auto wav = *options.modelsDir /
                          "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-"
                          "2024-07-17/test_wavs/zh.wav";

@@ -201,3 +201,18 @@ capture are not implemented.
 The Linux desktop capture integration test is opt-in because it creates a
 window and briefly moves the pointer. Run it in an X11/Xwayland desktop with
 `ZENNY_TEST_DESKTOP_CAPTURE=1 ctest --test-dir build/headless -R ZennyLinuxScreenCapture --output-on-failure`.
+
+## Known limitations
+
+- Windows end-to-end validation of a physical microphone plus hotkey plus text
+  insertion into a real target application is still a manual check; the
+  automated tests cover capture, recognition, hotkeys, and text input
+  separately.
+- Modifier-only hotkeys, native Wayland, macOS global shortcuts, and macOS or
+  Wayland context capture are not implemented.
+- Revision and recording output only work with controls that answer the copy
+  or paste shortcuts; applications that block injected input are unsupported.
+- Clipboard restoration fails for formats that cannot be copied safely, such as
+  bitmaps; output then reports an error instead of destroying the clipboard.
+- Model installation is verified with local fixtures; validating it from a
+  packaged distribution remains a release check.

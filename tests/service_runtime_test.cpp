@@ -142,7 +142,8 @@ int main(int argc, char **argv)
         const auto updateRequest =
             "POST /api/config HTTP/1.1\r\nHost: 127.0.0.1:" +
             std::to_string(port) +
-            "\r\nContent-Type: application/json\r\nContent-Length: " +
+            "\r\nOrigin: http://localhost:3000\r\nContent-Type: "
+            "application/json\r\nContent-Length: " +
             std::to_string(body.size()) + "\r\n\r\n" + body;
         boost::asio::write(update, boost::asio::buffer(updateRequest));
         boost::beast::flat_buffer updateBuffer;
@@ -150,8 +151,27 @@ int main(int argc, char **argv)
             updateResponse;
         boost::beast::http::read(update, updateBuffer, updateResponse);
         ok = ok && updateResponse.result() == boost::beast::http::status::ok &&
+             updateResponse
+                     [boost::beast::http::field::access_control_allow_origin] ==
+                 "http://localhost:3000" &&
              sharedStore->state().at("theme") == "light" && hostUpdates == 1 &&
              notifications == 0;
+        boost::asio::ip::tcp::socket denied(io);
+        denied.connect({boost::asio::ip::make_address("127.0.0.1"), port});
+        const auto deniedRequest =
+            "POST /api/config HTTP/1.1\r\nHost: 127.0.0.1:" +
+            std::to_string(port) +
+            "\r\nOrigin: http://evil.example\r\nContent-Type: "
+            "application/json\r\nContent-Length: " +
+            std::to_string(body.size()) + "\r\n\r\n" + body;
+        boost::asio::write(denied, boost::asio::buffer(deniedRequest));
+        boost::beast::flat_buffer deniedBuffer;
+        boost::beast::http::response<boost::beast::http::string_body>
+            deniedResponse;
+        boost::beast::http::read(denied, deniedBuffer, deniedResponse);
+        ok = ok &&
+             deniedResponse.result() == boost::beast::http::status::forbidden &&
+             hostUpdates == 1;
         {
             const std::string audio = "abc";
             boost::asio::ip::tcp::socket speech(io);

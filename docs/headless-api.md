@@ -73,6 +73,9 @@ WSLg, but actual key delivery still needs validation. Modifier-only shortcuts
 and native Wayland are not supported; macOS registration is not implemented.
 Changes to the shortcut are applied while the service is running. Capture
 currently uses the default microphone and stores at most 10 minutes of audio.
+To verify the physical microphone and local ASR model, set
+`ZENNY_TEST_MICROPHONE=1` and run `ctest --test-dir build/headless -R ZennyHeadlessMicrophone --output-on-failure`.
+The opt-in test captures 0.6 seconds and uses a temporary configuration and history.
 
 All responses are JSON and use `Cache-Control: no-store`.
 

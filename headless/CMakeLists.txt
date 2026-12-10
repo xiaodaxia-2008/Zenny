@@ -109,6 +109,11 @@ if(UV_EXECUTABLE)
         COMMAND ${UV_EXECUTABLE} run --script
             ${CMAKE_CURRENT_SOURCE_DIR}/../tests/headless_api_test.py
             $<TARGET_FILE:ZennyHeadless> ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    add_test(NAME ZennyHeadlessMicrophone
+        COMMAND ${UV_EXECUTABLE} run --script
+            ${CMAKE_CURRENT_SOURCE_DIR}/../tests/headless_microphone_integration.py
+            $<TARGET_FILE:ZennyHeadless> ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    set_tests_properties(ZennyHeadlessMicrophone PROPERTIES SKIP_RETURN_CODE 77)
     add_executable(ZennyServiceRuntimeTest ../tests/service_runtime_test.cpp)
     target_link_libraries(ZennyServiceRuntimeTest PRIVATE zenny_core)
     add_test(NAME ZennyServiceRuntime COMMAND ZennyServiceRuntimeTest ${CMAKE_CURRENT_SOURCE_DIR}/..)

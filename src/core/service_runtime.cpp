@@ -899,7 +899,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                         if (options.transcribeAudio) {
                                             auto hostResult =
                                                 options.transcribeAudio(
-                                                    file->data);
+                                                    file->data,
+                                                    options.cancellation);
                                             if (!hostResult) {
                                                 throw std::runtime_error(
                                                     hostResult.error());
@@ -992,7 +993,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                             auto hostResult =
                                                 options.transcribeAudio(
                                                     {bytes,
-                                                     request.body().size()});
+                                                     request.body().size()},
+                                                    options.cancellation);
                                             if (!hostResult) {
                                                 throw std::runtime_error(
                                                     hostResult.error());
@@ -1508,6 +1510,8 @@ zenny::core::ServiceRuntime::start(ServiceOptions options)
         m_thread.join();
     }
     m_stop = false;
+    m_cancel = std::stop_source{};
+    options.cancellation = m_cancel.get_token();
     m_running = true;
     auto startup = std::make_shared<std::promise<bool>>();
     auto ready = startup->get_future();
@@ -1549,6 +1553,7 @@ zenny::core::ServiceRuntime::start(ServiceOptions options)
 void zenny::core::ServiceRuntime::stop()
 {
     m_stop = true;
+    m_cancel.request_stop();
     if (m_thread.joinable()) {
         m_thread.join();
     }

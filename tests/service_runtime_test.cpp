@@ -4,6 +4,7 @@
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -51,7 +52,8 @@ int main(int argc, char **argv)
             transcription.set_value(text);
         }
     };
-    options.transcribeAudio = [](std::span<const std::uint8_t> audio)
+    options.transcribeAudio = [](std::span<const std::uint8_t> audio,
+                                 std::stop_token)
         -> std::expected<zenny::core::ServiceTranscription, std::string> {
         if (audio.size() != 3) {
             return std::unexpected("invalid test audio");
@@ -194,5 +196,43 @@ int main(int argc, char **argv)
     if (runtime.start(options) || runtime.running()) {
         return 6;
     }
+    occupied.close();
+    options.port = 0;
+    std::promise<unsigned short> secondListening;
+    auto secondReady = secondListening.get_future();
+    options.onListening = [&](unsigned short boundPort) {
+        secondListening.set_value(boundPort);
+    };
+    std::promise<void> entered;
+    auto requestEntered = entered.get_future();
+    options.transcribeAudio = [&](std::span<const std::uint8_t>,
+                                  std::stop_token token)
+        -> std::expected<zenny::core::ServiceTranscription, std::string> {
+        entered.set_value();
+        std::mutex mutex;
+        std::condition_variable_any condition;
+        std::unique_lock lock(mutex);
+        condition.wait(lock, token, [] { return false; });
+        return std::unexpected("cancelled");
+    };
+    if (!runtime.start(options)) {
+        return 10;
+    }
+    const auto secondPort = secondReady.get();
+    boost::asio::io_context io;
+    boost::asio::ip::tcp::socket pending(io);
+    pending.connect({boost::asio::ip::make_address("127.0.0.1"), secondPort});
+    const auto pendingRequest =
+        "POST /api/transcribe HTTP/1.1\r\nHost: 127.0.0.1:" +
+        std::to_string(secondPort) +
+        "\r\nContent-Type: audio/wav\r\nContent-Length: 3\r\n\r\nabc";
+    boost::asio::write(pending, boost::asio::buffer(pendingRequest));
+    if (requestEntered.wait_for(std::chrono::seconds(5)) !=
+        std::future_status::ready)
+    {
+        runtime.stop();
+        return 11;
+    }
+    runtime.stop();
     return 0;
 }

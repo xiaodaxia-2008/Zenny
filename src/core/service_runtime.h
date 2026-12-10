@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -43,10 +44,11 @@ struct ServiceOptions
     std::function<ApiResult()> resetConfig;
     // Called on the recognition worker after a nonempty result is saved.
     std::function<void(const std::string &)> onTranscription;
-    // Runs on a request worker; the host must keep its recognizer alive.
+    // Runs on a request worker; return promptly when cancellation is requested.
     std::function<std::expected<ServiceTranscription, std::string>(
-        std::span<const std::uint8_t>)>
+        std::span<const std::uint8_t>, std::stop_token)>
         transcribeAudio;
+    std::stop_token cancellation;
     // When supplied, the host owns and has already loaded this shared store.
     std::shared_ptr<ConfigStore> configStore;
 };
@@ -68,6 +70,7 @@ public:
 private:
     std::atomic_bool m_stop = false;
     std::atomic_bool m_running = false;
+    std::stop_source m_cancel;
     std::thread m_thread;
 };
 } // namespace zenny::core

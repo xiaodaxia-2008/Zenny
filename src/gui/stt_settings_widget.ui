@@ -84,7 +84,7 @@
             <string>Open download page in browser</string>
            </property>
            <property name="icon">
-            <iconset resource="../resources/resources.qrc">
+            <iconset resource="resources/resources.qrc">
              <normaloff>:/resources/icons/globe.svg</normaloff>:/resources/icons/globe.svg</iconset>
            </property>
            <property name="iconSize">
@@ -104,7 +104,7 @@
             <string>Import downloaded model archive</string>
            </property>
            <property name="icon">
-            <iconset resource="../resources/resources.qrc">
+            <iconset resource="resources/resources.qrc">
              <normaloff>:/resources/icons/import.svg</normaloff>:/resources/icons/import.svg</iconset>
            </property>
            <property name="iconSize">
@@ -124,7 +124,7 @@
             <string>Use this model</string>
            </property>
            <property name="icon">
-            <iconset resource="../resources/resources.qrc">
+            <iconset resource="resources/resources.qrc">
              <normaloff>:/resources/icons/check.svg</normaloff>:/resources/icons/check.svg</iconset>
            </property>
            <property name="iconSize">
@@ -219,7 +219,7 @@
             <string>Save hot words and reload model</string>
            </property>
            <property name="icon">
-            <iconset resource="../resources/resources.qrc">
+            <iconset resource="resources/resources.qrc">
              <normaloff>:/resources/icons/save.svg</normaloff>:/resources/icons/save.svg</iconset>
            </property>
            <property name="iconSize">
@@ -250,7 +250,7 @@
          <item>
           <widget class="QPushButton" name="startRecognitionButton">
            <property name="icon">
-            <iconset resource="../resources/resources.qrc">
+            <iconset resource="resources/resources.qrc">
              <normaloff>:/resources/icons/mic.svg</normaloff>:/resources/icons/mic.svg</iconset>
            </property>
            <property name="iconSize">
@@ -264,7 +264,7 @@
          <item>
           <widget class="QPushButton" name="recognizeFileButton">
            <property name="icon">
-            <iconset resource="../resources/resources.qrc">
+            <iconset resource="resources/resources.qrc">
              <normaloff>:/resources/icons/folder-plus.svg</normaloff>:/resources/icons/folder-plus.svg</iconset>
            </property>
            <property name="iconSize">
@@ -387,7 +387,7 @@
   </layout>
  </widget>
  <resources>
-  <include location="../resources/resources.qrc"/>
+  <include location="resources/resources.qrc"/>
  </resources>
  <connections/>
 </ui>

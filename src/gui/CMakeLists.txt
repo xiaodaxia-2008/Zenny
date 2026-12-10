@@ -5,7 +5,7 @@ set(CMAKE_AUTORCC ON)
 qt_standard_project_setup(I18N_TRANSLATED_LANGUAGES zh)
 
 add_executable(Zenny WIN32
-    ${PROJECT_SOURCE_DIR}/resources/resources.qrc
+    resources/resources.qrc
     main.cpp
     api_recognition_bridge.cpp
     single_instance.cpp
@@ -112,7 +112,7 @@ qt_add_translations(Zenny
 
 if(WIN32)
     target_sources(Zenny PRIVATE
-        ${PROJECT_SOURCE_DIR}/resources/misc/app.rc
+        resources/misc/app.rc
     )
 endif()
 
@@ -187,12 +187,12 @@ if(UNIX AND NOT APPLE)
         INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
 
     install(FILES
-        "${PROJECT_SOURCE_DIR}/resources/zenny.desktop"
+        resources/zenny.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
         COMPONENT Runtime
     )
     install(FILES
-        "${PROJECT_SOURCE_DIR}/resources/icons/icon.png"
+        resources/icons/icon.png
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/1024x1024/apps
         RENAME zenny.png
         COMPONENT Runtime

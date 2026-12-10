@@ -15,5 +15,5 @@
   </layout>
  </widget>
  <customwidgets><customwidget><class>OcrImagePreview</class><extends>QGraphicsView</extends><header>ocr_settings_widget.h</header></customwidget></customwidgets>
- <resources><include location="../resources/resources.qrc"/></resources><connections/>
+ <resources><include location="resources/resources.qrc"/></resources><connections/>
 </ui>

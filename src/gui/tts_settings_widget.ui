@@ -17,5 +17,5 @@
    </widget></item>
   </layout>
  </widget>
- <resources><include location="../resources/resources.qrc"/></resources><connections/>
+ <resources><include location="resources/resources.qrc"/></resources><connections/>
 </ui>

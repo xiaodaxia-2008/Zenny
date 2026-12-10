@@ -2,7 +2,7 @@
  <qresource prefix="/resources">
   <file>misc/app.qss</file>
   <file>misc/app-dark.qss</file>
-  <file>misc/config.json</file>
+  <file alias="misc/config.json">../../../resources/misc/config.json</file>
   <file>icons/icon.png</file>
   <file>icons/icon.svg</file>
   <file>icons/mic.svg</file>

@@ -390,7 +390,9 @@ int zenny::core::runService(const ServiceOptions &options,
         std::string lastText;
         std::string lastError;
         auto finishRecording = [&](const std::function<void(std::string_view)>
-                                       &onStage = {}) {
+                                       &onStage = {},
+                                   std::optional<std::string> modeOverride =
+                                       std::nullopt) {
             std::lock_guard lock(recordingMutex);
             const bool wasStreaming = recordingStreamActive;
             recordingStreamActive = false;
@@ -434,7 +436,9 @@ int zenny::core::runService(const ServiceOptions &options,
                 const auto document = store.document();
                 const auto &settings = document.at("settings");
                 const auto mode =
-                    settings.value("activeMode", std::string("asr_only"));
+                    modeOverride
+                        ? *modeOverride
+                        : settings.value("activeMode", std::string("asr_only"));
                 if (!text.empty() &&
                     (mode == "asr_llm" || mode == "asr_llm_ocr"))
                 {
@@ -525,6 +529,23 @@ int zenny::core::runService(const ServiceOptions &options,
         auto hotkey = zenny::core::createDesktopHotkey();
         std::mutex streamedTextMutex;
         std::string streamedText;
+
+        struct StopHotkeySlot
+        {
+            const char *configKey;
+            const char *mode;
+            const char *label;
+            std::unique_ptr<zenny::core::DesktopHotkey> hotkey =
+                zenny::core::createDesktopHotkey();
+            std::optional<std::string> activeShortcut;
+            std::string error;
+        };
+
+        std::array<StopHotkeySlot, 3> stopHotkeys{{
+            {"stopAsrHotkey", "asr_only", "stop ASR hotkey"},
+            {"stopLlmHotkey", "asr_llm", "stop LLM hotkey"},
+            {"stopOcrLlmHotkey", "asr_llm_ocr", "stop OCR+LLM hotkey"},
+        }};
         auto modeHotkey = zenny::core::createDesktopHotkey();
         auto revisionHotkey = zenny::core::createDesktopHotkey();
         auto voiceOverlay =
@@ -701,6 +722,98 @@ int zenny::core::runService(const ServiceOptions &options,
             std::lock_guard lock(resultMutex);
             modeHotkeyError = std::move(error);
         };
+        const auto completeRecordingAndOutput =
+            [&](std::optional<std::string> modeOverride) {
+                const auto mode =
+                    modeOverride ? *modeOverride
+                                 : store.state().value("activeMode",
+                                                       std::string("asr_only"));
+                const auto icon = modeIcon(mode);
+                std::cout << "[voice] Recording stopped (" << mode
+                          << "), recognizing..." << std::endl;
+                showOverlay(icon, "Recognizing...", true);
+                const auto error = finishRecording(
+                    [&](std::string_view stage) {
+                        std::cout << "[voice] " << stage << std::endl;
+                        showOverlay(icon, std::string(stage), true);
+                    },
+                    modeOverride);
+                std::string previousStreamed;
+                {
+                    std::lock_guard streamLock(streamedTextMutex);
+                    previousStreamed = std::exchange(streamedText, {});
+                }
+                if (!error.empty()) {
+                    if (!options.insertText && !previousStreamed.empty()) {
+                        (void)zenny::core::replaceStreamedTextInActiveWindow(
+                            previousStreamed, "", {});
+                    }
+                    std::cerr << "[voice] Recognition failed: " << error
+                              << std::endl;
+                    showOverlay("⚠", error, false);
+                    hideOverlayAfter(2500);
+                    return;
+                }
+                std::string text;
+                std::string warning;
+                {
+                    std::lock_guard lock(resultMutex);
+                    text = lastText;
+                    warning = lastError;
+                }
+                if (!warning.empty()) {
+                    std::cerr << "[voice] Warning: " << warning << std::endl;
+                }
+                if (text.empty()) {
+                    if (!options.insertText && !previousStreamed.empty()) {
+                        (void)zenny::core::replaceStreamedTextInActiveWindow(
+                            previousStreamed, "", {});
+                    }
+                    std::cout << "[voice] No speech recognized" << std::endl;
+                    if (voiceOverlay) {
+                        voiceOverlay->hide();
+                    }
+                    return;
+                }
+                std::cout << "[voice] Recognized: " << text << std::endl;
+                const auto delay = store.state().value("pasteDelayMs", 0);
+                if (delay > 0) {
+                    std::this_thread::sleep_for(
+                        std::chrono::milliseconds(std::min(delay, 5000)));
+                }
+                const auto settings = store.state();
+                const zenny::core::TextOutputOptions outputOptions{
+                    settings.value("useClipboard", false),
+                    settings.value("copyToClipboard", false),
+                    settings.value("restoreClipboard", true)};
+                auto inserted =
+                    options.insertText
+                        ? options.insertText(text)
+                        : (!previousStreamed.empty()
+                               ? zenny::core::replaceStreamedTextInActiveWindow(
+                                     previousStreamed, text, outputOptions)
+                               : zenny::core::outputTextToActiveWindow(
+                                     text, outputOptions));
+                if (!inserted) {
+                    std::cerr
+                        << "[voice] Text input failed: " << inserted.error()
+                        << std::endl;
+                    showOverlay("⚠", inserted.error(), false);
+                    hideOverlayAfter(2500);
+                    std::lock_guard lock(resultMutex);
+                    if (!lastError.empty()) {
+                        lastError += "; ";
+                    }
+                    lastError += "text input: " + inserted.error();
+                }
+                else {
+                    std::cout << "[voice] Inserted text into active window"
+                              << std::endl;
+                    if (voiceOverlay) {
+                        voiceOverlay->hide();
+                    }
+                }
+            };
         auto refreshHotkey = [&] {
             if (options.noHotkey) {
                 return;
@@ -720,116 +833,15 @@ int zenny::core::runService(const ServiceOptions &options,
                 hotkey->stop();
             }
             else {
-                const auto registered = hotkey->start(shortcut, [&] {
-                    const auto mode = store.state().value(
-                        "activeMode", std::string("asr_only"));
-                    const auto icon = modeIcon(mode);
-                    if (recording.recording()) {
-                        std::cout << "[voice] Recording stopped, recognizing..."
-                                  << std::endl;
-                        showOverlay(icon, "Recognizing...", true);
-                        const auto error =
-                            finishRecording([&](std::string_view stage) {
-                                std::cout << "[voice] " << stage << std::endl;
-                                showOverlay(icon, std::string(stage), true);
-                            });
-                        std::string previousStreamed;
-                        {
-                            std::lock_guard streamLock(streamedTextMutex);
-                            previousStreamed = std::exchange(streamedText, {});
+                const auto registered =
+                    hotkey->start(shortcut, [&, completeRecordingAndOutput] {
+                        if (recording.recording()) {
+                            completeRecordingAndOutput(std::nullopt);
+                            return;
                         }
-                        if (!error.empty()) {
-                            if (!options.insertText &&
-                                !previousStreamed.empty())
-                            {
-                                (void)zenny::core::
-                                    replaceStreamedTextInActiveWindow(
-                                        previousStreamed, "", {});
-                            }
-                            std::cerr << "[voice] Recognition failed: " << error
-                                      << std::endl;
-                            showOverlay("⚠", error, false);
-                            hideOverlayAfter(2500);
-                        }
-                        else {
-                            std::string text;
-                            std::string warning;
-                            {
-                                std::lock_guard lock(resultMutex);
-                                text = lastText;
-                                warning = lastError;
-                            }
-                            if (!warning.empty()) {
-                                std::cerr << "[voice] Warning: " << warning
-                                          << std::endl;
-                            }
-                            if (!text.empty()) {
-                                std::cout << "[voice] Recognized: " << text
-                                          << std::endl;
-                                const auto delay =
-                                    store.state().value("pasteDelayMs", 0);
-                                if (delay > 0) {
-                                    std::this_thread::sleep_for(
-                                        std::chrono::milliseconds(
-                                            std::min(delay, 5000)));
-                                }
-                                const auto settings = store.state();
-                                const zenny::core::TextOutputOptions
-                                    outputOptions{
-                                        settings.value("useClipboard", false),
-                                        settings.value("copyToClipboard",
-                                                       false),
-                                        settings.value("restoreClipboard",
-                                                       true)};
-                                auto inserted =
-                                    options.insertText
-                                        ? options.insertText(text)
-                                        : (!previousStreamed.empty()
-                                               ? zenny::core::
-                                                     replaceStreamedTextInActiveWindow(
-                                                         previousStreamed, text,
-                                                         outputOptions)
-                                               : zenny::core::
-                                                     outputTextToActiveWindow(
-                                                         text, outputOptions));
-                                if (!inserted) {
-                                    std::cerr << "[voice] Text input failed: "
-                                              << inserted.error() << std::endl;
-                                    showOverlay("⚠", inserted.error(), false);
-                                    hideOverlayAfter(2500);
-                                    std::lock_guard lock(resultMutex);
-                                    if (!lastError.empty()) {
-                                        lastError += "; ";
-                                    }
-                                    lastError +=
-                                        "text input: " + inserted.error();
-                                }
-                                else {
-                                    std::cout
-                                        << "[voice] Inserted text into active "
-                                           "window"
-                                        << std::endl;
-                                    showOverlay(icon, text, false);
-                                    hideOverlayAfter(1200);
-                                }
-                            }
-                            else {
-                                if (!options.insertText &&
-                                    !previousStreamed.empty())
-                                {
-                                    (void)zenny::core::
-                                        replaceStreamedTextInActiveWindow(
-                                            previousStreamed, "", {});
-                                }
-                                std::cout << "[voice] No speech recognized"
-                                          << std::endl;
-                                showOverlay(icon, "No speech recognized",
-                                            false);
-                                hideOverlayAfter(1200);
-                            }
-                        }
-                    }
-                    else {
+                        const auto mode = store.state().value(
+                            "activeMode", std::string("asr_only"));
+                        const auto icon = modeIcon(mode);
                         {
                             std::lock_guard streamLock(streamedTextMutex);
                             streamedText.clear();
@@ -861,8 +873,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                       << ")" << std::endl;
                             showOverlay(icon, "Recording...", true);
                         }
-                    }
-                });
+                    });
                 if (!registered) {
                     error = registered.error();
                 }
@@ -873,9 +884,52 @@ int zenny::core::runService(const ServiceOptions &options,
             std::lock_guard resultLock(resultMutex);
             hotkeyError = std::move(error);
         };
+        auto refreshStopHotkeys = [&] {
+            if (options.noHotkey) {
+                return;
+            }
+            const auto state = store.state();
+            for (auto &slot : stopHotkeys) {
+                const auto shortcut =
+                    state.value(slot.configKey, std::string{});
+                if (slot.activeShortcut && *slot.activeShortcut == shortcut) {
+                    continue;
+                }
+                slot.activeShortcut = shortcut;
+                std::string error;
+                if (!slot.hotkey) {
+                    if (!shortcut.empty()) {
+                        error =
+                            "global hotkeys are not supported on this platform";
+                    }
+                }
+                else if (shortcut.empty()) {
+                    slot.hotkey->stop();
+                }
+                else {
+                    const std::string mode = slot.mode;
+                    auto registered = slot.hotkey->start(
+                        shortcut, [&, completeRecordingAndOutput, mode] {
+                            if (!recording.recording()) {
+                                return;
+                            }
+                            completeRecordingAndOutput(mode);
+                        });
+                    if (!registered) {
+                        error = registered.error();
+                    }
+                }
+                if (!error.empty()) {
+                    std::cerr << slot.label << ": " << error << '\n';
+                }
+                std::lock_guard resultLock(resultMutex);
+                slot.error = std::move(error);
+            }
+        };
         refreshHotkey();
         refreshModeHotkey();
         refreshRevisionHotkey();
+        refreshStopHotkeys();
         if (options.onListening) {
             options.onListening(actualPort);
         }
@@ -885,6 +939,7 @@ int zenny::core::runService(const ServiceOptions &options,
             refreshHotkey();
             refreshModeHotkey();
             refreshRevisionHotkey();
+            refreshStopHotkeys();
             std::erase_if(workers, [](Worker &worker) {
                 if (!worker.finished->load()) {
                     return false;
@@ -919,8 +974,8 @@ int zenny::core::runService(const ServiceOptions &options,
                  &options, allowedHost, allowedLocalhost, finished, &recording,
                  &startRecording, &finishRecording, &ensureAsr,
                  &resolveModelDir, &resultMutex, &lastText, &lastError,
-                 &hotkeyError, &modeHotkeyError, &revisionHotkeyError, &history,
-                 &saveHistory](tcp::socket socket) {
+                 &hotkeyError, &modeHotkeyError, &revisionHotkeyError,
+                 &stopHotkeys, &history, &saveHistory](tcp::socket socket) {
                     try {
                         beast::tcp_stream stream(std::move(socket));
                         stream.expires_after(std::chrono::seconds(5));
@@ -1674,7 +1729,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                     {"hotkey_error", hotkeyError},
                                     {"mode_hotkey_error", modeHotkeyError},
                                     {"revision_hotkey_error",
-                                     revisionHotkeyError}};
+                                     revisionHotkeyError},
+                                    {"stop_asr_hotkey_error",
+                                     stopHotkeys[0].error},
+                                    {"stop_llm_hotkey_error",
+                                     stopHotkeys[1].error},
+                                    {"stop_ocr_llm_hotkey_error",
+                                     stopHotkeys[2].error}};
                             }
                             else if (request.method() == http::verb::post &&
                                      request.target() == "/api/recording/start")
@@ -2524,6 +2585,11 @@ int zenny::core::runService(const ServiceOptions &options,
         }
         if (revisionHotkey) {
             revisionHotkey->stop();
+        }
+        for (auto &slot : stopHotkeys) {
+            if (slot.hotkey) {
+                slot.hotkey->stop();
+            }
         }
         for (auto &worker : workers) {
             worker.thread.join();

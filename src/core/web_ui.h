@@ -241,6 +241,11 @@ class ZennySettings extends HTMLElement {
           <label><span class="lbl">模式切换快捷键</span><input name="modeSwitchHotkey" placeholder="例如 Ctrl+Alt+Enter"></label>
         </div>
         <label><span class="lbl">修订选中文字快捷键</span><input name="revisionHotkey" placeholder="例如 Ctrl+Alt+R"></label>
+        <div class="grid-2">
+          <label><span class="lbl">停止并直接发送快捷键</span><input name="stopAsrHotkey" placeholder="可选"></label>
+          <label><span class="lbl">停止并 AI 修正快捷键</span><input name="stopLlmHotkey" placeholder="可选"></label>
+        </div>
+        <label><span class="lbl">停止并 OCR+AI 修正快捷键</span><input name="stopOcrLlmHotkey" placeholder="可选"></label>
         <label><span class="lbl">识别模型</span><select name="asrProviderId"></select></label>
         <div class="btn-group">
           <button type="button" id="install-model" class="secondary">安装所选模型</button>

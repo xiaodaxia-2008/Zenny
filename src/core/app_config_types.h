@@ -99,6 +99,9 @@ struct AppSettings
     std::string triggerHotkey = "Ctrl+Alt+Space";
     std::string modeSwitchHotkey = "Ctrl+Alt+Enter";
     std::string revisionHotkey;
+    std::string stopAsrHotkey;
+    std::string stopLlmHotkey;
+    std::string stopOcrLlmHotkey;
     bool useClipboard = false;
     bool copyToClipboard = false;
     bool restoreClipboard = true;

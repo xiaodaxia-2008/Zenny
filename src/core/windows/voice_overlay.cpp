@@ -318,7 +318,7 @@ private:
         SetBkMode(memDc, TRANSPARENT);
 
         const int padX = scaleForDpi(14, m_dpi);
-        const int titleWidth = scaleForDpi(74, m_dpi);
+        const int maxTitleWidth = scaleForDpi(74, m_dpi);
         const int dotSize = scaleForDpi(8, m_dpi);
 
         // Pulse indicator dot while busy.
@@ -347,28 +347,39 @@ private:
 
         const int titleLeft = padX + dotSize + scaleForDpi(8, m_dpi);
         const std::wstring title = utf8ToWide(m_content.title);
-        HFONT titleFont = CreateFontW(
-            -scaleForDpi(18, m_dpi), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Emoji");
-        HGDIOBJ oldFont = SelectObject(memDc, titleFont);
-        const int titleAlpha =
-            m_content.busy ? static_cast<int>(110 + 130 * pulse) : 230;
-        SetTextColor(memDc, RGB(titleAlpha, titleAlpha, titleAlpha));
-        RECT titleRect{titleLeft, 0, titleLeft + titleWidth, height};
-        DrawTextW(memDc, title.c_str(), static_cast<int>(title.size()),
-                  &titleRect,
-                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(memDc, oldFont);
-        DeleteObject(titleFont);
+        int titleWidth = 0;
+        if (!title.empty()) {
+            HFONT titleFont =
+                CreateFontW(-scaleForDpi(18, m_dpi), 0, 0, 0, FW_NORMAL, FALSE,
+                            FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                            DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Emoji");
+            HGDIOBJ oldFont = SelectObject(memDc, titleFont);
+            RECT calcRect{0, 0, maxTitleWidth, height};
+            DrawTextW(memDc, title.c_str(), static_cast<int>(title.size()),
+                      &calcRect, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            titleWidth =
+                std::min(maxTitleWidth,
+                         static_cast<int>(calcRect.right - calcRect.left) +
+                             scaleForDpi(8, m_dpi));
+            const int titleAlpha =
+                m_content.busy ? static_cast<int>(110 + 130 * pulse) : 230;
+            SetTextColor(memDc, RGB(titleAlpha, titleAlpha, titleAlpha));
+            RECT titleRect{titleLeft, 0, titleLeft + titleWidth, height};
+            DrawTextW(memDc, title.c_str(), static_cast<int>(title.size()),
+                      &titleRect,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(memDc, oldFont);
+            DeleteObject(titleFont);
+        }
 
-        const int detailLeft = titleLeft + titleWidth + scaleForDpi(4, m_dpi);
+        const int detailLeft = titleLeft + titleWidth;
         const std::wstring detail = utf8ToWide(m_content.detail);
         HFONT detailFont = CreateFontW(
             -scaleForDpi(14, m_dpi), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
             CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        oldFont = SelectObject(memDc, detailFont);
+        HGDIOBJ oldFont = SelectObject(memDc, detailFont);
         SetTextColor(memDc, RGB(232, 232, 236));
         RECT detailRect{detailLeft, 0, width - padX, height};
         SIZE textSize{};

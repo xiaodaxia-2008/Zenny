@@ -35,6 +35,9 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("triggerHotkey", settings.triggerHotkey);
     assign("modeSwitchHotkey", settings.modeSwitchHotkey);
     assign("revisionHotkey", settings.revisionHotkey);
+    assign("stopAsrHotkey", settings.stopAsrHotkey);
+    assign("stopLlmHotkey", settings.stopLlmHotkey);
+    assign("stopOcrLlmHotkey", settings.stopOcrLlmHotkey);
     assign("useClipboard", settings.useClipboard);
     assign("copyToClipboard", settings.copyToClipboard);
     assign("restoreClipboard", settings.restoreClipboard);
@@ -124,7 +127,8 @@ validateConfigPatch(const nlohmann::json &patch)
             }
         }
         else if (key == "triggerHotkey" || key == "modeSwitchHotkey" ||
-                 key == "revisionHotkey")
+                 key == "revisionHotkey" || key == "stopAsrHotkey" ||
+                 key == "stopLlmHotkey" || key == "stopOcrLlmHotkey")
         {
             if (!value.is_string()) {
                 return fail(key + " must be a string");

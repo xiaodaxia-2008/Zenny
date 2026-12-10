@@ -15,6 +15,9 @@ std::expected<void, std::string> downloadFile(const DownloadOptions &options)
     {
         return std::unexpected("Invalid download options");
     }
+    if (options.cancellation.stop_requested()) {
+        return std::unexpected("Download cancelled");
+    }
     auto parent = options.destination.parent_path();
     if (parent.empty()) {
         parent = ".";
@@ -59,19 +62,22 @@ std::expected<void, std::string> downloadFile(const DownloadOptions &options)
     curl_easy_setopt(
         session.GetCurlHolder()->handle, CURLOPT_REDIR_PROTOCOLS_STR,
         options.url.starts_with("https://") ? "https" : "http,https");
-    if (options.progress) {
+    if (options.progress || options.cancellation.stop_possible()) {
         session.SetProgressCallback(cpr::ProgressCallback{
             [&](cpr::cpr_pf_arg_t total, cpr::cpr_pf_arg_t now,
                 cpr::cpr_pf_arg_t, cpr::cpr_pf_arg_t, intptr_t) {
-                if (total > 0 && now >= 0) {
+                if (options.progress && total > 0 && now >= 0) {
                     options.progress(static_cast<std::uint64_t>(now),
                                      static_cast<std::uint64_t>(total));
                 }
-                return true;
+                return !options.cancellation.stop_requested();
             }});
     }
     const auto response = session.Download(output);
     output.close();
+    if (options.cancellation.stop_requested()) {
+        return std::unexpected("Download cancelled");
+    }
     if (response.error || response.status_code < 200 ||
         response.status_code >= 300 || !output)
     {

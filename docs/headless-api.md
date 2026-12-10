@@ -84,6 +84,8 @@ All responses are JSON and use `Cache-Control: no-store`.
 | `GET` | `/health` | Service health and version. |
 | `GET` | `/ui` | Built-in browser interface. |
 | `GET` | `/api/options` | List recognition models and LLM providers, including model installation status. |
+| `POST`, `GET` | `/api/models/install` | Start installation with `{"id":"..."}` and read its progress. |
+| `POST` | `/api/models/install/cancel` | Cancel an active model installation. |
 | `POST` | `/api/chat` | Chat with the configured LLM using a `messages` array of user and assistant messages. |
 | `GET`, `POST` | `/api/config/llm` | Read or update the selected LLM endpoint and model; an omitted API key keeps the existing key. |
 | `GET` | `/api/state` | Read exposed application settings. |

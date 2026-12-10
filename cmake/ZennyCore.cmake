@@ -14,6 +14,7 @@ add_library(zenny_core STATIC
     "${ZENNY_CORE_SRC_DIR}/core/multipart.cpp"
     "${ZENNY_CORE_SRC_DIR}/core/archive.cpp"
     "${ZENNY_CORE_SRC_DIR}/core/download.cpp"
+    "${ZENNY_CORE_SRC_DIR}/core/model_installer.cpp"
     "${ZENNY_CORE_SRC_DIR}/core/desktop_hotkey.cpp"
     "${ZENNY_CORE_SRC_DIR}/core/config_api.cpp"
     "${ZENNY_CORE_SRC_DIR}/core/config_store.cpp"

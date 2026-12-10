@@ -8,6 +8,9 @@ import concurrent.futures
 import contextlib
 import http.server
 import threading
+import io
+import os
+import tarfile
 import pathlib
 import shutil
 import socket
@@ -35,7 +38,8 @@ def request(base, method, path, body=None, headers=None):
 def main():
     executable = pathlib.Path(sys.argv[1]).resolve()
     source_root = pathlib.Path(sys.argv[2]).resolve()
-    with tempfile.TemporaryDirectory(prefix="zenny-headless-") as temporary:
+    (source_root / "temp").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="zenny-headless-", dir=source_root / "temp") as temporary:
         root = pathlib.Path(temporary)
         defaults = root / "resources" / "misc"
         defaults.mkdir(parents=True)
@@ -56,7 +60,19 @@ def main():
         assert state.returncode == 0
         assert "apiServerApiKey" not in json.loads(state.stdout)
         requests = []
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as packed:
+            for name, data in (("tiny/model.onnx", b"model"), ("tiny/tokens.txt", b"tokens")):
+                entry = tarfile.TarInfo(name)
+                entry.size = len(data)
+                packed.addfile(entry, io.BytesIO(data))
+        archive_bytes = archive.getvalue()
         class LlmHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(archive_bytes)))
+                self.end_headers()
+                self.wfile.write(archive_bytes)
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 requests.append((self.headers.get("Authorization"), body))
@@ -72,9 +88,14 @@ def main():
         user_config.parent.mkdir(parents=True, exist_ok=True)
         user_config.write_text(json.dumps({
             "settings": {"llmProviderId": "custom", "llmUserPrompt": "{{input}} | {{context}}", "ocrEnglishWordsOnly": True, "triggerHotkey": "invalid shortcut"},
-            "llmPresets": {"custom": {"endpoint": f"http://127.0.0.1:{mock.server_port}/v1/chat/completions", "currentModel": "test", "apiKey": "test-secret"}}
+            "llmPresets": {"custom": {"endpoint": f"http://127.0.0.1:{mock.server_port}/v1/chat/completions", "currentModel": "test", "apiKey": "test-secret"}},
+            "asrPresets": {"test-model": {"name": "Test model", "modelDirName": "tiny", "url": f"http://127.0.0.1:{mock.server_port}/model", "files": {"senseVoiceModelFile": "model.onnx", "tokensFile": "tokens.txt"}}}
         }), encoding="utf-8")
         history_file = root / "shared" / "history.db"
+        models_dir = root / "models"
+        models_dir.mkdir()
+        for model in ("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17", "ppocrv6_small"):
+            shutil.copytree(source_root / "models" / model, models_dir / model, copy_function=os.link)
         history_file.parent.mkdir()
         with contextlib.closing(sqlite3.connect(history_file)) as db:
             with db:
@@ -82,7 +103,7 @@ def main():
                 db.execute("INSERT INTO recognitions (text, created_at) VALUES (?, ?)", ("已有记录", "2025-01-02T03:04:05"))
         process = subprocess.Popen(
             [str(executable), "--root", str(root), "--config-file",
-             str(user_config), "--history-file", str(history_file), "--models-dir", str(source_root / "models"), "--host", "127.0.0.1"])
+             str(user_config), "--history-file", str(history_file), "--models-dir", str(models_dir), "--host", "127.0.0.1"])
         try:
             for _ in range(30):
                 try:
@@ -101,6 +122,16 @@ def main():
             assert status == 200 and any(item["name"] == "SenseVoice" and item["installed"] for item in choices["asr"])
             assert any(item["id"] == "custom" for item in choices["llm"])
             assert "test-secret" not in json.dumps(choices)
+            status, install = request("http://127.0.0.1:8767", "POST", "/api/models/install",
+                                      {"id": "test-model"}, {"Content-Type": "application/json"})
+            assert status == 200 and install["success"]
+            for _ in range(100):
+                status, install = request("http://127.0.0.1:8767", "GET", "/api/models/install")
+                if not install["running"]:
+                    break
+                time.sleep(.1)
+            assert install["phase"] == "complete", install
+            assert (models_dir / "tiny/model.onnx").read_bytes() == b"model"
             with urllib.request.urlopen(urllib.request.Request(
                     "http://127.0.0.1:8767/ui",
                     headers={"Sec-Fetch-Site": "none"}), timeout=5) as page:

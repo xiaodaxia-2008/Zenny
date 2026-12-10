@@ -10,6 +10,7 @@
 #include "core/ffmpeg_decode.h"
 #include "core/http_request_parser.h"
 #include "core/llm_service.h"
+#include "core/model_installer.h"
 #include "core/multipart.h"
 #include "core/ocr_service.h"
 #include "core/recognition_history.h"
@@ -252,6 +253,7 @@ int zenny::core::runService(const ServiceOptions &options,
             return ocrService.recognize(ocrModelDir, image);
         };
         zenny::core::TtsModelCache ttsService;
+        zenny::core::ModelInstaller modelInstaller;
         const auto resolveModelDir = [&](const std::string &name) {
             auto primary =
                 options.modelsDir.value_or(options.root / "models") / name;
@@ -519,11 +521,11 @@ int zenny::core::runService(const ServiceOptions &options,
             std::thread worker(
                 [&api, &requestSlots, &asrMutex, &asrService, &hostStreamActive,
                  &hostStreamBytes, &recognizeImage, &speakerMutex, &speaker,
-                 &ttsService, &store, &configDocument, &options, allowedHost,
-                 allowedLocalhost, finished, &recording, &startRecording,
-                 &finishRecording, &ensureAsr, &resolveModelDir, &resultMutex,
-                 &lastText, &lastError, &hotkeyError, &history,
-                 &saveHistory](tcp::socket socket) {
+                 &ttsService, &modelInstaller, &store, &configDocument,
+                 &options, allowedHost, allowedLocalhost, finished, &recording,
+                 &startRecording, &finishRecording, &ensureAsr,
+                 &resolveModelDir, &resultMutex, &lastText, &lastError,
+                 &hotkeyError, &history, &saveHistory](tcp::socket socket) {
                     try {
                         beast::tcp_stream stream(std::move(socket));
                         stream.expires_after(std::chrono::seconds(5));
@@ -689,6 +691,85 @@ int zenny::core::runService(const ServiceOptions &options,
                                 }
                                 result = {{"object", "list"},
                                           {"data", std::move(models)}};
+                            }
+                            else if (request.target() ==
+                                         "/api/models/install" &&
+                                     request.method() == http::verb::get)
+                            {
+                                const auto state = modelInstaller.status();
+                                result = {{"success", true},
+                                          {"running", state.running},
+                                          {"id", state.id},
+                                          {"received", state.received},
+                                          {"total", state.total},
+                                          {"phase", state.phase},
+                                          {"error", state.error}};
+                            }
+                            else if (request.target() ==
+                                         "/api/models/install/cancel" &&
+                                     request.method() == http::verb::post)
+                            {
+                                modelInstaller.cancel();
+                                result = {{"success", true}};
+                            }
+                            else if (request.target() ==
+                                         "/api/models/install" &&
+                                     request.method() == http::verb::post)
+                            {
+                                if (!isJsonContentType(std::string(
+                                        request[http::field::content_type])))
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "application/json is required"}};
+                                }
+                                else {
+                                    const auto input =
+                                        nlohmann::json::parse(request.body());
+                                    const auto id =
+                                        input.at("id").get<std::string>();
+                                    const auto document = store.document();
+                                    const auto &presets =
+                                        document.at("asrPresets");
+                                    if (!presets.contains(id)) {
+                                        throw std::invalid_argument(
+                                            "unknown ASR provider");
+                                    }
+                                    const auto &preset = presets.at(id);
+                                    zenny::core::ModelInstallRequest install;
+                                    install.id = id;
+                                    install.url =
+                                        preset.at("url").get<std::string>();
+                                    install.directory =
+                                        preset.at("modelDirName")
+                                            .get<std::string>();
+                                    install.modelsRoot =
+                                        options.fallbackModelsDir.value_or(
+                                            options.modelsDir.value_or(
+                                                options.root / "models"));
+                                    for (const auto &entry :
+                                         preset.at("files").items())
+                                    {
+                                        if (entry.value().is_string() &&
+                                            !entry.value()
+                                                 .get_ref<const std::string &>()
+                                                 .empty())
+                                        {
+                                            install.requiredFiles.push_back(
+                                                entry.value()
+                                                    .get<std::string>());
+                                        }
+                                    }
+                                    auto started = modelInstaller.start(
+                                        std::move(install));
+                                    if (!started) {
+                                        throw std::invalid_argument(
+                                            started.error());
+                                    }
+                                    result = {{"success", true}};
+                                }
                             }
                             else if (request.target() == "/api/options" &&
                                      request.method() == http::verb::get)

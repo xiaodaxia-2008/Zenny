@@ -36,10 +36,10 @@ private:
     std::atomic_bool &m_active;
 };
 
-bool sendShortcut()
+bool sendShortcut(WORD key = VK_F24)
 {
     INPUT events[8]{};
-    const WORD keys[] = {VK_CONTROL, VK_MENU, VK_SHIFT, VK_F24};
+    const WORD keys[] = {VK_CONTROL, VK_MENU, VK_SHIFT, key};
     for (int i = 0; i < 4; ++i) {
         events[i].type = INPUT_KEYBOARD;
         events[i].ki.wVk = keys[i];
@@ -103,6 +103,7 @@ int main(int argc, char **argv)
         std::string error;
         if (!store->load(error) ||
             !store->applyPatch({{"triggerHotkey", "Ctrl+Alt+Shift+F24"},
+                                {"modeSwitchHotkey", "Ctrl+Alt+Shift+F23"},
                                 {"activeMode", "asr_only"}},
                                error))
         {
@@ -143,11 +144,18 @@ int main(int argc, char **argv)
         const bool complete = result.wait_for(std::chrono::seconds(5)) ==
                               std::future_status::ready;
         const bool correct = complete && result.get() == "hotkey transcript";
+        const bool modeSent = sendShortcut(VK_F23);
+        for (int i = 0;
+             i < 100 && store->state().at("activeMode") == "asr_only"; ++i)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        const bool modeChanged = store->state().at("activeMode") == "asr_llm";
         runtime.stop();
         std::error_code ignored;
         std::filesystem::remove(file, ignored);
         std::filesystem::remove(*options.historyFile, ignored);
-        if (!started || !sent || !correct) {
+        if (!started || !sent || !correct || !modeSent || !modeChanged) {
             return 1;
         }
     }

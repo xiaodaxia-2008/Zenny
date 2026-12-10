@@ -421,8 +421,49 @@ int zenny::core::runService(const ServiceOptions &options,
             }
         };
         auto hotkey = zenny::core::createDesktopHotkey();
+        auto modeHotkey = zenny::core::createDesktopHotkey();
         std::string hotkeyError;
+        std::string modeHotkeyError;
         std::optional<std::string> activeShortcut;
+        std::optional<std::string> activeModeShortcut;
+        auto refreshModeHotkey = [&] {
+            if (options.noHotkey) {
+                return;
+            }
+            const auto shortcut =
+                store.state().value("modeSwitchHotkey", std::string{});
+            if (activeModeShortcut && *activeModeShortcut == shortcut) {
+                return;
+            }
+            activeModeShortcut = shortcut;
+            std::string error;
+            if (!modeHotkey) {
+                if (!shortcut.empty()) {
+                    error = "global hotkeys are not supported on this platform";
+                }
+            }
+            else if (shortcut.empty()) {
+                modeHotkey->stop();
+            }
+            else {
+                auto registered = modeHotkey->start(shortcut, [&] {
+                    auto mode = store.cycleActiveMode();
+                    if (mode) {
+                        notifyConfigChanged();
+                        std::cout << "Active mode: " << *mode << '\n';
+                    }
+                    else {
+                        std::lock_guard lock(resultMutex);
+                        lastError = "mode switch: " + mode.error();
+                    }
+                });
+                if (!registered) {
+                    error = registered.error();
+                }
+            }
+            std::lock_guard lock(resultMutex);
+            modeHotkeyError = std::move(error);
+        };
         auto refreshHotkey = [&] {
             if (options.noHotkey) {
                 return;
@@ -489,6 +530,7 @@ int zenny::core::runService(const ServiceOptions &options,
             hotkeyError = std::move(error);
         };
         refreshHotkey();
+        refreshModeHotkey();
         if (options.onListening) {
             options.onListening(actualPort);
         }
@@ -500,6 +542,7 @@ int zenny::core::runService(const ServiceOptions &options,
                   << ")\n";
         while (!stopRequested()) {
             refreshHotkey();
+            refreshModeHotkey();
             std::erase_if(workers, [](Worker &worker) {
                 if (!worker.finished->load()) {
                     return false;
@@ -534,7 +577,8 @@ int zenny::core::runService(const ServiceOptions &options,
                  &options, allowedHost, allowedLocalhost, finished, &recording,
                  &startRecording, &finishRecording, &ensureAsr,
                  &resolveModelDir, &resultMutex, &lastText, &lastError,
-                 &hotkeyError, &history, &saveHistory](tcp::socket socket) {
+                 &hotkeyError, &modeHotkeyError, &history,
+                 &saveHistory](tcp::socket socket) {
                     try {
                         beast::tcp_stream stream(std::move(socket));
                         stream.expires_after(std::chrono::seconds(5));
@@ -1251,11 +1295,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                      request.target() == "/api/recording")
                             {
                                 std::lock_guard lock(resultMutex);
-                                result = {{"success", true},
-                                          {"recording", recording.recording()},
-                                          {"text", lastText},
-                                          {"error", lastError},
-                                          {"hotkey_error", hotkeyError}};
+                                result = {
+                                    {"success", true},
+                                    {"recording", recording.recording()},
+                                    {"text", lastText},
+                                    {"error", lastError},
+                                    {"hotkey_error", hotkeyError},
+                                    {"mode_hotkey_error", modeHotkeyError}};
                             }
                             else if (request.method() == http::verb::post &&
                                      request.target() == "/api/recording/start")
@@ -2094,6 +2140,9 @@ int zenny::core::runService(const ServiceOptions &options,
         acceptor.close(ignored);
         if (hotkey) {
             hotkey->stop();
+        }
+        if (modeHotkey) {
+            modeHotkey->stop();
         }
         for (auto &worker : workers) {
             worker.thread.join();

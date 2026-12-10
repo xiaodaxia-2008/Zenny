@@ -9,7 +9,8 @@ The current priority is the Windows CLI service and browser interface. Linux and
 - [x] Verify physical microphone capture and recognition; verify Windows hotkey events and Unicode text input separately.
 - [x] Integrate agent-sdk-cpp into multi-turn chat using the shared HTTP client; verify mock provider and browser flow.
 - [ ] Verify the entire physical hotkey-to-microphone-to-text-insertion workflow in a real target application.
-- [ ] Implement Windows CLI mode-switch and revision shortcuts and the configured clipboard options. Currently the CLI registers the recording shortcut and types its result directly.
+- [x] Register and update the Windows CLI mode-switch shortcut; verify a real shortcut event cycles the saved mode.
+- [ ] Implement the Windows CLI revision shortcut and the configured clipboard options. The CLI currently types recording results directly.
 - [ ] Verify real model download cancellation, cleanup and retry; validate browser configuration and model flows with a clean installed distribution.
 - [ ] Run a clean Windows build and complete test suite after the SDK migration; verify proxy/provider compatibility and document known limitations.
 

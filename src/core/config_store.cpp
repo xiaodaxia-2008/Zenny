@@ -219,6 +219,31 @@ std::string ConfigStore::triggerHotkey() const
     return settings->value("triggerHotkey", std::string{});
 }
 
+std::expected<std::string, std::string> ConfigStore::cycleActiveMode()
+{
+    std::lock_guard lock(m_mutex);
+    try {
+        auto updated = m_config;
+        auto &settings = updated.at("settings");
+        const auto current =
+            settings.value("activeMode", std::string("asr_only"));
+        const std::string next = current == "asr_only" || current == "asr"
+                                     ? "asr_llm"
+                                 : current == "asr_llm" ? "asr_llm_ocr"
+                                                        : "asr_only";
+        settings["activeMode"] = next;
+        std::string error;
+        if (!saveLocked(updated, error)) {
+            return std::unexpected(error);
+        }
+        m_config = std::move(updated);
+        return next;
+    }
+    catch (const std::exception &error) {
+        return std::unexpected(error.what());
+    }
+}
+
 nlohmann::json ConfigStore::state() const
 {
     std::lock_guard lock(m_mutex);

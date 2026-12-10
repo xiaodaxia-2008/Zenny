@@ -70,6 +70,10 @@ if(UV_EXECUTABLE)
         target_link_libraries(ZennyWindowsCoreHotkeyTest PRIVATE zenny_core)
         add_test(NAME ZennyWindowsCoreHotkey COMMAND ZennyWindowsCoreHotkeyTest ${CMAKE_CURRENT_SOURCE_DIR}/..)
         set_tests_properties(ZennyWindowsCoreHotkey PROPERTIES SKIP_RETURN_CODE 77)
+        add_executable(ZennyWindowsTextInputTest ../tests/windows_text_input_test.cpp)
+        target_link_libraries(ZennyWindowsTextInputTest PRIVATE zenny_core)
+        add_test(NAME ZennyWindowsTextInput COMMAND ZennyWindowsTextInputTest)
+        set_tests_properties(ZennyWindowsTextInput PROPERTIES SKIP_RETURN_CODE 77)
         add_test(NAME ZennyHeadlessDependencies COMMAND ${UV_EXECUTABLE} run --script
             ${CMAKE_CURRENT_SOURCE_DIR}/../tests/headless_dependencies_test.py
             $<TARGET_FILE:ZennyHeadless>)

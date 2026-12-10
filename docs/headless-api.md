@@ -89,6 +89,11 @@ currently uses the default microphone and stores at most 10 minutes of audio.
 To verify the physical microphone and local ASR model, set
 `ZENNY_TEST_MICROPHONE=1` and run `ctest --test-dir build/headless -R ZennyHeadlessMicrophone --output-on-failure`.
 The opt-in test captures 0.6 seconds and uses a temporary configuration and history.
+Set `ZENNY_TEST_BROWSER=1` to run the browser test that chats and saves settings
+through Chrome, plus `ZENNY_TEST_SELECTION_REVISION=1` and
+`ZENNY_TEST_TEXT_INPUT=1` for the Windows control tests; those tests need an
+interactive desktop session. `ZennyHttpProxy` verifies that LLM requests use a
+local HTTP proxy and runs without extra opt-in.
 
 All responses are JSON and use `Cache-Control: no-store`.
 
@@ -164,7 +169,8 @@ currently exposed settings. The Qt application also uses `ConfigStore` for
 defaults merging and atomic persistence, while retaining its typed UI model.
 LLM completion, the settings assistant, and model-catalog queries use the
 Qt-independent `CprHttpClient` from background QtConcurrent tasks in the GUI
-host. The CLI uses the same HTTP client for its polish endpoint. Model archive
+host. The CLI uses the same HTTP client for its polish endpoint; requests honor
+the `HTTP_PROXY`/`HTTPS_PROXY` environment of the service process. Model archive
 downloads use the shared core downloader. GUI adapters call the core OCR, ASR,
 TTS and recording implementations; the GUI and CLI HTTP servers and some
 audio and platform paths still have separate implementations. The CLI provides

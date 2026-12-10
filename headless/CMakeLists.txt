@@ -89,6 +89,10 @@ if(UV_EXECUTABLE)
             ${CMAKE_CURRENT_SOURCE_DIR}/../tests/browser_ui_test.py
             $<TARGET_FILE:ZennyHeadless> ${CMAKE_CURRENT_SOURCE_DIR}/..)
         set_tests_properties(ZennyBrowserUi PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+        add_test(NAME ZennyHttpProxy COMMAND ${UV_EXECUTABLE} run --script
+            ${CMAKE_CURRENT_SOURCE_DIR}/../tests/http_proxy_test.py
+            $<TARGET_FILE:ZennyHeadless> ${CMAKE_CURRENT_SOURCE_DIR}/..)
+        set_tests_properties(ZennyHttpProxy PROPERTIES TIMEOUT 120)
     endif()
     add_test(NAME ZennyCliOptions COMMAND ${UV_EXECUTABLE} run --script
         ${CMAKE_CURRENT_SOURCE_DIR}/../tests/cli_options_test.py

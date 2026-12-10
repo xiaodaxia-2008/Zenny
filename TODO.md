@@ -14,7 +14,9 @@ The current priority is the Windows CLI service and browser interface. Linux and
 - [x] Implement the Windows CLI revision shortcut: copy the focused selection, revise it with the configured LLM provider, and paste back only after verifying the same window, control, and selection remain.
 - [x] Verify model download cancellation, staging cleanup and retry against an interrupted transfer.
 - [ ] Validate browser configuration and model flows with a clean installed distribution.
-- [ ] Run a clean Windows build and complete test suite after the SDK migration; verify proxy/provider compatibility and document known limitations.
+- [x] Run a clean Windows build and complete test suite: a fresh configure and full rebuild of the Qt application and the headless tree, then the Qt test binary, the opt-in GUI API test, and the full headless suite.
+- [x] Verify proxy and provider compatibility: LLM requests follow the service `HTTP_PROXY`/`HTTPS_PROXY`, and the OpenAI-compatible mock provider covers polish, chat, and model listing.
+- [ ] Document remaining limitations for the MVP: physical hotkey-to-microphone-to-text insertion in a real target application is not yet exercised end to end.
 
 ## Deferred Platform Plan
 

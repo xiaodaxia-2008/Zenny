@@ -19,6 +19,7 @@ cmake-build-*/
 Models/
 models/
 temp/
+zenny-data/
 CMakeUserPresets.json
 teact/train_data/
 

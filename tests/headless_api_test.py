@@ -90,7 +90,7 @@ def main():
         threading.Thread(target=mock.serve_forever, daemon=True).start()
         user_config.parent.mkdir(parents=True, exist_ok=True)
         user_config.write_text(json.dumps({
-            "settings": {"llmProviderId": "custom", "llmUserPrompt": "{{input}} | {{context}}", "ocrEnglishWordsOnly": True, "triggerHotkey": "invalid shortcut"},
+            "settings": {"llmProviderId": "custom", "llmUserPrompt": "{{input}} | {{context}}", "ocrEnglishWordsOnly": True, "triggerHotkey": "invalid shortcut", "revisionHotkey": "invalid shortcut"},
             "llmPresets": {"custom": {"endpoint": f"http://127.0.0.1:{mock.server_port}/v1/chat/completions", "currentModel": "test", "apiKey": "test-secret"}},
             "asrPresets": {"test-model": {"name": "Test model", "modelDirName": "tiny", "url": f"http://127.0.0.1:{mock.server_port}/model", "files": {"senseVoiceModelFile": "model.onnx", "tokensFile": "tokens.txt"}}}
         }), encoding="utf-8")
@@ -172,14 +172,16 @@ def main():
                 assert client.recv(1) == b"", "incomplete request was not closed"
             status, recording = request("http://127.0.0.1:8767", "GET", "/api/recording", headers={"Host": "127.0.0.1:8767"})
             assert status == 200 and recording["hotkey_error"]
-            status, updated = request("http://127.0.0.1:8767", "POST", "/api/config", {"triggerHotkey": ""}, {"Host": "127.0.0.1:8767", "Content-Type": "application/json"})
+            assert recording["revision_hotkey_error"]
+            status, updated = request("http://127.0.0.1:8767", "POST", "/api/config", {"triggerHotkey": "", "revisionHotkey": ""}, {"Host": "127.0.0.1:8767", "Content-Type": "application/json"})
             assert status == 200 and updated["success"]
             for _ in range(30):
                 status, recording = request("http://127.0.0.1:8767", "GET", "/api/recording", headers={"Host": "127.0.0.1:8767"})
-                if not recording["hotkey_error"]:
+                if not recording["hotkey_error"] and not recording["revision_hotkey_error"]:
                     break
                 time.sleep(0.1)
             assert not recording["hotkey_error"]
+            assert not recording["revision_hotkey_error"]
             assert "apiServerApiKey" not in state["data"]
             status, health = request(
                 "http://127.0.0.1:8767", "GET", "/health",

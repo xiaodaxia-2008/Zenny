@@ -18,8 +18,19 @@ int main()
     if (!edit) {
         return 1;
     }
+    const HWND foreground = GetForegroundWindow();
+    const DWORD foregroundThread =
+        foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+    const DWORD currentThread = GetCurrentThreadId();
+    const BOOL attached =
+        foregroundThread && foregroundThread != currentThread &&
+        AttachThreadInput(currentThread, foregroundThread, TRUE);
+    BringWindowToTop(edit);
     SetForegroundWindow(edit);
     SetFocus(edit);
+    if (attached) {
+        AttachThreadInput(currentThread, foregroundThread, FALSE);
+    }
     Sleep(100);
     if (GetForegroundWindow() != edit) {
         DestroyWindow(edit);

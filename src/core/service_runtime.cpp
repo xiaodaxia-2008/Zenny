@@ -16,6 +16,7 @@
 #include "core/recognition_history.h"
 #include "core/recording_service.h"
 #include "core/screen_capture.h"
+#include "core/selection_revision.h"
 #include "core/speaker_embedding.h"
 #include "core/text_filter.h"
 #include "core/tts_service.h"
@@ -422,10 +423,100 @@ int zenny::core::runService(const ServiceOptions &options,
         };
         auto hotkey = zenny::core::createDesktopHotkey();
         auto modeHotkey = zenny::core::createDesktopHotkey();
+        auto revisionHotkey = zenny::core::createDesktopHotkey();
         std::string hotkeyError;
         std::string modeHotkeyError;
+        std::string revisionHotkeyError;
         std::optional<std::string> activeShortcut;
         std::optional<std::string> activeModeShortcut;
+        std::optional<std::string> activeRevisionShortcut;
+        const auto reviseSelection = [&](std::string_view text)
+            -> std::expected<std::string, std::string> {
+            try {
+                const auto document = store.document();
+                const auto &settings = document.at("settings");
+                const auto &provider =
+                    document.at("llmPresets")
+                        .at(settings.at("llmProviderId").get<std::string>());
+                if (provider.value("endpoint", std::string{}).empty()) {
+                    return std::unexpected("no LLM provider is configured");
+                }
+                const zenny::core::LlmConfig config{
+                    provider.value("endpoint", std::string{}),
+                    provider.value("currentModel", std::string{}),
+                    provider.value("apiKey", std::string{}),
+                    settings.value("llmSystemPrompt", std::string{}),
+                    settings.value("llmUserPrompt", std::string{}),
+                    provider.value("managedLocalService", false)};
+                std::string hotwords;
+                for (const auto &word :
+                     settings.value("hotwords", nlohmann::json::array()))
+                {
+                    if (word.is_string()) {
+                        if (!hotwords.empty()) {
+                            hotwords += '\n';
+                        }
+                        hotwords += word.get<std::string>();
+                    }
+                }
+                zenny::core::CprHttpClient http;
+                auto polished = zenny::core::polishText(
+                    http, config, std::string(text), {}, hotwords);
+                if (!polished) {
+                    return std::unexpected(polished.error());
+                }
+                return std::move(polished->text);
+            }
+            catch (const std::exception &error) {
+                return std::unexpected(error.what());
+            }
+        };
+        auto refreshRevisionHotkey = [&] {
+            if (options.noHotkey) {
+                return;
+            }
+            const auto shortcut =
+                store.state().value("revisionHotkey", std::string{});
+            if (activeRevisionShortcut && *activeRevisionShortcut == shortcut) {
+                return;
+            }
+            activeRevisionShortcut = shortcut;
+            std::string error;
+            if (!revisionHotkey) {
+                if (!shortcut.empty()) {
+                    error = "global hotkeys are not supported on this platform";
+                }
+            }
+            else if (shortcut.empty()) {
+                revisionHotkey->stop();
+            }
+            else {
+                auto registered = revisionHotkey->start(shortcut, [&] {
+                    const auto settings = store.state();
+                    const zenny::core::TextOutputOptions outputOptions{
+                        settings.value("useClipboard", false),
+                        settings.value("copyToClipboard", false),
+                        settings.value("restoreClipboard", true)};
+                    auto revised = zenny::core::reviseActiveSelection(
+                        reviseSelection, outputOptions);
+                    std::lock_guard lock(resultMutex);
+                    if (revised) {
+                        lastError.clear();
+                    }
+                    else {
+                        lastError = "revision: " + revised.error();
+                    }
+                });
+                if (!registered) {
+                    error = registered.error();
+                }
+            }
+            if (!error.empty()) {
+                std::cerr << "revision hotkey: " << error << '\n';
+            }
+            std::lock_guard lock(resultMutex);
+            revisionHotkeyError = std::move(error);
+        };
         auto refreshModeHotkey = [&] {
             if (options.noHotkey) {
                 return;
@@ -546,6 +637,7 @@ int zenny::core::runService(const ServiceOptions &options,
         };
         refreshHotkey();
         refreshModeHotkey();
+        refreshRevisionHotkey();
         if (options.onListening) {
             options.onListening(actualPort);
         }
@@ -558,6 +650,7 @@ int zenny::core::runService(const ServiceOptions &options,
         while (!stopRequested()) {
             refreshHotkey();
             refreshModeHotkey();
+            refreshRevisionHotkey();
             std::erase_if(workers, [](Worker &worker) {
                 if (!worker.finished->load()) {
                     return false;
@@ -592,7 +685,7 @@ int zenny::core::runService(const ServiceOptions &options,
                  &options, allowedHost, allowedLocalhost, finished, &recording,
                  &startRecording, &finishRecording, &ensureAsr,
                  &resolveModelDir, &resultMutex, &lastText, &lastError,
-                 &hotkeyError, &modeHotkeyError, &history,
+                 &hotkeyError, &modeHotkeyError, &revisionHotkeyError, &history,
                  &saveHistory](tcp::socket socket) {
                     try {
                         beast::tcp_stream stream(std::move(socket));
@@ -1316,7 +1409,9 @@ int zenny::core::runService(const ServiceOptions &options,
                                     {"text", lastText},
                                     {"error", lastError},
                                     {"hotkey_error", hotkeyError},
-                                    {"mode_hotkey_error", modeHotkeyError}};
+                                    {"mode_hotkey_error", modeHotkeyError},
+                                    {"revision_hotkey_error",
+                                     revisionHotkeyError}};
                             }
                             else if (request.method() == http::verb::post &&
                                      request.target() == "/api/recording/start")
@@ -2158,6 +2253,9 @@ int zenny::core::runService(const ServiceOptions &options,
         }
         if (modeHotkey) {
             modeHotkey->stop();
+        }
+        if (revisionHotkey) {
+            revisionHotkey->stop();
         }
         for (auto &worker : workers) {
             worker.thread.join();

@@ -74,6 +74,13 @@ if(UV_EXECUTABLE)
         target_link_libraries(ZennyWindowsTextInputTest PRIVATE zenny_core)
         add_test(NAME ZennyWindowsTextInput COMMAND ZennyWindowsTextInputTest)
         set_tests_properties(ZennyWindowsTextInput PROPERTIES SKIP_RETURN_CODE 77)
+        add_executable(ZennyWindowsSelectionRevisionTest
+            ../tests/windows_selection_revision_test.cpp)
+        target_link_libraries(ZennyWindowsSelectionRevisionTest PRIVATE zenny_core)
+        add_test(NAME ZennyWindowsSelectionRevision
+            COMMAND ZennyWindowsSelectionRevisionTest)
+        set_tests_properties(ZennyWindowsSelectionRevision PROPERTIES
+            SKIP_RETURN_CODE 77)
         add_test(NAME ZennyHeadlessDependencies COMMAND ${UV_EXECUTABLE} run --script
             ${CMAKE_CURRENT_SOURCE_DIR}/../tests/headless_dependencies_test.py
             $<TARGET_FILE:ZennyHeadless>)

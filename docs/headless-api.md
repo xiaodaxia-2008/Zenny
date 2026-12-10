@@ -69,6 +69,12 @@ result is also typed into the focused application. API-triggered recordings
 return text without typing it. Use `--no-hotkey` to disable registration.
 The configured mode-switch shortcut cycles between recognition, LLM polishing,
 and OCR-context polishing; the new mode is persisted in the configuration.
+On Windows, `revisionHotkey` revises the selected text of the focused control:
+the service copies the selection, sends it to the configured LLM provider with
+the current polishing prompts, and pastes the result back only after confirming
+that the same window, control, and selection are still present. `/api/recording`
+reports registration failures for both shortcuts as `hotkey_error` and
+`revision_hotkey_error`.
 Windows recording output honors `useClipboard`, `copyToClipboard`, and
 `restoreClipboard`. If clipboard restoration is requested and the current
 clipboard contains a format that cannot be safely copied, output reports an
@@ -109,7 +115,7 @@ All responses are JSON and use `Cache-Control: no-store`.
 | `POST` | `/api/transcribe/stream/cancel` | Discard the active streaming session. |
 | `POST` | `/api/ocr` | Recognize PNG, JPEG, or BMP image bytes and return text and bounding rectangles. |
 | `POST` | `/api/diarize` | Detect speaker segments in an audio file body; requires the CampPlus model and FFmpeg on PATH. |
-| `GET` | `/api/recording` | Recording state, last transcription, and hotkey registration error. |
+| `GET` | `/api/recording` | Recording state, last transcription, and hotkey registration errors. |
 | `POST` | `/api/recording/start` | Start the default microphone at 16 kHz mono PCM16. |
 | `POST` | `/api/recording/stop` | Stop capture and return the transcription. |
 | `POST` | `/api/speech` | Synthesize `{"text":"...","speed":1.0}` using the configured speech provider. |

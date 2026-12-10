@@ -94,6 +94,7 @@ if(ZENNY_CORE_PLATFORM)
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/executable_path.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/audio_process.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/desktop_text_input.cpp"
+        "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/selection_revision.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/headless_hotkey.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/screen_capture.cpp"
         "${ZENNY_CORE_SRC_DIR}/${ZENNY_CORE_PLATFORM}/tls_roots.cpp")

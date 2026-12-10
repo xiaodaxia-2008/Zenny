@@ -8,6 +8,11 @@ rejects requests carrying
 cross-origin access; it is not an authentication mechanism and must not be
 exposed on a network interface.
 
+The GUI uses the same HTTP runtime. Its configured host must be a loopback IP
+address; older settings such as `0.0.0.0` must be changed to `127.0.0.1` or
+`::1`. Browser-origin requests are rejected by default. The CLI's explicit
+`--allow-origin` option is not currently exposed in the GUI.
+
 The CLI accepts an explicit data root and port:
 
 ```sh

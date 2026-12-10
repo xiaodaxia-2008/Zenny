@@ -1,30 +1,16 @@
 #pragma once
 
-#include <QByteArray>
 #include <QObject>
 #include <QString>
 
-#include <functional>
 #include <memory>
-
-class QThread;
 
 namespace zenny
 {
-
-struct TranscriptionResult
+namespace core
 {
-    QString text;
-    double duration = 0.0;
-    QString language;
-};
-
-/// Transcribes encoded audio using the shared recognition decoder.
-/// Returns the recognized text, or fills @p errorMessage and returns an
-/// empty result on failure.
-using ApiTranscriber = std::function<TranscriptionResult(
-    const QByteArray &audioData, const QString &fileName,
-    QString *errorMessage)>;
+class ServiceRuntime;
+}
 
 /// Exposes the local AI services through an OpenAI-compatible HTTP API:
 ///
@@ -52,9 +38,6 @@ public:
 
     static LocalAiApiServer *instance();
 
-    /// Overrides the transcription implementation (used by tests).
-    void setTranscriber(ApiTranscriber transcriber);
-
 public slots:
     /// (Re)applies host/port/enabled/api-key from appConfig().settings.
     void applySettings();
@@ -67,13 +50,12 @@ signals:
     void serverStarted(quint16 port);
     void errorOccurred(const QString &message);
     void transcriptionCompleted(const QString &text);
+    void configurationChanged();
 
 private:
-    class Core;
-
-    std::unique_ptr<QThread> m_thread;
-    Core *m_core = nullptr;
-    ApiTranscriber m_transcriber;
+    std::unique_ptr<core::ServiceRuntime> m_runtime;
+    QString m_host;
+    quint16 m_port = 0;
 };
 
 } // namespace zenny

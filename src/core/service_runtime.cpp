@@ -378,6 +378,17 @@ int zenny::core::runService(const ServiceOptions &options,
                             const auto parsed =
                                 parser.append({buffer.data(), size});
                             if (!parsed) {
+                                stream.socket().non_blocking(false);
+                                http::response<http::string_body> response{
+                                    http::status::bad_request, 11};
+                                response.set(http::field::content_type,
+                                             "application/json; charset=utf-8");
+                                response.body() = nlohmann::json{
+                                    {"success", false},
+                                    {"message",
+                                     parsed.error()}}.dump();
+                                response.prepare_payload();
+                                http::write(stream, response);
                                 throw std::runtime_error(parsed.error());
                             }
                         }
@@ -447,7 +458,9 @@ int zenny::core::runService(const ServiceOptions &options,
                                             {"type", "authentication_error"}}}};
                             }
                             else if (request.method() == http::verb::get &&
-                                     request.target() == "/health")
+                                     (request.target() == "/health" ||
+                                      request.target() == "/healthz" ||
+                                      request.target() == "/"))
                             {
                                 result = {{"success", true},
                                           {"status", "ok"},

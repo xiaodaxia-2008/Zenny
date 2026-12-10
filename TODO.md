@@ -18,7 +18,7 @@ The migration is not complete. The current headless service and core interfaces 
 - [x] Move Edge and Melo TTS synthesis into the Qt-independent core and adapt GUI playback.
 - [x] Migrate default OCR context noise filtering to the core and use it from GUI and CLI.
 - [x] Route GUI file audio decoding through the shared core native/FFmpeg decoder, preserving source sample rate and channels. AAC stereo and a 601-second file are covered; FFmpeg remains an external executable for formats unsupported by miniaudio.
-- [ ] Unify GUI and CLI HTTP service implementations and their supported operations.
+- [x] Run GUI and CLI HTTP endpoints through the shared core service runtime. GUI configuration and recognition are dispatched to its existing controllers; integration coverage includes configuration persistence and history deduplication. Loopback binding and explicit browser-origin policy now apply to both entry points.
 - [ ] Complete core desktop hotkeys for Linux and macOS and context capture for macOS and native Wayland. Linux X11/Xwayland combination hotkeys support registration; WSLg registration and conflict handling pass, but injected key events did not reach the callback. Modifier-only hotkeys and native Wayland remain unsupported. Linux X11/Xwayland capture has been exercised with a WSLg test window; other X11 desktops remain to be validated.
 - [x] Integrate MiniaudioCapture into the active recording path, including PCM16 format, lifecycle, callback handoff, and error reporting. Device selection remains the platform default until an explicit selector is added.
 - [ ] Keep OS-specific hotkey and text-integration implementations behind the core interfaces, with platform sources selected by CMake rather than platform macros in shared source.

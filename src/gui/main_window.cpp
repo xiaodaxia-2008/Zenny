@@ -1,6 +1,4 @@
 #include "main_window.h"
-#include "logging.h"
-#include "utils.h"
 #include "ai_chat_widget.h"
 #include "api_server_settings_widget.h"
 #include "app_config.h"
@@ -11,11 +9,13 @@
 #include "llm_settings_widget.h"
 #include "local_ai_api_server.h"
 #include "log_panel.h"
+#include "logging.h"
 #include "ocr_settings_widget.h"
 #include "shortcut_settings_widget.h"
 #include "stt_settings_widget.h"
 #include "tts_settings_widget.h"
 #include "ui_main_window.h"
+#include "utils.h"
 
 #include <QAction>
 #include <QApplication>
@@ -132,7 +132,7 @@ void MainWindow::setupUi()
 
     auto *chat = new AiChatWidget(this);
     m_ui->contentStack->addWidget(chat);
-    connect(chat, &AiChatWidget::configurationChanged, this, [this]() {
+    const auto refreshConfiguration = [this]() {
         m_voicePipelineController->reregisterTriggerHotkey();
         m_voicePipelineController->reregisterModeSwitchHotkey();
         m_voicePipelineController->reregisterRevisionHotkey();
@@ -140,7 +140,13 @@ void MainWindow::setupUi()
         onLanguageChanged(
             QString::fromStdString(appConfig().settings.language));
         refreshAllSettingsPages();
-    });
+    };
+    connect(chat, &AiChatWidget::configurationChanged, this,
+            refreshConfiguration);
+    if (auto *server = LocalAiApiServer::instance()) {
+        connect(server, &LocalAiApiServer::configurationChanged, this,
+                refreshConfiguration);
+    }
 
     // ── Navigation sidebar ─────────────────────────────────────────
     setupNavTree();
@@ -166,7 +172,7 @@ void MainWindow::setupUi()
             });
     if (auto *apiServer = LocalAiApiServer::instance()) {
         connect(apiServer, &LocalAiApiServer::transcriptionCompleted, this,
-                &MainWindow::recordHistoryEntry);
+                [this] { m_historyWidget->refreshHistory(); });
     }
     connect(m_voicePipelineController,
             &VoicePipelineController::listeningChanged, this,

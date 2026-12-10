@@ -3,10 +3,12 @@
 # ///
 """Opt-in Windows GUI API integration test using isolated application data."""
 import csv
+from contextlib import closing
 import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -75,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
                     assert client.recv(256).startswith(b"HTTP/1.1 400"), headers
 
             with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
-                for part in (b"POST /v1/audio/speech HTTP/1.1\r\nHost: localhost\r\n",
+                for part in (f"POST /v1/audio/speech HTTP/1.1\r\nHost: localhost:{port}\r\n".encode(),
                              b"Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n",
                              b"2\r\n{", b"}\r\n0\r\n\r\n"):
                     client.sendall(part)
@@ -92,6 +94,14 @@ with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
                 headers={"Content-Type": 'multipart/form-data; boundary="test-boundary"; charset=utf-8'})
             response = json.load(opener.open(request, timeout=90))
             assert "History" in response["text"], response
+            config_request = urllib.request.Request(
+                base + "/api/config", data=json.dumps({"theme": "dark"}).encode(),
+                headers={"Content-Type": "application/json"})
+            updated = json.load(opener.open(config_request, timeout=10))
+            assert updated["success"], updated
+            assert json.loads((directory / "config.json").read_text(encoding="utf-8"))["settings"]["theme"] == "dark"
+            state = json.load(opener.open(base + "/api/config", timeout=10))
+            assert state["data"]["theme"] == "dark", state
             wav = root / "models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/test_wavs/zh.wav"
             if wav.is_file():
                 audio = (b'--test-boundary\r\nContent-Disposition: form-data; '
@@ -103,6 +113,8 @@ with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
                     headers={"Content-Type": 'multipart/form-data; boundary="test-boundary"'})
                 transcript = json.load(opener.open(transcription, timeout=90))
                 assert transcript["text"], transcript
+                with closing(sqlite3.connect(directory / "history.db")) as db:
+                    assert db.execute("SELECT COUNT(*) FROM recognitions").fetchone()[0] == 1
             for content_type, expected in (
                 ("application/jsonp", 415),
                 ("application/json; charset=utf-8", 400),

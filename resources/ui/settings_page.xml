@@ -71,6 +71,9 @@
           <SettingRow Label="@settings.keywords.ocr_llm">
             <TextInput Name="stopOcrLlmKeywordInput" Placeholder="结束录音并修复" Slot.Fill="1"/>
           </SettingRow>
+          <SettingRow Label="@settings.keywords.send">
+            <TextInput Name="sendKeywordInput" Placeholder="发送出去" Slot.Fill="1"/>
+          </SettingRow>
         </VBox>
       </Border>
 

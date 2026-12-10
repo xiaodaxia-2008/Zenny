@@ -23,6 +23,7 @@
     "voiceStopAsrKeyword": "结束录音",
     "voiceStopLlmKeyword": "结束录音并整理",
     "voiceStopOcrLlmKeyword": "结束录音并修复",
+    "voiceSendKeyword": "发送出去",
     "useClipboard": false,
     "copyToClipboard": false,
     "restoreClipboard": true,

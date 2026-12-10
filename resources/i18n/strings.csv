@@ -81,6 +81,7 @@ settings.keywords.enable,启用语音控制关键词（识别末尾命中时自�
 settings.keywords.asr,结束并直接插入文本,Stop & Insert Text
 settings.keywords.llm,结束并 AI 整理润色,Stop & AI Polish
 settings.keywords.ocr_llm,结束并 OCR + AI 修复,Stop & OCR + AI Fix
+settings.keywords.send,插入后自动回车发送,Auto-press Enter to Send
 
 settings.llm.section,AI / LLM 服务配置,AI / LLM Configuration
 settings.llm.provider,服务商,Provider

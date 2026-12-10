@@ -43,6 +43,7 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("voiceStopAsrKeyword", settings.voiceStopAsrKeyword);
     assign("voiceStopLlmKeyword", settings.voiceStopLlmKeyword);
     assign("voiceStopOcrLlmKeyword", settings.voiceStopOcrLlmKeyword);
+    assign("voiceSendKeyword", settings.voiceSendKeyword);
     assign("useClipboard", settings.useClipboard);
     assign("copyToClipboard", settings.copyToClipboard);
     assign("restoreClipboard", settings.restoreClipboard);
@@ -176,7 +177,7 @@ validateConfigPatch(const nlohmann::json &patch)
                  key == "revisionHotkey" || key == "stopAsrHotkey" ||
                  key == "stopLlmHotkey" || key == "stopOcrLlmHotkey" ||
                  key == "voiceStopAsrKeyword" || key == "voiceStopLlmKeyword" ||
-                 key == "voiceStopOcrLlmKeyword")
+                 key == "voiceStopOcrLlmKeyword" || key == "voiceSendKeyword")
         {
             if (!value.is_string()) {
                 return fail(key + " must be a string");

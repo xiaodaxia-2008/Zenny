@@ -112,6 +112,7 @@ private:
     Rid m_stopAsrKeywordInput = R_INVALID_ID;
     Rid m_stopLlmKeywordInput = R_INVALID_ID;
     Rid m_stopOcrLlmKeywordInput = R_INVALID_ID;
+    Rid m_sendKeywordInput = R_INVALID_ID;
 
     // LLM settings
     Rid m_providerCombo = R_INVALID_ID;

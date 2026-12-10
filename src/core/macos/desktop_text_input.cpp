@@ -19,4 +19,9 @@ replaceStreamedTextInActiveWindow(std::string_view, std::string_view nextUtf8,
 {
     return outputTextToActiveWindow(nextUtf8, options);
 }
+
+std::expected<void, std::string> sendEnterKeyToActiveWindow()
+{
+    return std::unexpected("direct text input is not supported on macOS");
+}
 } // namespace zenny::core

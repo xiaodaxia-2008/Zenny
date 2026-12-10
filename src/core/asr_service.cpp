@@ -305,7 +305,7 @@ std::string AsrService::acceptStream(std::span<const std::int16_t> pcm,
     return text;
 }
 
-std::string AsrService::finishStream()
+std::string AsrService::finishStream(bool addPunctuation)
 {
     if (!m_impl->stream) {
         throw std::runtime_error("no active streaming session");
@@ -331,7 +331,7 @@ std::string AsrService::finishStream()
     m_impl->streamSamples = 0;
     m_impl->streamRate = 0;
     m_impl->streamChannels = 0;
-    if (m_impl->punctuation && !text.empty()) {
+    if (addPunctuation && m_impl->punctuation && !text.empty()) {
         const auto *punct =
             SherpaOfflinePunctuationAddPunct(m_impl->punctuation, text.c_str());
         if (punct) {
@@ -352,7 +352,7 @@ std::string AsrService::transcribeAudio(std::span<const std::uint8_t> data)
 }
 
 std::string AsrService::transcribePcm(std::span<const std::int16_t> samples,
-                                      int rate)
+                                      int rate, bool addPunctuation)
 {
     if (samples.empty() || rate < 8000 || rate > 192000 ||
         samples.size() > static_cast<std::size_t>(rate) * 600)
@@ -517,7 +517,7 @@ std::string AsrService::transcribePcm(std::span<const std::int16_t> samples,
     {
         text.erase(pos, 4);
     }
-    if (m_impl->punctuation && !text.empty()) {
+    if (addPunctuation && m_impl->punctuation && !text.empty()) {
         const auto *punct =
             SherpaOfflinePunctuationAddPunct(m_impl->punctuation, text.c_str());
         if (punct) {

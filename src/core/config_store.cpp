@@ -262,6 +262,7 @@ nlohmann::json ConfigStore::state() const
                             "voiceStopAsrKeyword",
                             "voiceStopLlmKeyword",
                             "voiceStopOcrLlmKeyword",
+                            "voiceSendKeyword",
                             "useClipboard",
                             "copyToClipboard",
                             "restoreClipboard",

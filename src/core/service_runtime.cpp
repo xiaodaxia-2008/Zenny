@@ -509,7 +509,8 @@ int zenny::core::runService(const ServiceOptions &options,
 
         struct PendingKeywordStop
         {
-            std::string mode;
+            std::optional<std::string> mode;
+            bool pressEnter = false;
             std::string matchedText;
             std::chrono::steady_clock::time_point deadline;
         };
@@ -522,7 +523,8 @@ int zenny::core::runService(const ServiceOptions &options,
         struct KeywordMatch
         {
             std::string strippedText;
-            std::string mode;
+            std::optional<std::string> mode;
+            bool pressEnter = false;
         };
 
         const auto matchVoiceControlKeyword =
@@ -551,37 +553,68 @@ int zenny::core::runService(const ServiceOptions &options,
                 return s;
             };
 
-            std::vector<std::pair<std::string, std::string>> rules;
+            struct KeywordRule
+            {
+                std::string keyword;
+                std::optional<std::string> mode;
+                bool isSend = false;
+            };
+            std::vector<KeywordRule> rules;
             auto addRule = [&](const char *key, const char *fallback,
-                               std::string mode) {
+                               std::optional<std::string> mode,
+                               bool isSend = false) {
                 std::string kw = settings.value(key, std::string(fallback));
                 if (!kw.empty()) {
-                    rules.emplace_back(std::move(kw), std::move(mode));
+                    rules.push_back({std::move(kw), std::move(mode), isSend});
                 }
             };
             addRule("voiceStopOcrLlmKeyword", "结束录音并修复", "asr_llm_ocr");
             addRule("voiceStopLlmKeyword", "结束录音并整理", "asr_llm");
             addRule("voiceStopAsrKeyword", "结束录音", "asr_only");
+            addRule("voiceSendKeyword", "发送出去", std::nullopt, true);
             std::sort(rules.begin(), rules.end(),
                       [](const auto &a, const auto &b) {
-                          return a.first.size() > b.first.size();
+                          return a.keyword.size() > b.keyword.size();
                       });
 
-            const auto trimmed = trimTrailingPunct(text);
-            for (const auto &[kw, mode] : rules) {
-                if (trimmed.ends_with(kw)) {
-                    auto prefix = trimmed.substr(0, trimmed.size() - kw.size());
-                    prefix = trimTrailingPunct(prefix);
-                    return KeywordMatch{std::string(prefix), mode};
+            auto trimmed = trimTrailingPunct(text);
+            std::optional<std::string> matchedMode;
+            bool matchedSend = false;
+            for (int pass = 0; pass < 2; ++pass) {
+                bool matchedThisPass = false;
+                for (const auto &rule : rules) {
+                    if (rule.isSend ? matchedSend : matchedMode.has_value()) {
+                        continue;
+                    }
+                    if (trimmed.ends_with(rule.keyword)) {
+                        trimmed.remove_suffix(rule.keyword.size());
+                        trimmed = trimTrailingPunct(trimmed);
+                        if (rule.isSend) {
+                            matchedSend = true;
+                        }
+                        else {
+                            matchedMode = rule.mode;
+                        }
+                        matchedThisPass = true;
+                        break;
+                    }
+                }
+                if (!matchedThisPass) {
+                    break;
                 }
             }
-            return std::nullopt;
+            if (!matchedMode && !matchedSend) {
+                return std::nullopt;
+            }
+            return KeywordMatch{std::string(trimmed), std::move(matchedMode),
+                                matchedSend};
         };
 
         auto finishRecording = [&](const std::function<void(std::string_view)>
                                        &onStage = {},
                                    std::optional<std::string> modeOverride =
-                                       std::nullopt) {
+                                       std::nullopt,
+                                   bool *pressEnterOut = nullptr) {
             std::lock_guard lock(recordingMutex);
             const bool wasStreaming = recordingStreamActive;
             recordingStreamActive = false;
@@ -598,11 +631,19 @@ int zenny::core::runService(const ServiceOptions &options,
                 return samples.error();
             }
             try {
+                const auto document = store.document();
+                const auto &settings = document.at("settings");
+                const auto initialMode =
+                    modeOverride
+                        ? *modeOverride
+                        : settings.value("activeMode", std::string("asr_only"));
+                const bool addPunctuation =
+                    initialMode != "asr_llm" && initialMode != "asr_llm_ocr";
                 std::string text;
                 if (wasStreaming) {
                     std::lock_guard asrLock(asrMutex);
                     if (asrService && asrService->streaming()) {
-                        text = asrService->finishStream();
+                        text = asrService->finishStream(addPunctuation);
                     }
                 }
                 else if (options.transcribeAudio) {
@@ -620,18 +661,23 @@ int zenny::core::runService(const ServiceOptions &options,
                 }
                 else {
                     std::lock_guard lock(asrMutex);
-                    text = ensureAsr().transcribePcm(*samples, 16000);
+                    text = ensureAsr().transcribePcm(*samples, 16000,
+                                                     addPunctuation);
                 }
                 std::string warning;
                 applyConfiguredRegex(text, warning);
-                const auto document = store.document();
-                const auto &settings = document.at("settings");
                 if (auto kwMatch = matchVoiceControlKeyword(text, settings)) {
                     std::cout << "[voice] Control keyword matched -> mode="
-                              << kwMatch->mode << std::endl;
+                              << (kwMatch->mode ? *kwMatch->mode : "(default)")
+                              << ", pressEnter="
+                              << (kwMatch->pressEnter ? "true" : "false")
+                              << std::endl;
                     text = std::move(kwMatch->strippedText);
-                    if (!modeOverride) {
+                    if (!modeOverride && kwMatch->mode) {
                         modeOverride = kwMatch->mode;
+                    }
+                    if (pressEnterOut && kwMatch->pressEnter) {
+                        *pressEnterOut = true;
                     }
                 }
                 const auto mode =
@@ -992,7 +1038,8 @@ int zenny::core::runService(const ServiceOptions &options,
             modeHotkeyError = std::move(error);
         };
         const auto completeRecordingAndOutput =
-            [&](std::optional<std::string> modeOverride) {
+            [&](std::optional<std::string> modeOverride,
+                bool pressEnter = false) {
                 {
                     std::lock_guard lock(keywordStopMutex);
                     pendingKeywordStop.reset();
@@ -1012,7 +1059,7 @@ int zenny::core::runService(const ServiceOptions &options,
                         std::cout << "[voice] " << stage << std::endl;
                         showOverlay(icon, overlayText(stage), true);
                     },
-                    modeOverride);
+                    modeOverride, &pressEnter);
                 std::string previousStreamed;
                 {
                     std::lock_guard streamLock(streamedTextMutex);
@@ -1089,6 +1136,20 @@ int zenny::core::runService(const ServiceOptions &options,
                 else {
                     std::cout << "[voice] Inserted text into active window"
                               << std::endl;
+                    if (pressEnter && !options.insertText) {
+                        std::this_thread::sleep_for(
+                            std::chrono::milliseconds(30));
+                        if (auto enterResult =
+                                zenny::core::sendEnterKeyToActiveWindow();
+                            !enterResult)
+                        {
+                            std::cerr << "[voice] Enter key failed: "
+                                      << enterResult.error() << std::endl;
+                        }
+                        else {
+                            std::cout << "[voice] Sent Enter key" << std::endl;
+                        }
+                    }
                     if (voiceOverlay) {
                         voiceOverlay->hide();
                     }
@@ -1164,11 +1225,14 @@ int zenny::core::runService(const ServiceOptions &options,
                                     if (!pendingKeywordStop ||
                                         pendingKeywordStop->mode !=
                                             kwMatch->mode ||
+                                        pendingKeywordStop->pressEnter !=
+                                            kwMatch->pressEnter ||
                                         pendingKeywordStop->matchedText !=
                                             partial)
                                     {
                                         pendingKeywordStop = PendingKeywordStop{
-                                            kwMatch->mode, std::string(partial),
+                                            kwMatch->mode, kwMatch->pressEnter,
+                                            std::string(partial),
                                             now + kKeywordStopDebounce};
                                     }
                                 }
@@ -1324,19 +1388,23 @@ int zenny::core::runService(const ServiceOptions &options,
             refreshRevisionHotkey();
             refreshStopHotkeys();
             {
-                std::optional<std::string> keywordMode;
+                std::optional<std::pair<std::optional<std::string>, bool>>
+                    keywordAction;
                 {
                     std::lock_guard lock(keywordStopMutex);
                     if (pendingKeywordStop &&
                         std::chrono::steady_clock::now() >=
                             pendingKeywordStop->deadline)
                     {
-                        keywordMode = std::move(pendingKeywordStop->mode);
+                        keywordAction.emplace(
+                            std::move(pendingKeywordStop->mode),
+                            pendingKeywordStop->pressEnter);
                         pendingKeywordStop.reset();
                     }
                 }
-                if (keywordMode && recording.recording()) {
-                    completeRecordingAndOutput(*keywordMode);
+                if (keywordAction && recording.recording()) {
+                    completeRecordingAndOutput(keywordAction->first,
+                                               keywordAction->second);
                 }
             }
             std::erase_if(workers, [](Worker &worker) {

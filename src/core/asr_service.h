@@ -61,14 +61,15 @@ public:
     explicit AsrService(const AsrConfig &config);
     ~AsrService();
 
-    std::string transcribePcm(std::span<const std::int16_t> samples, int rate);
+    std::string transcribePcm(std::span<const std::int16_t> samples, int rate,
+                              bool addPunctuation = true);
     std::string transcribeAudio(std::span<const std::uint8_t> data);
     void startStream(std::optional<std::chrono::seconds> maxDuration =
                          std::chrono::minutes(10));
     std::string acceptStream(std::span<const std::uint8_t> pcm);
     std::string acceptStream(std::span<const std::int16_t> samples,
                              int sampleRate, int channels);
-    std::string finishStream();
+    std::string finishStream(bool addPunctuation = true);
     void cancelStream();
     bool streaming() const;
     bool supportsStreaming() const;

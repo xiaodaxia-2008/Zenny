@@ -427,4 +427,20 @@ replaceStreamedTextInActiveWindow(std::string_view previousUtf8,
     }
     return outputTextToActiveWindow(*suffixUtf8, options);
 }
+
+std::expected<void, std::string> sendEnterKeyToActiveWindow()
+{
+    if (!waitForModifiers()) {
+        return std::unexpected("shortcut modifiers remain pressed");
+    }
+    INPUT keys[2]{};
+    keys[0].type = keys[1].type = INPUT_KEYBOARD;
+    keys[0].ki.wVk = keys[1].ki.wVk = VK_RETURN;
+    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    if (SendInput(2, keys, sizeof(INPUT)) != 2) {
+        return std::unexpected("enter key input failed: " +
+                               std::to_string(GetLastError()));
+    }
+    return {};
+}
 } // namespace zenny::core

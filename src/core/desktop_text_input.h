@@ -20,4 +20,5 @@ std::expected<void, std::string>
 replaceStreamedTextInActiveWindow(std::string_view previousUtf8,
                                   std::string_view nextUtf8,
                                   TextOutputOptions options = {});
+std::expected<void, std::string> sendEnterKeyToActiveWindow();
 } // namespace zenny::core

@@ -272,6 +272,7 @@ void SettingsPage::buildUi()
     m_stopAsrKeywordInput = Rwidget_find(m_root, "stopAsrKeywordInput");
     m_stopLlmKeywordInput = Rwidget_find(m_root, "stopLlmKeywordInput");
     m_stopOcrLlmKeywordInput = Rwidget_find(m_root, "stopOcrLlmKeywordInput");
+    m_sendKeywordInput = Rwidget_find(m_root, "sendKeywordInput");
 
     m_providerCombo = Rwidget_find(m_root, "providerCombo");
     Rcombo_box_set_changed_callback(
@@ -446,6 +447,9 @@ void SettingsPage::loadFromStore()
         m_stopOcrLlmKeywordInput,
         settings.value("voiceStopOcrLlmKeyword", std::string{"结束录音并修复"})
             .c_str());
+    Rtext_input_set_text(
+        m_sendKeywordInput,
+        settings.value("voiceSendKeyword", std::string{"发送出去"}).c_str());
 
     // Populate LLM providers
     m_providerIds.clear();
@@ -608,6 +612,9 @@ void SettingsPage::saveSettings()
          Rtext_input_get_text(m_stopOcrLlmKeywordInput)
              ? Rtext_input_get_text(m_stopOcrLlmKeywordInput)
              : ""},
+        {"voiceSendKeyword", Rtext_input_get_text(m_sendKeywordInput)
+                                 ? Rtext_input_get_text(m_sendKeywordInput)
+                                 : ""},
         {"overlayOpacity",
          std::round(Rslider_get_value(m_opacitySlider) * 100.0) / 100.0},
         {"useClipboard", Rcheckbox_is_checked(m_useClipboardCheck) == R_TRUE},

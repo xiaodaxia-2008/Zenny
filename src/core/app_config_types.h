@@ -108,6 +108,7 @@ struct AppSettings
     std::string voiceStopAsrKeyword = "结束录音";
     std::string voiceStopLlmKeyword = "结束录音并整理";
     std::string voiceStopOcrLlmKeyword = "结束录音并修复";
+    std::string voiceSendKeyword = "发送出去";
     bool useClipboard = false;
     bool copyToClipboard = false;
     bool restoreClipboard = true;

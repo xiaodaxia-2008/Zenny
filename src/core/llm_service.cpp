@@ -128,9 +128,9 @@ void replaceAll(std::string &str, const std::string &from,
 }
 } // namespace
 
-std::expected<std::string, std::string>
+std::expected<ChatResult, std::string>
 chat(HttpClient &http, const LlmConfig &config,
-     const std::vector<ChatMessage> &messages)
+     const std::vector<ChatMessage> &messages, const ApplicationApi *api)
 {
     if (config.endpoint.empty() || config.model.empty()) {
         return std::unexpected("LLM endpoint or model is not configured");
@@ -163,8 +163,92 @@ chat(HttpClient &http, const LlmConfig &config,
             options.extra_body["chat_template_kwargs"] = {
                 {"enable_thinking", false}};
         }
+        std::string systemPrompt = config.systemPrompt;
+        std::vector<std::shared_ptr<agent_sdk::Tool>> tools;
+        bool configUpdated = false;
+        if (api) {
+            std::string initialState;
+            if (const auto state =
+                    api->execute("get_app_state", nlohmann::json::object()))
+            {
+                initialState = state->data.dump();
+            }
+            if (systemPrompt.empty()) {
+                systemPrompt =
+                    "You are Zenny's helpful assistant. You can answer "
+                    "questions and inspect or modify Zenny's settings when "
+                    "requested by the user. Use get_app_state to read current "
+                    "settings and update_config to apply requested changes. "
+                    "Never claim settings were changed unless update_config "
+                    "succeeded.";
+            }
+            if (!initialState.empty()) {
+                systemPrompt += " Current state: " + initialState;
+            }
+            tools.push_back(agent_sdk::makeTool(
+                "get_app_state",
+                "Read Zenny's current settings and application state.",
+                agent_sdk::make_schema({}, {}),
+                [api](const nlohmann::json &) -> nlohmann::json {
+                    auto res =
+                        api->execute("get_app_state", nlohmann::json::object());
+                    if (!res) {
+                        return {{"ok", false}, {"error", res.error()}};
+                    }
+                    return {{"ok", true}, {"state", res->data}};
+                }));
+            const nlohmann::json configSchema = {
+                {"type", "object"},
+                {"properties",
+                 {{"language",
+                   {{"type", "string"}, {"enum", {"system", "zh", "en"}}}},
+                  {"theme",
+                   {{"type", "string"}, {"enum", {"system", "light", "dark"}}}},
+                  {"activeMode",
+                   {{"type", "string"},
+                    {"enum", {"asr_only", "asr_llm", "asr_llm_ocr"}}}},
+                  {"triggerHotkey", {{"type", "string"}}},
+                  {"modeSwitchHotkey", {{"type", "string"}}},
+                  {"revisionHotkey", {{"type", "string"}}},
+                  {"useClipboard", {{"type", "boolean"}}},
+                  {"copyToClipboard", {{"type", "boolean"}}},
+                  {"restoreClipboard", {{"type", "boolean"}}},
+                  {"startMinimized", {{"type", "boolean"}}},
+                  {"ocrEnglishWordsOnly", {{"type", "boolean"}}},
+                  {"pasteDelayMs",
+                   {{"type", "integer"}, {"minimum", 0}, {"maximum", 5000}}},
+                  {"overlayOpacity",
+                   {{"type", "number"}, {"minimum", 0.1}, {"maximum", 1.0}}},
+                  {"asrProviderId", {{"type", "string"}}},
+                  {"llmProviderId", {{"type", "string"}}},
+                  {"llmSystemPrompt", {{"type", "string"}}},
+                  {"llmUserPrompt", {{"type", "string"}}},
+                  {"ttsProvider",
+                   {{"type", "string"}, {"enum", {"edge", "melo"}}}},
+                  {"ttsEdgeVoice", {{"type", "string"}}},
+                  {"hotwords",
+                   {{"type", "array"}, {"items", {{"type", "string"}}}}}}},
+                {"additionalProperties", false}};
+            tools.push_back(agent_sdk::makeTool(
+                "update_config",
+                "Update one or more Zenny settings. Only change settings "
+                "explicitly requested by the user.",
+                configSchema,
+                [api,
+                 &configUpdated](const nlohmann::json &args) -> nlohmann::json {
+                    auto res = api->execute("update_config", args);
+                    if (!res) {
+                        return {{"ok", false}, {"error", res.error()}};
+                    }
+                    configUpdated = true;
+                    return {{"ok", true},
+                            {"message", res->message},
+                            {"state", res->data}};
+                }));
+        }
         agent_sdk::Agent agent(agent_sdk::LlmProvider::OPENAI_COMPATIBLE,
-                               config.model, "", {}, options, config.apiKey,
+                               config.model, systemPrompt, std::move(tools),
+                               options, config.apiKey,
                                std::make_unique<AgentTransport>(http));
         agent.setHistory("request", history);
         auto result = agent.run("request", messages.back().content);
@@ -177,7 +261,10 @@ chat(HttpClient &http, const LlmConfig &config,
             text.erase(0, end + 8);
         }
         trimWhitespace(text);
-        return text;
+        if (text.empty() && configUpdated) {
+            text = "已更新配置。";
+        }
+        return ChatResult{std::move(text), configUpdated};
     }
     catch (const std::exception &error) {
         return std::unexpected(std::string("LLM response error: ") +

@@ -1196,13 +1196,15 @@ int zenny::core::runService(const ServiceOptions &options,
                                         provider.value("managedLocalService",
                                                        false)};
                                     zenny::core::CprHttpClient client;
-                                    auto reply = zenny::core::chat(client, llm,
-                                                                   messages);
+                                    auto reply = zenny::core::chat(
+                                        client, llm, messages, &api);
                                     if (!reply) {
                                         throw std::runtime_error(reply.error());
                                     }
                                     result = {{"success", true},
-                                              {"text", *reply}};
+                                              {"text", reply->text},
+                                              {"configUpdated",
+                                               reply->configUpdated}};
                                 }
                             }
                             else if (request.method() == http::verb::post &&

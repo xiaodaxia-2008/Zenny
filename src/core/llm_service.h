@@ -1,4 +1,5 @@
 #pragma once
+#include "application_api.h"
 #include "http_client.h"
 #include <expected>
 #include <optional>
@@ -37,9 +38,16 @@ struct ChatMessage
     std::string content;
 };
 
-std::expected<std::string, std::string>
+struct ChatResult
+{
+    std::string text;
+    bool configUpdated = false;
+};
+
+std::expected<ChatResult, std::string>
 chat(HttpClient &http, const LlmConfig &config,
-     const std::vector<ChatMessage> &messages);
+     const std::vector<ChatMessage> &messages,
+     const ApplicationApi *api = nullptr);
 
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,

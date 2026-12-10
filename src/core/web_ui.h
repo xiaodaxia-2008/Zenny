@@ -196,6 +196,12 @@ class ZennyChat extends HTMLElement {
     setStatus(el('status'), '正在生成…');
     try {
       const r = await api('/api/chat', { messages: this.history });
+      if (r.configUpdated) {
+        await Promise.all([
+          document.querySelector('zenny-settings')?.load(),
+          document.querySelector('zenny-provider')?.load()
+        ]);
+      }
       this.history.push({ role: 'assistant', content: r.text });
       this.addMessage('assistant', r.text);
       setStatus(el('status'), '');

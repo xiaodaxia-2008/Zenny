@@ -31,10 +31,32 @@ temp_root.mkdir(exist_ok=True)
 class LlmHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if body.get("stream"):
-            data = ("data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": "测试回答"}, "finish_reason": "stop"}]}) + "\n\ndata: [DONE]\n\n").encode()
+        messages = body.get("messages", [])
+        last = messages[-1] if messages else {}
+        if last.get("role") == "tool":
+            text = "已为你把粘贴延迟改为 350 毫秒。"
+            if body.get("stream"):
+                data = ("data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": text}, "finish_reason": "stop"}]}) + "\n\ndata: [DONE]\n\n").encode()
+            else:
+                data = json.dumps({"choices": [{"message": {"content": text}}]}).encode()
+        elif "350" in str(last.get("content", "")):
+            tool_call = {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "update_config", "arguments": json.dumps({"pasteDelayMs": 350})},
+            }
+            if body.get("stream"):
+                data = (
+                    "data: " + json.dumps({"choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [{"index": 0, **tool_call}]}, "finish_reason": "tool_calls"}]})
+                    + "\n\ndata: [DONE]\n\n"
+                ).encode()
+            else:
+                data = json.dumps({"choices": [{"message": {"role": "assistant", "tool_calls": [tool_call]}}]}).encode()
         else:
-            data = json.dumps({"choices": [{"message": {"content": "测试回答"}}]}).encode()
+            if body.get("stream"):
+                data = ("data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": "测试回答"}, "finish_reason": "stop"}]}) + "\n\ndata: [DONE]\n\n").encode()
+            else:
+                data = json.dumps({"choices": [{"message": {"content": "测试回答"}}]}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -82,6 +104,9 @@ try:
                 page.locator("#prompt").fill("你好")
                 page.locator("#send").click()
                 page.get_by_text("AI：测试回答").wait_for(timeout=30000)
+                page.locator("#prompt").fill("把粘贴延迟改为 350")
+                page.locator("#send").click()
+                page.get_by_text("AI：已为你把粘贴延迟改为 350 毫秒。").wait_for(timeout=30000)
                 page.locator("[name=triggerHotkey]").fill("Ctrl+Alt+Space")
                 page.locator("[name=revisionHotkey]").fill("Ctrl+Alt+R")
                 page.locator("[name=useClipboard]").check()
@@ -99,6 +124,7 @@ try:
                 assert saved["llmPresets"]["custom"]["currentModel"] == "new-model"
                 assert saved["llmPresets"]["custom"]["apiKey"] == "secret"
                 assert saved["settings"]["revisionHotkey"] == "Ctrl+Alt+R"
+                assert saved["settings"]["pasteDelayMs"] == 350
                 browser.close()
         finally:
             process.terminate()

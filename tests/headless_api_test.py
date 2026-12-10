@@ -115,9 +115,12 @@ def main():
             with db:
                 db.execute("CREATE TABLE recognitions (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created_at TEXT NOT NULL)")
                 db.execute("INSERT INTO recognitions (text, created_at) VALUES (?, ?)", ("已有记录", "2025-01-02T03:04:05"))
+        env = os.environ.copy()
+        env["ZENNY_DATA_DIR"] = str(root / "appdata")
         process = subprocess.Popen(
             [str(executable), "--root", str(root), "--config-file",
-             str(user_config), "--history-file", str(history_file), "--models-dir", str(models_dir), "--host", "127.0.0.1"])
+             str(user_config), "--history-file", str(history_file), "--models-dir", str(models_dir), "--host", "127.0.0.1"],
+            env=env)
         try:
             for _ in range(30):
                 try:

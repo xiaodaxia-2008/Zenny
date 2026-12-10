@@ -10,51 +10,85 @@ inline constexpr std::string_view webUiHead = R"ZENNY(<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zenny — 语音服务与 AI 对话</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.16.0/dist-cdn/styles/webawesome.css">
+<script type="module" src="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.16.0/dist-cdn/webawesome.loader.js"></script>
+<script>
+(() => {
+  const m = window.matchMedia?.('(prefers-color-scheme: dark)');
+  const sync = () => document.documentElement.classList.toggle('wa-dark', !!m?.matches);
+  sync();
+  m?.addEventListener?.('change', sync);
+})();
+</script>
 <style>
 :root{
-  --bg:#f4f6fb;--surface:#ffffff;--surface-2:#eef2f8;--border:#dde3ee;
-  --text:#172236;--muted:#5b6b84;--accent:#2563eb;--accent-hover:#1d4ed8;
-  --accent-soft:#e8f0fe;--danger:#dc2626;--ok:#15803d;--shadow:0 6px 24px rgba(18,32,58,.07);
-  --radius:14px;--radius-sm:9px;
-  font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --bg:var(--wa-color-surface-lowered,#f4f6fb);
+  --surface:var(--wa-color-surface-default,#ffffff);
+  --surface-2:var(--wa-color-neutral-fill-quiet,#eef2f8);
+  --border:var(--wa-color-neutral-border-normal,#dde3ee);
+  --text:var(--wa-color-text-normal,#172236);
+  --muted:var(--wa-color-text-quiet,#5b6b84);
+  --accent:var(--wa-color-brand-fill-loud,#2563eb);
+  --accent-hover:var(--wa-color-brand-fill-loud,#1d4ed8);
+  --accent-soft:var(--wa-color-brand-fill-quiet,#e8f0fe);
+  --danger:var(--wa-color-danger-fill-loud,#dc2626);
+  --ok:var(--wa-color-success-text,#15803d);
+  --shadow:var(--wa-shadow-m,0 6px 24px rgba(18,32,58,.07));
+  --radius:var(--wa-border-radius-l,14px);
+  --radius-sm:var(--wa-border-radius-m,9px);
+  font:15px/1.55 var(--wa-font-sans,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif);
   color:var(--text);background:var(--bg);
 }
 @media(prefers-color-scheme:dark){
   :root{
-    --bg:#0f172a;--surface:#182235;--surface-2:#212e45;--border:#2b3a55;
-    --text:#e6edf7;--muted:#9aa9c1;--accent:#3b82f6;--accent-hover:#60a5fa;
-    --accent-soft:#1e3a5f;--danger:#f87171;--ok:#4ade80;--shadow:0 8px 28px rgba(0,0,0,.35);
+    --bg:var(--wa-color-surface-lowered,#0f172a);
+    --surface:var(--wa-color-surface-default,#182235);
+    --surface-2:var(--wa-color-neutral-fill-quiet,#212e45);
+    --border:var(--wa-color-neutral-border-normal,#2b3a55);
+    --text:var(--wa-color-text-normal,#e6edf7);
+    --muted:var(--wa-color-text-quiet,#9aa9c1);
+    --accent:var(--wa-color-brand-fill-loud,#3b82f6);
+    --accent-hover:var(--wa-color-brand-fill-loud,#60a5fa);
+    --accent-soft:var(--wa-color-brand-fill-quiet,#1e3a5f);
+    --danger:var(--wa-color-danger-fill-loud,#f87171);
+    --ok:var(--wa-color-success-text,#4ade80);
+    --shadow:var(--wa-shadow-l,0 8px 28px rgba(0,0,0,.35));
   }
 }
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;flex-direction:column}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--text)}
 header{
   background:var(--surface);border-bottom:1px solid var(--border);
   padding:.85rem 1.5rem;display:flex;flex-wrap:wrap;gap:.8rem;
   align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10;
+  backdrop-filter:blur(8px);
 }
 .brand{display:flex;align-items:center;gap:.65rem}
+.brand-icon{
+  width:2rem;height:2rem;border-radius:10px;background:var(--accent-soft);color:var(--accent);
+  display:inline-flex;align-items:center;justify-content:center;font-size:1rem;flex:none;
+}
 .brand h1{margin:0;font-size:1.18rem;font-weight:700;letter-spacing:-.01em}
-.brand span{font-size:.86rem;color:var(--muted)}
 zenny-recorder{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}
 .rec-pill{
-  display:inline-flex;align-items:center;gap:.45rem;padding:.32rem .75rem;
+  display:inline-flex;align-items:center;gap:.45rem;padding:.34rem .78rem;
   border-radius:999px;background:var(--surface-2);border:1px solid var(--border);
-  font-size:.86rem;color:var(--muted);
+  font-size:.86rem;color:var(--muted);max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .rec-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
 .rec-pill.active .rec-dot{background:var(--danger);box-shadow:0 0 0 4px rgba(220,38,38,.2)}
 .rec-pill.active{color:var(--danger);border-color:rgba(220,38,38,.35)}
 main{
-  width:100%;max-width:1040px;margin:1.25rem auto;padding:0 1rem;
+  width:100%;max-width:1060px;margin:1.25rem auto;padding:0 1rem;
   display:flex;flex-direction:column;gap:1rem;flex:1;
 }
+wa-card.panel-card{width:100%;--spacing:1.15rem}
 .card{
   background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
   padding:1.15rem 1.25rem;box-shadow:var(--shadow);
 }
 .card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.9rem;gap:.5rem}
-.card-head h2{margin:0;font-size:1.05rem;font-weight:650}
+.card-head h2{margin:0;font-size:1.05rem;font-weight:650;display:inline-flex;align-items:center;gap:.45rem}
 #messages{
   height:54vh;min-height:280px;overflow:auto;background:var(--bg);
   border:1px solid var(--border);border-radius:var(--radius-sm);
@@ -62,7 +96,7 @@ main{
 }
 .empty-hint{margin:auto;color:var(--muted);font-size:.9rem;text-align:center}
 .msg{
-  max-width:88%;padding:.68rem .9rem;border-radius:12px;
+  max-width:88%;padding:.68rem .95rem;border-radius:12px;
   white-space:pre-wrap;word-break:break-word;line-height:1.5;
   background:var(--surface);border:1px solid var(--border);align-self:flex-start;
 }
@@ -71,28 +105,31 @@ main{
 .composer-actions{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 .btn-group{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
 textarea,input,select{
-  width:100%;padding:.52rem .7rem;border:1px solid var(--border);border-radius:var(--radius-sm);
-  background:var(--bg);color:var(--text);font:inherit;transition:border-color .15s;
+  width:100%;padding:.52rem .72rem;border:1px solid var(--border);border-radius:var(--radius-sm);
+  background:var(--bg);color:var(--text);font:inherit;transition:border-color .15s,box-shadow .15s;
 }
-textarea:focus,input:focus,select:focus{outline:none;border-color:var(--accent)}
+textarea:focus,input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
 textarea{resize:vertical}
 label{display:block;margin:.68rem 0;font-size:.9rem;color:var(--muted)}
 label > span.lbl{display:block;margin-bottom:.28rem;color:var(--text);font-weight:500;font-size:.88rem}
-.row{display:flex;gap:.55rem;align-items:center}
 label.check{display:flex;align-items:center;gap:.5rem;margin:.48rem 0;color:var(--text);cursor:pointer}
 label.check input[type=checkbox]{width:auto;accent-color:var(--accent)}
 button{
   background:var(--accent);color:#fff;border:0;border-radius:var(--radius-sm);
-  padding:.52rem .95rem;font:inherit;font-size:.9rem;font-weight:500;
-  cursor:pointer;transition:background .15s,opacity .15s;
+  padding:.5rem .95rem;font:inherit;font-size:.9rem;font-weight:500;
+  cursor:pointer;display:inline-flex;align-items:center;gap:.4rem;
+  transition:filter .15s,background .15s,opacity .15s;
 }
-button:hover:not(:disabled){background:var(--accent-hover)}
+button:hover:not(:disabled){filter:brightness(1.06)}
 button.secondary{background:var(--surface-2);color:var(--text);border:1px solid var(--border)}
-button.secondary:hover:not(:disabled){background:var(--border)}
+button.secondary:hover:not(:disabled){background:var(--border);filter:none}
 button.danger{background:var(--danger)}
 button:disabled{opacity:.48;cursor:not-allowed}
-.tabs{display:flex;gap:.5rem;align-items:center}
-.tab-btn{background:var(--surface-2);color:var(--muted);border:1px solid var(--border);padding:.45rem 1rem;border-radius:10px;display:inline-flex;align-items:center;gap:.45rem}
+.tabs{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.tab-btn{
+  background:var(--surface);color:var(--muted);border:1px solid var(--border);
+  padding:.48rem 1rem;border-radius:10px;display:inline-flex;align-items:center;gap:.45rem;
+}
 .tab-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
 .tab-badge{width:8px;height:8px;border-radius:50%;background:#22c55e;display:none}
 .tab-btn.updated .tab-badge{display:inline-block}
@@ -116,7 +153,6 @@ button:disabled{opacity:.48;cursor:not-allowed}
 progress{width:100%;height:7px;border-radius:999px;overflow:hidden;margin-top:.4rem}
 progress[hidden]{display:none}
 @media(max-width:860px){
-  main{grid-template-columns:1fr}
   #messages{height:40vh}
   .grid-2{grid-template-columns:1fr}
 }
@@ -125,40 +161,48 @@ progress[hidden]{display:none}
 <body>
 <header>
   <div class="brand">
+    <span class="brand-icon" aria-hidden="true"><wa-icon name="microphone-lines"></wa-icon></span>
     <h1>Zenny</h1>
-    <span>语音服务与 AI 控制台</span>
+    <wa-badge variant="brand" appearance="filled-outlined">语音服务与 AI 控制台</wa-badge>
   </div>
   <zenny-recorder></zenny-recorder>
 </header>
 
 <main>
   <div class="tabs" role="tablist">
-    <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-tab="chat-tab">AI 对话</button>
-    <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="history-tab">识别历史</button>
-    <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="config-tab">配置状态<span class="tab-badge" aria-hidden="true"></span></button>
+    <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-tab="chat-tab">
+      <wa-icon name="comments"></wa-icon>AI 对话
+    </button>
+    <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="history-tab">
+      <wa-icon name="clock-rotate-left"></wa-icon>识别历史
+    </button>
+    <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="config-tab">
+      <wa-icon name="sliders"></wa-icon>配置状态<span class="tab-badge" aria-hidden="true"></span>
+    </button>
   </div>
   <section id="chat-tab" class="tab-panel">
-    <zenny-chat class="card" style="display:block"></zenny-chat>
+    <wa-card class="panel-card"><zenny-chat style="display:block"></zenny-chat></wa-card>
   </section>
   <section id="history-tab" class="tab-panel" hidden>
-    <div class="card">
+    <wa-card class="panel-card">
       <div class="card-head">
-        <h2>识别历史</h2>
+        <h2><wa-icon name="clock-rotate-left"></wa-icon>识别历史</h2>
       </div>
       <zenny-history></zenny-history>
-    </div>
+    </wa-card>
   </section>
   <section id="config-tab" class="tab-panel" hidden>
-    <div class="card">
+    <wa-card class="panel-card">
       <div class="card-head">
-        <h2>当前配置状态</h2>
+        <h2><wa-icon name="sliders"></wa-icon>当前配置状态</h2>
       </div>
       <zenny-settings></zenny-settings>
-      <details class="section-box" open>
+      <wa-divider></wa-divider>
+      <details class="section-box" style="border-top:0;margin-top:0;padding-top:.2rem" open>
         <summary>当前 LLM 配置</summary>
         <zenny-provider></zenny-provider>
       </details>
-    </div>
+    </wa-card>
   </section>
 </main>
 
@@ -188,7 +232,7 @@ class ZennyChat extends HTMLElement {
     this.history = [];
     this.innerHTML = `
       <div class="card-head">
-        <h2>AI 对话</h2>
+        <h2><wa-icon name="comments"></wa-icon>AI 对话</h2>
         <button id="clear" type="button" class="secondary">清空对话</button>
       </div>
       <div id="messages" aria-live="polite"><div class="empty-hint">发送一条消息开始对话，或使用录音识别自动填入</div></div>
@@ -410,7 +454,8 @@ class ZennySettings extends HTMLElement {
     }
   }
 }
-
+)ZENNY";
+inline constexpr std::string_view webUiScriptTail = R"ZENNY(
 class ZennyProvider extends HTMLElement {
   connectedCallback() {
     this.innerHTML = `
@@ -444,7 +489,7 @@ class ZennyProvider extends HTMLElement {
   async load() {
     const form = el('provider');
     try {
-      const p = (await api('/api/config/llm')).data;
+      const p = await api('/api/config/llm');
       form.elements.endpoint.value = p.endpoint || '';
       form.elements.model.value = p.model || '';
       form.elements.apiKey.value = '';
@@ -497,8 +542,7 @@ class ZennyRecorder extends HTMLElement {
     }
   }
 }
-)ZENNY";
-inline constexpr std::string_view webUiScriptTail = R"ZENNY(
+
 class ZennyHistory extends HTMLElement {
   connectedCallback() {
     this.offset = 0;

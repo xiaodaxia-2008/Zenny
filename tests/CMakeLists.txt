@@ -1,6 +1,7 @@
 include(CTest)
 
 if(ZENNY_BUILD_GUI)
+set(CMAKE_AUTOMOC ON)
 find_package(Catch2 3 QUIET)
 include(Catch)
 

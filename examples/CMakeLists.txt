@@ -1,5 +1,7 @@
 # Examples — standalone demos and benchmarks (not unit tests)
 
+set(CMAKE_AUTOMOC ON)
+
 add_executable(ZennyAsrExample
     asr_example.cpp
 )

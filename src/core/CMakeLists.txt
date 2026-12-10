@@ -66,7 +66,6 @@ add_library(zenny_core STATIC
     tts_service.cpp
     speaker_embedding.cpp
     miniaudio_capture.cpp)
-set_target_properties(zenny_core PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 set_source_files_properties(llm_service.cpp
     PROPERTIES COMPILE_DEFINITIONS NOMINMAX)
 

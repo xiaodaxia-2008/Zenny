@@ -4,6 +4,7 @@
 
 #include "../core/app_data_dir.h"
 #include "../core/http_client.h"
+#include "../core/wake_word_service.h"
 
 #include <algorithm>
 #include <array>
@@ -211,9 +212,13 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.save");
     Raction_unbind("settings.download_asr");
     Raction_unbind("settings.download_melo");
+    Raction_unbind("settings.download_wake");
     Raction_unbind("settings.record_trigger");
     Raction_unbind("settings.record_revision");
     Raction_unbind("settings.record_mode");
+    Raction_unbind("settings.record_stop_asr");
+    Raction_unbind("settings.record_stop_llm");
+    Raction_unbind("settings.record_stop_ocr_llm");
     Raction_unbind("settings.fetch_models");
 }
 
@@ -229,13 +234,14 @@ void SettingsPage::buildUi()
     m_mutedLabels.push_back(m_statusLabel);
 
     for (const char *cardName :
-         {"themeCard", "modeCard", "keywordsCard", "llmCard", "speechCard",
-          "overlayCard", "aboutCard"})
+         {"themeCard", "modeCard", "keywordsCard", "regexCard", "llmCard",
+          "speechCard", "overlayCard", "aboutCard"})
     {
         if (Rid card = Rwidget_find(m_root, cardName); card != R_INVALID_ID) {
             m_sectionCards.push_back(card);
         }
     }
+    selectCategory(0);
 
     m_themeCombo = Rwidget_find(m_root, "themeCombo");
     for (const auto &preset : themePresets()) {
@@ -267,12 +273,30 @@ void SettingsPage::buildUi()
     m_recordRevisionBtn = Rwidget_find(m_root, "recordRevisionBtn");
     m_modeHotkeyInput = Rwidget_find(m_root, "modeHotkeyInput");
     m_recordModeBtn = Rwidget_find(m_root, "recordModeBtn");
+    m_stopAsrHotkeyInput = Rwidget_find(m_root, "stopAsrHotkeyInput");
+    m_recordStopAsrBtn = Rwidget_find(m_root, "recordStopAsrBtn");
+    m_stopLlmHotkeyInput = Rwidget_find(m_root, "stopLlmHotkeyInput");
+    m_recordStopLlmBtn = Rwidget_find(m_root, "recordStopLlmBtn");
+    m_stopOcrLlmHotkeyInput = Rwidget_find(m_root, "stopOcrLlmHotkeyInput");
+    m_recordStopOcrLlmBtn = Rwidget_find(m_root, "recordStopOcrLlmBtn");
 
     m_keywordsEnabledCheck = Rwidget_find(m_root, "keywordsEnabledCheck");
     m_stopAsrKeywordInput = Rwidget_find(m_root, "stopAsrKeywordInput");
     m_stopLlmKeywordInput = Rwidget_find(m_root, "stopLlmKeywordInput");
     m_stopOcrLlmKeywordInput = Rwidget_find(m_root, "stopOcrLlmKeywordInput");
     m_sendKeywordInput = Rwidget_find(m_root, "sendKeywordInput");
+    m_wakeWordEnabledCheck = Rwidget_find(m_root, "wakeWordEnabledCheck");
+    m_wakeLangCombo = Rwidget_find(m_root, "wakeLangCombo");
+    Rcombo_box_set_changed_callback(
+        m_wakeLangCombo,
+        [](Rid, int, void *userData) {
+            static_cast<SettingsPage *>(userData)->updateModelInstallStatus();
+        },
+        this);
+    m_wakeWordInput = Rwidget_find(m_root, "wakeWordInput");
+    m_wakeModelStatus = Rwidget_find(m_root, "wakeModelStatus");
+    m_downloadWakeModelBtn = Rwidget_find(m_root, "downloadWakeModelBtn");
+    m_regexEditor = Rwidget_find(m_root, "regexEditor");
 
     m_providerCombo = Rwidget_find(m_root, "providerCombo");
     Rcombo_box_set_changed_callback(
@@ -285,6 +309,8 @@ void SettingsPage::buildUi()
     m_fetchModelsBtn = Rwidget_find(m_root, "fetchModelsBtn");
     m_endpointInput = Rwidget_find(m_root, "endpointInput");
     m_apiKeyInput = Rwidget_find(m_root, "apiKeyInput");
+    m_llmSystemPromptEditor = Rwidget_find(m_root, "llmSystemPromptEditor");
+    m_llmUserPromptEditor = Rwidget_find(m_root, "llmUserPromptEditor");
 
     m_asrCombo = Rwidget_find(m_root, "asrCombo");
     Rcombo_box_set_changed_callback(
@@ -296,6 +322,7 @@ void SettingsPage::buildUi()
     m_asrInstallStatus = Rwidget_find(m_root, "asrInstallStatus");
     m_mutedLabels.push_back(m_asrInstallStatus);
     m_downloadAsrBtn = Rwidget_find(m_root, "downloadAsrBtn");
+    m_hotwordsEditor = Rwidget_find(m_root, "hotwordsEditor");
 
     m_ttsProviderCombo = Rwidget_find(m_root, "ttsProviderCombo");
     populateTtsProviderCombo();
@@ -313,8 +340,11 @@ void SettingsPage::buildUi()
         },
         this);
     m_opacityValueLabel = Rwidget_find(m_root, "opacityValueLabel");
+    m_pasteDelayInput = Rwidget_find(m_root, "pasteDelayInput");
     m_useClipboardCheck = Rwidget_find(m_root, "useClipboardCheck");
     m_copyClipboardCheck = Rwidget_find(m_root, "copyClipboardCheck");
+    m_restoreClipboardCheck = Rwidget_find(m_root, "restoreClipboardCheck");
+    m_ocrEnglishOnlyCheck = Rwidget_find(m_root, "ocrEnglishOnlyCheck");
     m_startMinimizedCheck = Rwidget_find(m_root, "startMinimizedCheck");
 
     if (Rid verLabel = Rwidget_find(m_root, "aboutVersionLabel");
@@ -353,6 +383,12 @@ void SettingsPage::buildUi()
         },
         this);
     Raction_bind(
+        "settings.download_wake",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->startWakeDownload();
+        },
+        this);
+    Raction_bind(
         "settings.record_trigger",
         [](Rid, const char *, void *userData) {
             auto *self = static_cast<SettingsPage *>(userData);
@@ -374,6 +410,30 @@ void SettingsPage::buildUi()
             auto *self = static_cast<SettingsPage *>(userData);
             self->startHotkeyRecord(self->m_modeHotkeyInput,
                                     self->m_recordModeBtn);
+        },
+        this);
+    Raction_bind(
+        "settings.record_stop_asr",
+        [](Rid, const char *, void *userData) {
+            auto *self = static_cast<SettingsPage *>(userData);
+            self->startHotkeyRecord(self->m_stopAsrHotkeyInput,
+                                    self->m_recordStopAsrBtn);
+        },
+        this);
+    Raction_bind(
+        "settings.record_stop_llm",
+        [](Rid, const char *, void *userData) {
+            auto *self = static_cast<SettingsPage *>(userData);
+            self->startHotkeyRecord(self->m_stopLlmHotkeyInput,
+                                    self->m_recordStopLlmBtn);
+        },
+        this);
+    Raction_bind(
+        "settings.record_stop_ocr_llm",
+        [](Rid, const char *, void *userData) {
+            auto *self = static_cast<SettingsPage *>(userData);
+            self->startHotkeyRecord(self->m_stopOcrLlmHotkeyInput,
+                                    self->m_recordStopOcrLlmBtn);
         },
         this);
     Raction_bind(
@@ -432,6 +492,15 @@ void SettingsPage::loadFromStore()
     Rtext_input_set_text(
         m_modeHotkeyInput,
         settings.value("modeSwitchHotkey", std::string{}).c_str());
+    Rtext_input_set_text(
+        m_stopAsrHotkeyInput,
+        settings.value("stopAsrHotkey", std::string{}).c_str());
+    Rtext_input_set_text(
+        m_stopLlmHotkeyInput,
+        settings.value("stopLlmHotkey", std::string{}).c_str());
+    Rtext_input_set_text(
+        m_stopOcrLlmHotkeyInput,
+        settings.value("stopOcrLlmHotkey", std::string{}).c_str());
 
     Rcheckbox_set_checked(
         m_keywordsEnabledCheck,
@@ -450,6 +519,39 @@ void SettingsPage::loadFromStore()
     Rtext_input_set_text(
         m_sendKeywordInput,
         settings.value("voiceSendKeyword", std::string{"发送出去"}).c_str());
+
+    Rcheckbox_set_checked(m_wakeWordEnabledCheck,
+                          settings.value("wakeWordEnabled", false) ? R_TRUE
+                                                                   : R_FALSE);
+    Rcombo_box_clear_items(m_wakeLangCombo);
+    Rcombo_box_add_item(m_wakeLangCombo, Rtr("settings.keywords.wake_lang_zh"));
+    Rcombo_box_add_item(m_wakeLangCombo, Rtr("settings.keywords.wake_lang_en"));
+    const auto wakeLang = settings.value("wakeWordLanguage", std::string{"zh"});
+    Rcombo_box_set_selected(m_wakeLangCombo, wakeLang == "en" ? 1 : 0);
+    Rtext_input_set_text(
+        m_wakeWordInput,
+        settings.value("wakeWord", std::string{"开始录音"}).c_str());
+
+    std::string regexText;
+    if (settings.contains("regexReplacements") &&
+        settings.at("regexReplacements").is_array())
+    {
+        for (const auto &rule : settings.at("regexReplacements")) {
+            if (!rule.is_object()) {
+                continue;
+            }
+            const auto pat = rule.value("pattern", std::string{});
+            if (pat.empty()) {
+                continue;
+            }
+            const auto rep = rule.value("replacement", std::string{});
+            if (!regexText.empty()) {
+                regexText += '\n';
+            }
+            regexText += pat + " => " + rep;
+        }
+    }
+    Rtext_editor_set_text(m_regexEditor, regexText.c_str());
 
     // Populate LLM providers
     m_providerIds.clear();
@@ -472,6 +574,13 @@ void SettingsPage::loadFromStore()
         Rcombo_box_set_selected(m_providerCombo, selectedProvider);
         onProviderSelected(selectedProvider);
     }
+
+    Rtext_editor_set_text(
+        m_llmSystemPromptEditor,
+        settings.value("llmSystemPrompt", std::string{}).c_str());
+    Rtext_editor_set_text(
+        m_llmUserPromptEditor,
+        settings.value("llmUserPrompt", std::string{}).c_str());
 
     // Populate ASR models
     m_asrIds.clear();
@@ -500,6 +609,19 @@ void SettingsPage::loadFromStore()
         Rcombo_box_set_selected(m_asrCombo, selectedAsr);
     }
 
+    std::string hotwordsText;
+    if (settings.contains("hotwords") && settings.at("hotwords").is_array()) {
+        for (const auto &hw : settings.at("hotwords")) {
+            if (hw.is_string() && !hw.get_ref<const std::string &>().empty()) {
+                if (!hotwordsText.empty()) {
+                    hotwordsText += '\n';
+                }
+                hotwordsText += hw.get_ref<const std::string &>();
+            }
+        }
+    }
+    Rtext_editor_set_text(m_hotwordsEditor, hotwordsText.c_str());
+
     // TTS settings
     const auto ttsProvider = settings.value("ttsProvider", std::string{"edge"});
     int ttsIdx = 0;
@@ -520,12 +642,22 @@ void SettingsPage::loadFromStore()
     Rslider_set_value(m_opacitySlider, opacity);
     updateOpacityLabel(opacity);
 
+    Rtext_input_set_text(
+        m_pasteDelayInput,
+        std::to_string(settings.value("pasteDelayMs", 200)).c_str());
+
     Rcheckbox_set_checked(m_useClipboardCheck,
                           settings.value("useClipboard", false) ? R_TRUE
                                                                 : R_FALSE);
     Rcheckbox_set_checked(m_copyClipboardCheck,
                           settings.value("copyToClipboard", false) ? R_TRUE
                                                                    : R_FALSE);
+    Rcheckbox_set_checked(m_restoreClipboardCheck,
+                          settings.value("restoreClipboard", true) ? R_TRUE
+                                                                   : R_FALSE);
+    Rcheckbox_set_checked(
+        m_ocrEnglishOnlyCheck,
+        settings.value("ocrEnglishWordsOnly", false) ? R_TRUE : R_FALSE);
     Rcheckbox_set_checked(m_startMinimizedCheck,
                           settings.value("startMinimized", false) ? R_TRUE
                                                                   : R_FALSE);
@@ -598,6 +730,15 @@ void SettingsPage::saveSettings()
         {"modeSwitchHotkey", Rtext_input_get_text(m_modeHotkeyInput)
                                  ? Rtext_input_get_text(m_modeHotkeyInput)
                                  : ""},
+        {"stopAsrHotkey", Rtext_input_get_text(m_stopAsrHotkeyInput)
+                              ? Rtext_input_get_text(m_stopAsrHotkeyInput)
+                              : ""},
+        {"stopLlmHotkey", Rtext_input_get_text(m_stopLlmHotkeyInput)
+                              ? Rtext_input_get_text(m_stopLlmHotkeyInput)
+                              : ""},
+        {"stopOcrLlmHotkey", Rtext_input_get_text(m_stopOcrLlmHotkeyInput)
+                                 ? Rtext_input_get_text(m_stopOcrLlmHotkeyInput)
+                                 : ""},
         {"voiceControlKeywordsEnabled",
          Rcheckbox_is_checked(m_keywordsEnabledCheck) == R_TRUE},
         {"voiceStopAsrKeyword",
@@ -615,14 +756,96 @@ void SettingsPage::saveSettings()
         {"voiceSendKeyword", Rtext_input_get_text(m_sendKeywordInput)
                                  ? Rtext_input_get_text(m_sendKeywordInput)
                                  : ""},
+        {"wakeWordEnabled",
+         Rcheckbox_is_checked(m_wakeWordEnabledCheck) == R_TRUE},
+        {"wakeWordLanguage",
+         Rcombo_box_get_selected(m_wakeLangCombo) == 1 ? "en" : "zh"},
+        {"wakeWord", Rtext_input_get_text(m_wakeWordInput)
+                         ? Rtext_input_get_text(m_wakeWordInput)
+                         : ""},
         {"overlayOpacity",
          std::round(Rslider_get_value(m_opacitySlider) * 100.0) / 100.0},
         {"useClipboard", Rcheckbox_is_checked(m_useClipboardCheck) == R_TRUE},
         {"copyToClipboard",
          Rcheckbox_is_checked(m_copyClipboardCheck) == R_TRUE},
+        {"restoreClipboard",
+         Rcheckbox_is_checked(m_restoreClipboardCheck) == R_TRUE},
+        {"ocrEnglishWordsOnly",
+         Rcheckbox_is_checked(m_ocrEnglishOnlyCheck) == R_TRUE},
         {"startMinimized",
          Rcheckbox_is_checked(m_startMinimizedCheck) == R_TRUE},
+        {"llmSystemPrompt",
+         m_llmSystemPromptEditor != R_INVALID_ID &&
+                 Rtext_editor_get_text(m_llmSystemPromptEditor)
+             ? Rtext_editor_get_text(m_llmSystemPromptEditor)
+             : ""},
+        {"llmUserPrompt", m_llmUserPromptEditor != R_INVALID_ID &&
+                                  Rtext_editor_get_text(m_llmUserPromptEditor)
+                              ? Rtext_editor_get_text(m_llmUserPromptEditor)
+                              : ""},
     };
+
+    const char *rawPasteDelay = m_pasteDelayInput != R_INVALID_ID
+                                    ? Rtext_input_get_text(m_pasteDelayInput)
+                                    : nullptr;
+    if (rawPasteDelay && *rawPasteDelay) {
+        try {
+            std::size_t parsedLen = 0;
+            const std::string delayStr(rawPasteDelay);
+            const int delayVal = std::stoi(delayStr, &parsedLen);
+            if (parsedLen != delayStr.size() || delayVal < 0 || delayVal > 5000)
+            {
+                Rlabel_set_text(m_statusLabel,
+                                Rtr("settings.overlay.paste_delay_invalid"));
+                return;
+            }
+            patch["pasteDelayMs"] = delayVal;
+        }
+        catch (...) {
+            Rlabel_set_text(m_statusLabel,
+                            Rtr("settings.overlay.paste_delay_invalid"));
+            return;
+        }
+    }
+    else {
+        patch["pasteDelayMs"] = 0;
+    }
+
+    nlohmann::json hotwordsArray = nlohmann::json::array();
+    const char *rawHotwords = m_hotwordsEditor != R_INVALID_ID
+                                  ? Rtext_editor_get_text(m_hotwordsEditor)
+                                  : nullptr;
+    if (rawHotwords && *rawHotwords) {
+        std::string_view hwView(rawHotwords);
+        std::size_t hwPos = 0;
+        while (hwPos <= hwView.size()) {
+            std::size_t hwEnd = hwView.find('\n', hwPos);
+            if (hwEnd == std::string_view::npos) {
+                hwEnd = hwView.size();
+            }
+            auto line = hwView.substr(hwPos, hwEnd - hwPos);
+            while (!line.empty() &&
+                   (line.front() == ' ' || line.front() == '\t' ||
+                    line.front() == '\r'))
+            {
+                line.remove_prefix(1);
+            }
+            while (!line.empty() &&
+                   (line.back() == ' ' || line.back() == '\t' ||
+                    line.back() == '\r'))
+            {
+                line.remove_suffix(1);
+            }
+            if (!line.empty()) {
+                hotwordsArray.push_back(std::string(line));
+            }
+            if (hwEnd == hwView.size()) {
+                break;
+            }
+            hwPos = hwEnd + 1;
+        }
+    }
+    patch["hotwords"] = std::move(hotwordsArray);
 
     if (!ttsVoice.empty()) {
         patch["ttsEdgeVoice"] = ttsVoice;
@@ -640,6 +863,58 @@ void SettingsPage::saveSettings()
         patch["llmProviderId"] =
             m_providerIds[static_cast<size_t>(providerIdx)];
     }
+
+    nlohmann::json regexRules = nlohmann::json::array();
+    const char *rawRegex = m_regexEditor != R_INVALID_ID
+                               ? Rtext_editor_get_text(m_regexEditor)
+                               : nullptr;
+    if (rawRegex && *rawRegex) {
+        const auto trimSpaces = [](std::string_view sv) {
+            while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' ||
+                                   sv.front() == '\r'))
+            {
+                sv.remove_prefix(1);
+            }
+            while (!sv.empty() &&
+                   (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r'))
+            {
+                sv.remove_suffix(1);
+            }
+            return sv;
+        };
+        std::string_view view(rawRegex);
+        std::size_t pos = 0;
+        while (pos <= view.size()) {
+            std::size_t end = view.find('\n', pos);
+            if (end == std::string_view::npos) {
+                end = view.size();
+            }
+            const auto line = trimSpaces(view.substr(pos, end - pos));
+            if (!line.empty()) {
+                const auto sep = line.find("=>");
+                if (sep == std::string_view::npos) {
+                    Rlabel_set_text(m_statusLabel,
+                                    Rtr("settings.regex.invalid_line"));
+                    return;
+                }
+                const auto pattern = trimSpaces(line.substr(0, sep));
+                const auto replacement = trimSpaces(line.substr(sep + 2));
+                if (pattern.empty()) {
+                    Rlabel_set_text(m_statusLabel,
+                                    Rtr("settings.regex.invalid_line"));
+                    return;
+                }
+                regexRules.push_back(
+                    {{"pattern", std::string(pattern)},
+                     {"replacement", std::string(replacement)}});
+            }
+            if (end == view.size()) {
+                break;
+            }
+            pos = end + 1;
+        }
+    }
+    patch["regexReplacements"] = std::move(regexRules);
 
     std::string error;
     if (!m_configStore->applyPatch(patch, error)) {
@@ -882,6 +1157,24 @@ void SettingsPage::updateModelInstallStatus()
         Rwidget_set_enabled(m_downloadMeloBtn,
                             meloInstalled ? R_FALSE : R_TRUE);
     }
+
+    // Wake-word KWS status
+    const std::string wakeLang = (m_wakeLangCombo != R_INVALID_ID &&
+                                  Rcombo_box_get_selected(m_wakeLangCombo) == 1)
+                                     ? "en"
+                                     : "zh";
+    const auto wakeSpec = core::wakeWordModelSpec(wakeLang);
+    const bool wakeInstalled = core::isWakeWordModelInstalled(
+        core::appDataDir() / "models" / std::string(wakeSpec.dirName));
+    if (m_wakeModelStatus != R_INVALID_ID) {
+        Rlabel_set_text(m_wakeModelStatus,
+                        Rtr(wakeInstalled ? "settings.speech.installed"
+                                          : "settings.speech.not_installed"));
+    }
+    if (m_downloadWakeModelBtn != R_INVALID_ID) {
+        Rwidget_set_enabled(m_downloadWakeModelBtn,
+                            wakeInstalled ? R_FALSE : R_TRUE);
+    }
 }
 
 void SettingsPage::startAsrDownload()
@@ -960,6 +1253,44 @@ void SettingsPage::startMeloDownload()
     m_activeInstallTarget = "melo";
     Rwidget_set_enabled(m_downloadAsrBtn, R_FALSE);
     Rwidget_set_enabled(m_downloadMeloBtn, R_FALSE);
+    Rwidget_set_enabled(m_downloadWakeModelBtn, R_FALSE);
+    if (m_installTimer == R_INVALID_ID) {
+        m_installTimer = Rtimer_create(
+            0.2, R_TRUE,
+            [](Rid, void *userData) {
+                static_cast<SettingsPage *>(userData)->pollInstallProgress();
+            },
+            this);
+    }
+    pollInstallProgress();
+}
+
+void SettingsPage::startWakeDownload()
+{
+    if (!m_configStore || m_installer.status().running) {
+        return;
+    }
+    const std::string wakeLang = (m_wakeLangCombo != R_INVALID_ID &&
+                                  Rcombo_box_get_selected(m_wakeLangCombo) == 1)
+                                     ? "en"
+                                     : "zh";
+    const auto spec = core::wakeWordModelSpec(wakeLang);
+    core::ModelInstallRequest req;
+    req.id = std::string(spec.dirName);
+    req.directory = std::string(spec.dirName);
+    req.url = std::string(spec.url);
+    req.modelsRoot = core::appDataDir() / "models";
+    req.requiredFiles = {"tokens.txt"};
+    if (auto res = m_installer.start(std::move(req)); !res) {
+        const char *err = res.error().c_str();
+        Rlabel_set_text(m_wakeModelStatus,
+                        Rtr_format("settings.speech.download_failed", &err, 1));
+        return;
+    }
+    m_activeInstallTarget = "wake";
+    Rwidget_set_enabled(m_downloadAsrBtn, R_FALSE);
+    Rwidget_set_enabled(m_downloadMeloBtn, R_FALSE);
+    Rwidget_set_enabled(m_downloadWakeModelBtn, R_FALSE);
     if (m_installTimer == R_INVALID_ID) {
         m_installTimer = Rtimer_create(
             0.2, R_TRUE,
@@ -982,8 +1313,13 @@ void SettingsPage::stopInstallTimer()
 void SettingsPage::pollInstallProgress()
 {
     const auto status = m_installer.status();
-    Rid targetLabel = (m_activeInstallTarget == "melo") ? m_ttsMeloStatus
-                                                        : m_asrInstallStatus;
+    Rid targetLabel = m_asrInstallStatus;
+    if (m_activeInstallTarget == "melo") {
+        targetLabel = m_ttsMeloStatus;
+    }
+    else if (m_activeInstallTarget == "wake") {
+        targetLabel = m_wakeModelStatus;
+    }
 
     if (status.running) {
         if (status.phase == "extracting") {
@@ -1014,9 +1350,32 @@ void SettingsPage::pollInstallProgress()
                         Rtr_format("settings.speech.download_failed", &err, 1));
         Rwidget_set_enabled(m_downloadAsrBtn, R_TRUE);
         Rwidget_set_enabled(m_downloadMeloBtn, R_TRUE);
+        Rwidget_set_enabled(m_downloadWakeModelBtn, R_TRUE);
         return;
     }
     updateModelInstallStatus();
+}
+
+void SettingsPage::selectCategory(int categoryIndex)
+{
+    // m_sectionCards order:
+    // 0: themeCard, 1: modeCard, 2: keywordsCard, 3: regexCard,
+    // 4: llmCard,   5: speechCard, 6: overlayCard, 7: aboutCard
+    static constexpr std::array<std::array<bool, 8>, 6> kCategoryMask = {{
+        {true, false, false, false, false, false, true, false},  // General
+        {false, true, false, false, false, false, false, false}, // Hotkeys
+        {false, false, true, false, false, false, false, false}, // Keywords
+        {false, false, false, false, false, true, false, false}, // Speech
+        {false, false, false, true, true, false, false, false},  // AI & Regex
+        {false, false, false, false, false, false, false, true}, // About
+    }};
+    const int idx = std::clamp(categoryIndex, 0,
+                               static_cast<int>(kCategoryMask.size()) - 1);
+    const auto &mask = kCategoryMask[static_cast<size_t>(idx)];
+    for (std::size_t i = 0; i < m_sectionCards.size() && i < mask.size(); ++i) {
+        Rwidget_set_visibility(m_sectionCards[i],
+                               mask[i] ? R_VISIBLE : R_COLLAPSED);
+    }
 }
 
 void SettingsPage::onThemeSelected(int index)

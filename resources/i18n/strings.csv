@@ -4,6 +4,12 @@ nav.chat,智能设置助手,Smart Assistant
 nav.history,历史,History
 nav.log,日志,Logs
 nav.settings,设置,Settings
+nav.settings.general,常规与外观,General & Theme
+nav.settings.hotkeys,模式与热键,Mode & Hotkeys
+nav.settings.keywords,控制与唤醒,Keywords & Wake
+nav.settings.speech,语音与热词,Speech & Hotwords
+nav.settings.ai,AI 与正则,AI & Regex
+nav.settings.about,关于,About
 
 chat.title,智能设置助手,Smart Assistant
 chat.clear,清空对话,Clear
@@ -73,6 +79,12 @@ settings.mode.revision_hotkey,文本修订热键,Revision Hotkey
 settings.mode.revision_ph,例如: Ctrl+Alt+Space,e.g. Ctrl+Alt+Space
 settings.mode.switch_hotkey,切换模式热键,Switch Mode Hotkey
 settings.mode.switch_ph,例如: Ctrl+Alt+M,e.g. Ctrl+Alt+M
+settings.mode.stop_asr_hotkey,结束并仅识别热键,Stop (ASR Only) Hotkey
+settings.mode.stop_asr_ph,留空表示不单独绑定,Leave empty if unused
+settings.mode.stop_llm_hotkey,结束并 AI 润色热键,Stop (AI Polish) Hotkey
+settings.mode.stop_llm_ph,例如: Ctrl+Alt+P,e.g. Ctrl+Alt+P
+settings.mode.stop_ocr_llm_hotkey,结束并 OCR + AI 热键,Stop (OCR + AI) Hotkey
+settings.mode.stop_ocr_llm_ph,例如: Ctrl+Alt+O,e.g. Ctrl+Alt+O
 settings.mode.record,录制,Record
 settings.mode.recording,请按键...,Press key...
 
@@ -82,6 +94,16 @@ settings.keywords.asr,结束并直接插入文本,Stop & Insert Text
 settings.keywords.llm,结束并 AI 整理润色,Stop & AI Polish
 settings.keywords.ocr_llm,结束并 OCR + AI 修复,Stop & OCR + AI Fix
 settings.keywords.send,插入后自动回车发送,Auto-press Enter to Send
+settings.keywords.wake_enable,启用唤醒词激活（支持中英文及逗号分隔多个）,Enable wake-word activation (ZH/EN, comma-separated)
+settings.keywords.wake_lang,唤醒词语言,Wake-Word Language
+settings.keywords.wake_word,唤醒词,Wake Word
+settings.keywords.wake_model,唤醒词模型 (KWS 3.3M),Wake-Word Model (KWS 3.3M)
+settings.keywords.wake_lang_zh,中文 (WenetSpeech),Chinese (WenetSpeech)
+settings.keywords.wake_lang_en,English (GigaSpeech),English (GigaSpeech)
+
+settings.regex.section,正则替换规则,Regex Replacements
+settings.regex.hint,每行一条规则，格式：正则表达式 => 替换文本,One rule per line: pattern => replacement
+settings.regex.invalid_line,正则规则格式错误：每行必须包含 =>,Invalid regex rule: each line must contain =>
 
 settings.llm.section,AI / LLM 服务配置,AI / LLM Configuration
 settings.llm.provider,服务商,Provider
@@ -94,9 +116,13 @@ settings.llm.fetch_failed,"获取模型失败: {0}","Failed to fetch models: {0}
 settings.llm.endpoint,接口地址,API Endpoint
 settings.llm.apikey,API 密钥,API Key
 settings.llm.apikey_ph,输入 API 密钥,Enter API Key
+settings.llm.system_prompt,系统提示词 (System Prompt),System Prompt
+settings.llm.user_prompt,用户提示词模板 (User Prompt),User Prompt Template
 
 settings.speech.section,语音识别与合成 (ASR / TTS),Speech Recognition & Synthesis (ASR / TTS)
 settings.speech.asr_model,语音识别模型,ASR Model
+settings.speech.hotwords,热词列表（每行一个，提升专有名词识别率）,Hotwords (one per line for ASR & LLM)
+settings.speech.hotwords_ph,例如: Zenny\nSherpaONNX,e.g. Zenny\nSherpaONNX
 settings.speech.tts_provider,语音合成引擎,TTS Engine
 settings.speech.tts_edge,Edge TTS (在线),Edge TTS (Online)
 settings.speech.tts_melo,MeloTTS (本地),MeloTTS (Local)
@@ -113,6 +139,11 @@ settings.speech.download_failed,"下载失败: {0}","Download failed: {0}"
 settings.overlay.section,悬浮窗与交互,Overlay & Interaction
 settings.overlay.opacity,悬浮窗不透明度,Overlay Opacity
 settings.overlay.use_clipboard,使用剪贴板粘贴输出文本,Paste output via clipboard
+settings.overlay.copy_clipboard,同时复制到剪贴板,Also copy result to clipboard
+settings.overlay.restore_clipboard,粘贴后恢复原剪贴板内容,Restore clipboard after pasting
+settings.overlay.ocr_english_only,OCR 上下文仅提取英文单词,Extract English words only from OCR context
+settings.overlay.paste_delay,粘贴前延迟 (毫秒 0-5000),Paste delay (ms 0-5000)
+settings.overlay.paste_delay_invalid,粘贴延迟必须是 0 到 5000 之间的整数,Paste delay must be an integer between 0 and 5000
 settings.overlay.copy_clipboard,识别结果同时复制到剪贴板,Copy recognition result to clipboard
 settings.overlay.start_minimized,启动时最小化到系统托盘,Start minimized to system tray
 

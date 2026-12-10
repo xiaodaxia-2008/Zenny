@@ -6,12 +6,42 @@
         <VBox Spacing="6">
           <Label Text="Zenny" TextSize="20" Slot.Padding="6,0,6,0"/>
           <Label Name="brandSub" Text="@app.subtitle" TextSize="12" Slot.Padding="6,0,6,10"/>
-          <Button Name="navChat" Text="@nav.chat" Style="Primary" OnClicked="nav.chat"/>
-          <Button Name="navHistory" Text="@nav.history" Style="Flat" OnClicked="nav.history"/>
-          <Button Name="navLog" Text="@nav.log" Style="Flat" OnClicked="nav.log"/>
+          <Button Name="navChat" Style="Primary" OnClicked="nav.chat">
+            <Label Text="@nav.chat" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+          </Button>
+          <Button Name="navHistory" Style="Flat" OnClicked="nav.history">
+            <Label Text="@nav.history" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+          </Button>
+          <Button Name="navLog" Style="Flat" OnClicked="nav.log">
+            <Label Text="@nav.log" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+          </Button>
+          <Button Name="navSettings" Style="Flat" OnClicked="nav.settings">
+            <HBox Spacing="6" Slot.Fill="1">
+              <Label Text="@nav.settings" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+              <Label Name="navSettingsArrow" Text="▸" Slot.VAlign="Center"/>
+            </HBox>
+          </Button>
+          <VBox Name="settingsSubNav" Spacing="4" Slot.Padding="16,0,0,0">
+            <Button Name="navSettingsGeneral" Style="Flat" OnClicked="nav.settings.general">
+              <Label Text="@nav.settings.general" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </Button>
+            <Button Name="navSettingsHotkeys" Style="Flat" OnClicked="nav.settings.hotkeys">
+              <Label Text="@nav.settings.hotkeys" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </Button>
+            <Button Name="navSettingsKeywords" Style="Flat" OnClicked="nav.settings.keywords">
+              <Label Text="@nav.settings.keywords" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </Button>
+            <Button Name="navSettingsSpeech" Style="Flat" OnClicked="nav.settings.speech">
+              <Label Text="@nav.settings.speech" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </Button>
+            <Button Name="navSettingsAi" Style="Flat" OnClicked="nav.settings.ai">
+              <Label Text="@nav.settings.ai" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </Button>
+            <Button Name="navSettingsAbout" Style="Flat" OnClicked="nav.settings.about">
+              <Label Text="@nav.settings.about" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </Button>
+          </VBox>
           <Spacer Slot.Fill="1"/>
-          <Separator Slot.Padding="0,4,0,4"/>
-          <Button Name="navSettings" Text="@nav.settings" Style="Flat" OnClicked="nav.settings"/>
         </VBox>
       </Border>
       <Switcher Name="mainSwitcher" Slot.Fill="1"/>

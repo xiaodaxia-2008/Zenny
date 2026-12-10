@@ -109,6 +109,14 @@ struct AppSettings
     std::string voiceStopLlmKeyword = "结束录音并整理";
     std::string voiceStopOcrLlmKeyword = "结束录音并修复";
     std::string voiceSendKeyword = "发送出去";
+    bool wakeWordEnabled = false;
+    std::string wakeWordLanguage = "zh";
+    std::string wakeWord = "开始录音";
+    std::string wakeWordModelDirName =
+        "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01";
+    std::string wakeWordModelUrl =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/"
+        "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01.tar.bz2";
     bool useClipboard = false;
     bool copyToClipboard = false;
     bool restoreClipboard = true;

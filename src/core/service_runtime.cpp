@@ -23,8 +23,8 @@
 #include "core/text_filter.h"
 #include "core/tts_service.h"
 #include "core/voice_overlay.h"
+#include "core/wake_word_service.h"
 #include "core/wav_encoder.h"
-#include "core/web_ui.h"
 #include "default_config_json.h"
 
 #include <algorithm>
@@ -533,10 +533,10 @@ int zenny::core::runService(const ServiceOptions &options,
             if (!settings.value("voiceControlKeywordsEnabled", true)) {
                 return std::nullopt;
             }
+            static constexpr std::array<std::string_view, 13> kPunct = {
+                " ",  "　", "\t", "。", "，", "！", "？",
+                "、", ".",  ",",  "!",  "?",  "；"};
             const auto trimTrailingPunct = [](std::string_view s) {
-                static constexpr std::array<std::string_view, 13> kPunct = {
-                    " ",  "　", "\t", "。", "，", "！", "？",
-                    "、", ".",  ",",  "!",  "?",  "；"};
                 while (!s.empty()) {
                     bool matched = false;
                     for (const auto p : kPunct) {
@@ -551,6 +551,43 @@ int zenny::core::runService(const ServiceOptions &options,
                     }
                 }
                 return s;
+            };
+            const auto matchSuffixIgnoringPunct =
+                [&](std::string_view sv,
+                    std::string_view kw) -> std::optional<std::string_view> {
+                if (kw.empty()) {
+                    return std::nullopt;
+                }
+                std::size_t ti = sv.size();
+                std::size_t ki = kw.size();
+                while (ki > 0) {
+                    const bool atBoundary =
+                        (ki == kw.size()) ||
+                        ((static_cast<unsigned char>(kw[ki]) & 0xC0) != 0x80);
+                    if (atBoundary) {
+                        while (ti > 0) {
+                            bool skipped = false;
+                            for (const auto p : kPunct) {
+                                if (ti >= p.size() &&
+                                    sv.substr(0, ti).ends_with(p))
+                                {
+                                    ti -= p.size();
+                                    skipped = true;
+                                    break;
+                                }
+                            }
+                            if (!skipped) {
+                                break;
+                            }
+                        }
+                    }
+                    if (ti == 0 || sv[ti - 1] != kw[ki - 1]) {
+                        return std::nullopt;
+                    }
+                    --ti;
+                    --ki;
+                }
+                return trimTrailingPunct(sv.substr(0, ti));
             };
 
             struct KeywordRule
@@ -629,9 +666,10 @@ int zenny::core::runService(const ServiceOptions &options,
                     if (rule.isSend ? matchedSend : matchedMode.has_value()) {
                         continue;
                     }
-                    if (trimmed.ends_with(rule.keyword)) {
-                        trimmed.remove_suffix(rule.keyword.size());
-                        trimmed = trimTrailingPunct(trimmed);
+                    if (const auto prefix =
+                            matchSuffixIgnoringPunct(trimmed, rule.keyword))
+                    {
+                        trimmed = *prefix;
                         if (rule.isSend) {
                             matchedSend = true;
                         }
@@ -1198,6 +1236,136 @@ int zenny::core::runService(const ServiceOptions &options,
                     }
                 }
             };
+        zenny::core::WakeWordService wakeWordService;
+        std::atomic_bool pendingWakeStart{false};
+        auto nextWakeRetry = std::chrono::steady_clock::time_point::min();
+
+        const auto beginVoiceRecording = [&] {
+            wakeWordService.stop();
+            pendingWakeStart = false;
+            const auto mode =
+                store.state().value("activeMode", std::string("asr_only"));
+            const auto icon = modeIcon(mode);
+            showOverlay(
+                icon,
+                overlayText((!options.transcribeAudio && !asrLoaded.load())
+                                ? "Loading model..."
+                                : "Recording..."),
+                true);
+            {
+                std::lock_guard lock(keywordStopMutex);
+                pendingKeywordStop.reset();
+            }
+            {
+                std::lock_guard streamLock(streamedTextMutex);
+                streamedText.clear();
+            }
+            if (auto started =
+                    startRecording([&, icon](std::string_view partial) {
+                        std::string displayText(partial);
+                        std::string ignoredWarning;
+                        applyConfiguredRegex(displayText, ignoredWarning);
+                        const auto currentSettings = store.state();
+                        if (auto kwMatch = matchVoiceControlKeyword(
+                                displayText, currentSettings))
+                        {
+                            displayText = std::move(kwMatch->strippedText);
+                            std::lock_guard lock(keywordStopMutex);
+                            const auto now = std::chrono::steady_clock::now();
+                            if (!pendingKeywordStop ||
+                                pendingKeywordStop->mode != kwMatch->mode ||
+                                pendingKeywordStop->pressEnter !=
+                                    kwMatch->pressEnter ||
+                                pendingKeywordStop->matchedText != partial)
+                            {
+                                pendingKeywordStop = PendingKeywordStop{
+                                    kwMatch->mode, kwMatch->pressEnter,
+                                    std::string(partial),
+                                    now + kKeywordStopDebounce};
+                            }
+                        }
+                        else {
+                            std::lock_guard lock(keywordStopMutex);
+                            pendingKeywordStop.reset();
+                        }
+                        showOverlay(icon, displayText, true);
+                        if (!options.insertText) {
+                            std::lock_guard streamLock(streamedTextMutex);
+                            if (zenny::core::replaceStreamedTextInActiveWindow(
+                                    streamedText, displayText, {}))
+                            {
+                                streamedText = displayText;
+                            }
+                        }
+                    });
+                !started)
+            {
+                std::cerr << "[voice] Recording failed: " << started.error()
+                          << std::endl;
+                showOverlay("⚠", started.error(), false);
+                hideOverlayAfter(2500);
+            }
+            else {
+                std::cout << "[voice] Recording started (" << mode << ")"
+                          << std::endl;
+                showOverlay(icon, overlayText("Recording..."), true);
+            }
+        };
+
+        auto refreshWakeWord = [&] {
+            if (options.noHotkey || recording.recording()) {
+                return;
+            }
+            const auto settings = store.state();
+            if (!settings.value("wakeWordEnabled", false)) {
+                if (wakeWordService.running()) {
+                    wakeWordService.stop();
+                }
+                return;
+            }
+            const auto language =
+                settings.value("wakeWordLanguage", std::string("zh"));
+            const auto wakeWord =
+                settings.value("wakeWord", std::string("开始录音"));
+            const auto spec = zenny::core::wakeWordModelSpec(language);
+            const auto modelDir = resolveModelDir(std::string(spec.dirName));
+            if (wakeWordService.running()) {
+                if (wakeWordService.activeModelDir() != modelDir ||
+                    wakeWordService.activeWakeWord() != wakeWord)
+                {
+                    wakeWordService.stop();
+                }
+                else {
+                    return;
+                }
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (now < nextWakeRetry) {
+                return;
+            }
+            if (!zenny::core::isWakeWordModelInstalled(modelDir)) {
+                nextWakeRetry = now + std::chrono::seconds(2);
+                return;
+            }
+            if (auto started = wakeWordService.start(
+                    modelDir, wakeWord, language,
+                    [&](std::string_view detected) {
+                        std::cout << "[wake] Detected wake word: " << detected
+                                  << std::endl;
+                        pendingWakeStart = true;
+                    });
+                !started)
+            {
+                std::cerr << "[wake] Failed to start wake word listener: "
+                          << started.error() << std::endl;
+                nextWakeRetry = now + std::chrono::seconds(2);
+            }
+            else {
+                std::cout << "[wake] Listening for wake word: " << wakeWord
+                          << std::endl;
+            }
+        };
+
         auto refreshHotkey = [&] {
             if (options.noHotkey) {
                 return;
@@ -1232,82 +1400,7 @@ int zenny::core::runService(const ServiceOptions &options,
                             }
                             return;
                         }
-                        const auto mode = store.state().value(
-                            "activeMode", std::string("asr_only"));
-                        const auto icon = modeIcon(mode);
-                        showOverlay(icon,
-                                    overlayText((!options.transcribeAudio &&
-                                                 !asrLoaded.load())
-                                                    ? "Loading model..."
-                                                    : "Recording..."),
-                                    true);
-                        {
-                            std::lock_guard lock(keywordStopMutex);
-                            pendingKeywordStop.reset();
-                        }
-                        {
-                            std::lock_guard streamLock(streamedTextMutex);
-                            streamedText.clear();
-                        }
-                        if (auto started = startRecording([&, icon](
-                                                              std::string_view
-                                                                  partial) {
-                                std::string displayText(partial);
-                                std::string ignoredWarning;
-                                applyConfiguredRegex(displayText,
-                                                     ignoredWarning);
-                                const auto currentSettings = store.state();
-                                if (auto kwMatch = matchVoiceControlKeyword(
-                                        displayText, currentSettings))
-                                {
-                                    displayText =
-                                        std::move(kwMatch->strippedText);
-                                    std::lock_guard lock(keywordStopMutex);
-                                    const auto now =
-                                        std::chrono::steady_clock::now();
-                                    if (!pendingKeywordStop ||
-                                        pendingKeywordStop->mode !=
-                                            kwMatch->mode ||
-                                        pendingKeywordStop->pressEnter !=
-                                            kwMatch->pressEnter ||
-                                        pendingKeywordStop->matchedText !=
-                                            partial)
-                                    {
-                                        pendingKeywordStop = PendingKeywordStop{
-                                            kwMatch->mode, kwMatch->pressEnter,
-                                            std::string(partial),
-                                            now + kKeywordStopDebounce};
-                                    }
-                                }
-                                else {
-                                    std::lock_guard lock(keywordStopMutex);
-                                    pendingKeywordStop.reset();
-                                }
-                                showOverlay(icon, displayText, true);
-                                if (!options.insertText) {
-                                    std::lock_guard streamLock(
-                                        streamedTextMutex);
-                                    if (zenny::core::
-                                            replaceStreamedTextInActiveWindow(
-                                                streamedText, displayText, {}))
-                                    {
-                                        streamedText = displayText;
-                                    }
-                                }
-                            });
-                            !started)
-                        {
-                            std::cerr << "[voice] Recording failed: "
-                                      << started.error() << std::endl;
-                            showOverlay("⚠", started.error(), false);
-                            hideOverlayAfter(2500);
-                        }
-                        else {
-                            std::cout << "[voice] Recording started (" << mode
-                                      << ")" << std::endl;
-                            showOverlay(icon, overlayText("Recording..."),
-                                        true);
-                        }
+                        beginVoiceRecording();
                     });
                 if (!registered) {
                     error = registered.error();
@@ -1376,21 +1469,21 @@ int zenny::core::runService(const ServiceOptions &options,
         refreshModeHotkey();
         refreshRevisionHotkey();
         refreshStopHotkeys();
+        refreshWakeWord();
         std::atomic_bool trayExitRequested = false;
         auto systemTray = (options.noHotkey || options.disableSystemTray)
                               ? nullptr
                               : zenny::core::createSystemTray();
         if (systemTray) {
-            const std::string webUiUrl = "http://" + allowedHost + "/ui";
-            systemTray->start(
-                "ZennyCLI", webUiUrl,
-                {[&] { trayExitRequested = true; }, configPath.parent_path(),
-                 firstLaunch ? webUiUrl + "?setup=1" : std::string{}});
+            const std::string serviceUrl = "http://" + allowedHost;
+            systemTray->start("Zenny", serviceUrl,
+                              {[&] { trayExitRequested = true; },
+                               configPath.parent_path(), std::string{}});
         }
         if (options.onListening) {
             options.onListening(actualPort);
         }
-        std::cout << "ZennyCLI listening on http://" << allowedHost << "/ui"
+        std::cout << "Zenny listening on http://" << allowedHost
                   << " (config: " << configPath << ")\n";
         if (!options.noHotkey) {
             const auto state = store.state();
@@ -1430,6 +1523,10 @@ int zenny::core::runService(const ServiceOptions &options,
             refreshModeHotkey();
             refreshRevisionHotkey();
             refreshStopHotkeys();
+            if (pendingWakeStart.exchange(false) && !recording.recording()) {
+                beginVoiceRecording();
+            }
+            refreshWakeWord();
             {
                 std::optional<std::pair<std::optional<std::string>, bool>>
                     keywordAction;
@@ -1585,12 +1682,6 @@ int zenny::core::runService(const ServiceOptions &options,
                                 (origin == "http://" + requestHost &&
                                  (fetchSite.empty() ||
                                   fetchSite == "same-origin"));
-                            const bool isUiTarget =
-                                request.target() == "/ui" ||
-                                request.target().starts_with("/ui?");
-                            const bool pageNavigation =
-                                request.method() == http::verb::get &&
-                                isUiTarget && origin.empty();
                             const auto apiKey =
                                 request.target().starts_with("/v1/")
                                     ? store.document()
@@ -1599,7 +1690,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                                  std::string{})
                                     : std::string{};
                             if ((browserOrigin && !allowedBrowser &&
-                                 !sameOrigin && !pageNavigation) ||
+                                 !sameOrigin) ||
                                 requestHost.empty() ||
                                 (requestHost != allowedHost &&
                                  requestHost != allowedLocalhost))
@@ -1635,22 +1726,6 @@ int zenny::core::runService(const ServiceOptions &options,
                                 result = {{"error",
                                            {{"message", "Invalid API key"},
                                             {"type", "authentication_error"}}}};
-                            }
-                            else if (request.method() == http::verb::get &&
-                                     isUiTarget)
-                            {
-                                response.set(http::field::content_type,
-                                             "text/html; charset=utf-8");
-                                response.set(
-                                    "Content-Security-Policy",
-                                    "default-src 'self'; img-src 'self' data:; "
-                                    "style-src 'unsafe-inline'; script-src "
-                                    "'unsafe-inline'; connect-src 'self'; "
-                                    "base-uri 'none'; frame-ancestors 'none'");
-                                response.set("X-Content-Type-Options",
-                                             "nosniff");
-                                response.body() = zenny::core::webUi();
-                                binaryResponse = true;
                             }
                             else if (request.method() == http::verb::get &&
                                      (request.target() == "/health" ||

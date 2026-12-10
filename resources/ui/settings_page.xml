@@ -54,6 +54,24 @@
               <Button Name="recordModeBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_mode"/>
             </HBox>
           </SettingRow>
+          <SettingRow Label="@settings.mode.stop_asr_hotkey">
+            <HBox Spacing="8" Slot.Fill="1">
+              <TextInput Name="stopAsrHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.stop_asr_ph" Slot.Fill="1"/>
+              <Button Name="recordStopAsrBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_stop_asr"/>
+            </HBox>
+          </SettingRow>
+          <SettingRow Label="@settings.mode.stop_llm_hotkey">
+            <HBox Spacing="8" Slot.Fill="1">
+              <TextInput Name="stopLlmHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.stop_llm_ph" Slot.Fill="1"/>
+              <Button Name="recordStopLlmBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_stop_llm"/>
+            </HBox>
+          </SettingRow>
+          <SettingRow Label="@settings.mode.stop_ocr_llm_hotkey">
+            <HBox Spacing="8" Slot.Fill="1">
+              <TextInput Name="stopOcrLlmHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.stop_ocr_llm_ph" Slot.Fill="1"/>
+              <Button Name="recordStopOcrLlmBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_stop_ocr_llm"/>
+            </HBox>
+          </SettingRow>
         </VBox>
       </Border>
 
@@ -74,6 +92,29 @@
           <SettingRow Label="@settings.keywords.send">
             <TextInput Name="sendKeywordInput" Placeholder="发送出去" Slot.Fill="1"/>
           </SettingRow>
+          <Separator/>
+          <CheckBox Name="wakeWordEnabledCheck" Text="@settings.keywords.wake_enable" Style="Switch"/>
+          <SettingRow Label="@settings.keywords.wake_lang">
+            <ComboBox Name="wakeLangCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.keywords.wake_word">
+            <TextInput Name="wakeWordInput" Placeholder="开始录音" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.keywords.wake_model">
+            <HBox Spacing="8" Slot.Fill="1">
+              <Label Name="wakeModelStatus" Text="" Slot.Fill="1"/>
+              <Button Name="downloadWakeModelBtn" Text="@settings.speech.download" Action="settings.download_wake"/>
+            </HBox>
+          </SettingRow>
+        </VBox>
+      </Border>
+
+      <Border Name="regexCard" Padding="18,16,18,16" CornerRadius="10">
+        <VBox Spacing="10">
+          <Label Text="@settings.regex.section" TextSize="15"/>
+          <Separator/>
+          <Label Text="@settings.regex.hint" TextSize="12" Wrap="true"/>
+          <TextEditor Name="regexEditor" Wrap="true" Height="110" Placeholder="[Cc]\s*加\s*加 => C++"/>
         </VBox>
       </Border>
 
@@ -96,6 +137,10 @@
               <Button Name="fetchModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_models"/>
             </HBox>
           </SettingRow>
+          <Label Text="@settings.llm.system_prompt" TextSize="13"/>
+          <TextEditor Name="llmSystemPromptEditor" Wrap="true" Height="90"/>
+          <Label Text="@settings.llm.user_prompt" TextSize="13"/>
+          <TextEditor Name="llmUserPromptEditor" Wrap="true" Height="70"/>
         </VBox>
       </Border>
 
@@ -112,6 +157,8 @@
             <Spacer Slot.Fill="1"/>
             <Button Name="downloadAsrBtn" Text="@settings.speech.download" Style="Flat" OnClicked="settings.download_asr"/>
           </HBox>
+          <Label Text="@settings.speech.hotwords" TextSize="13"/>
+          <TextEditor Name="hotwordsEditor" Wrap="true" Height="80" Placeholder="@settings.speech.hotwords_ph"/>
           <SettingRow Label="@settings.speech.tts_provider">
             <ComboBox Name="ttsProviderCombo" Slot.Fill="1"/>
           </SettingRow>
@@ -137,8 +184,13 @@
             <Slider Name="opacitySlider" Min="0.2" Max="1.0" Step="0.05" Slot.Fill="1"/>
             <Label Name="opacityValueLabel" Text="80%" Width="48" Slot.VAlign="Center"/>
           </HBox>
+          <SettingRow Label="@settings.overlay.paste_delay">
+            <TextInput Name="pasteDelayInput" Placeholder="200" Slot.Fill="1"/>
+          </SettingRow>
           <CheckBox Name="useClipboardCheck" Text="@settings.overlay.use_clipboard" Style="Switch"/>
           <CheckBox Name="copyClipboardCheck" Text="@settings.overlay.copy_clipboard" Style="Switch"/>
+          <CheckBox Name="restoreClipboardCheck" Text="@settings.overlay.restore_clipboard" Style="Switch"/>
+          <CheckBox Name="ocrEnglishOnlyCheck" Text="@settings.overlay.ocr_english_only" Style="Switch"/>
           <CheckBox Name="startMinimizedCheck" Text="@settings.overlay.start_minimized" Style="Switch"/>
         </VBox>
       </Border>

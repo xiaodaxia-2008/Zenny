@@ -34,6 +34,7 @@ public:
     }
 
     void loadFromStore();
+    void selectCategory(int categoryIndex);
     void refreshTheme();
     void refreshLocale();
 
@@ -46,6 +47,7 @@ private:
     void updateModelInstallStatus();
     void startAsrDownload();
     void startMeloDownload();
+    void startWakeDownload();
     void pollInstallProgress();
     void stopInstallTimer();
     bool isModelInstalled(const std::string &directory,
@@ -106,6 +108,12 @@ private:
     Rid m_recordRevisionBtn = R_INVALID_ID;
     Rid m_modeHotkeyInput = R_INVALID_ID;
     Rid m_recordModeBtn = R_INVALID_ID;
+    Rid m_stopAsrHotkeyInput = R_INVALID_ID;
+    Rid m_recordStopAsrBtn = R_INVALID_ID;
+    Rid m_stopLlmHotkeyInput = R_INVALID_ID;
+    Rid m_recordStopLlmBtn = R_INVALID_ID;
+    Rid m_stopOcrLlmHotkeyInput = R_INVALID_ID;
+    Rid m_recordStopOcrLlmBtn = R_INVALID_ID;
 
     // Voice control keywords
     Rid m_keywordsEnabledCheck = R_INVALID_ID;
@@ -113,6 +121,12 @@ private:
     Rid m_stopLlmKeywordInput = R_INVALID_ID;
     Rid m_stopOcrLlmKeywordInput = R_INVALID_ID;
     Rid m_sendKeywordInput = R_INVALID_ID;
+    Rid m_wakeWordEnabledCheck = R_INVALID_ID;
+    Rid m_wakeLangCombo = R_INVALID_ID;
+    Rid m_wakeWordInput = R_INVALID_ID;
+    Rid m_wakeModelStatus = R_INVALID_ID;
+    Rid m_downloadWakeModelBtn = R_INVALID_ID;
+    Rid m_regexEditor = R_INVALID_ID;
 
     // LLM settings
     Rid m_providerCombo = R_INVALID_ID;
@@ -120,11 +134,14 @@ private:
     Rid m_fetchModelsBtn = R_INVALID_ID;
     Rid m_endpointInput = R_INVALID_ID;
     Rid m_apiKeyInput = R_INVALID_ID;
+    Rid m_llmSystemPromptEditor = R_INVALID_ID;
+    Rid m_llmUserPromptEditor = R_INVALID_ID;
 
     // Speech (ASR / TTS)
     Rid m_asrCombo = R_INVALID_ID;
     Rid m_asrInstallStatus = R_INVALID_ID;
     Rid m_downloadAsrBtn = R_INVALID_ID;
+    Rid m_hotwordsEditor = R_INVALID_ID;
     Rid m_ttsProviderCombo = R_INVALID_ID;
     Rid m_ttsEdgeVoiceCombo = R_INVALID_ID;
     Rid m_ttsMeloStatus = R_INVALID_ID;
@@ -133,8 +150,11 @@ private:
     // Overlay & behavior
     Rid m_opacitySlider = R_INVALID_ID;
     Rid m_opacityValueLabel = R_INVALID_ID;
+    Rid m_pasteDelayInput = R_INVALID_ID;
     Rid m_useClipboardCheck = R_INVALID_ID;
     Rid m_copyClipboardCheck = R_INVALID_ID;
+    Rid m_restoreClipboardCheck = R_INVALID_ID;
+    Rid m_ocrEnglishOnlyCheck = R_INVALID_ID;
     Rid m_startMinimizedCheck = R_INVALID_ID;
 };
 } // namespace zenny::gui

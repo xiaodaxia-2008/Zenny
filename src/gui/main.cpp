@@ -75,12 +75,42 @@ struct NavState
     Rid historyButton = R_INVALID_ID;
     Rid logButton = R_INVALID_ID;
     Rid settingsButton = R_INVALID_ID;
+    Rid settingsArrow = R_INVALID_ID;
+    Rid settingsSubNav = R_INVALID_ID;
+    std::array<Rid, 6> settingsSubButtons{};
+    int currentPage = 0;
+    int activeSettingsCategory = 0;
+    bool settingsExpanded = false;
     zenny::gui::HistoryPage *historyPage = nullptr;
     zenny::gui::LogPage *logPage = nullptr;
     zenny::gui::SettingsPage *settingsPage = nullptr;
 
-    void selectPage(int index) const
+    void updateSubNavUi() const
     {
+        if (settingsSubNav != R_INVALID_ID) {
+            Rwidget_set_visibility(settingsSubNav,
+                                   settingsExpanded ? R_VISIBLE : R_COLLAPSED);
+        }
+        if (settingsArrow != R_INVALID_ID) {
+            Rlabel_set_text(settingsArrow, settingsExpanded ? "▾" : "▸");
+        }
+        for (int i = 0; i < static_cast<int>(settingsSubButtons.size()); ++i) {
+            if (settingsSubButtons[static_cast<size_t>(i)] != R_INVALID_ID) {
+                Rbutton_set_style(
+                    settingsSubButtons[static_cast<size_t>(i)],
+                    (currentPage == 3 && activeSettingsCategory == i)
+                        ? R_BUTTON_PRIMARY
+                        : R_BUTTON_FLAT);
+            }
+        }
+    }
+
+    void selectPage(int index)
+    {
+        currentPage = index;
+        if (index != 3) {
+            settingsExpanded = false;
+        }
         Rswitcher_set_index(switcher, index);
         Rbutton_set_style(chatButton,
                           index == 0 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
@@ -98,6 +128,35 @@ struct NavState
         }
         else if (index == 3 && settingsPage) {
             settingsPage->loadFromStore();
+            settingsPage->selectCategory(activeSettingsCategory);
+        }
+        updateSubNavUi();
+    }
+
+    void toggleOrOpenSettings()
+    {
+        if (currentPage != 3) {
+            settingsExpanded = true;
+            selectPage(3);
+        }
+        else {
+            settingsExpanded = !settingsExpanded;
+            updateSubNavUi();
+        }
+    }
+
+    void selectSettingsCategory(int categoryIndex)
+    {
+        activeSettingsCategory = categoryIndex;
+        settingsExpanded = true;
+        if (currentPage != 3) {
+            selectPage(3);
+        }
+        else {
+            if (settingsPage) {
+                settingsPage->selectCategory(categoryIndex);
+            }
+            updateSubNavUi();
         }
     }
 };
@@ -168,6 +227,16 @@ int main()
     nav.historyButton = Rwidget_find(window, "navHistory");
     nav.logButton = Rwidget_find(window, "navLog");
     nav.settingsButton = Rwidget_find(window, "navSettings");
+    nav.settingsArrow = Rwidget_find(window, "navSettingsArrow");
+    nav.settingsSubNav = Rwidget_find(window, "settingsSubNav");
+    nav.settingsSubButtons = {
+        Rwidget_find(window, "navSettingsGeneral"),
+        Rwidget_find(window, "navSettingsHotkeys"),
+        Rwidget_find(window, "navSettingsKeywords"),
+        Rwidget_find(window, "navSettingsSpeech"),
+        Rwidget_find(window, "navSettingsAi"),
+        Rwidget_find(window, "navSettingsAbout"),
+    };
     nav.switcher = Rwidget_find(window, "mainSwitcher");
 
     std::unique_ptr<zenny::gui::SettingsPage> settingsPage;
@@ -232,9 +301,32 @@ int main()
     Raction_bind(
         "nav.settings",
         [](Rid, const char *, void *userData) {
-            static_cast<NavState *>(userData)->selectPage(3);
+            static_cast<NavState *>(userData)->toggleOrOpenSettings();
         },
         &nav);
+    static constexpr std::array<const char *, 6> kSettingsNavActions = {
+        "nav.settings.general", "nav.settings.hotkeys", "nav.settings.keywords",
+        "nav.settings.speech",  "nav.settings.ai",      "nav.settings.about",
+    };
+    for (int i = 0; i < static_cast<int>(kSettingsNavActions.size()); ++i) {
+        Raction_bind(
+            kSettingsNavActions[static_cast<size_t>(i)],
+            [](Rid, const char *actionId, void *userData) {
+                auto *state = static_cast<NavState *>(userData);
+                for (int idx = 0;
+                     idx < static_cast<int>(kSettingsNavActions.size()); ++idx)
+                {
+                    if (actionId &&
+                        std::string_view(actionId) ==
+                            kSettingsNavActions[static_cast<size_t>(idx)])
+                    {
+                        state->selectSettingsCategory(idx);
+                        break;
+                    }
+                }
+            },
+            &nav);
+    }
 
     // Background voice/ASR/OCR/hotkey service (uses native non-activating
     // multi-monitor VoiceOverlay)

@@ -32,6 +32,37 @@ inline constexpr std::string_view kDefaultConfigJson = R\"zenny_cfg(${ZENNY_DEFA
 } // namespace zenny::core
 ")
 
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/resources/misc/hanzi_ppinyin.txt")
+file(STRINGS "${PROJECT_SOURCE_DIR}/resources/misc/hanzi_ppinyin.txt"
+    ZENNY_HANZI_PPINYIN_LINES ENCODING UTF-8)
+set(_hanzi_chunks "")
+set(_hanzi_buf "")
+set(_hanzi_count 0)
+foreach(_line IN LISTS ZENNY_HANZI_PPINYIN_LINES)
+    string(APPEND _hanzi_buf "${_line}\n")
+    math(EXPR _hanzi_count "${_hanzi_count} + 1")
+    if(_hanzi_count EQUAL 500)
+        string(APPEND _hanzi_chunks "    R\"zenny_py(${_hanzi_buf})zenny_py\",\n")
+        set(_hanzi_buf "")
+        set(_hanzi_count 0)
+    endif()
+endforeach()
+if(NOT _hanzi_buf STREQUAL "")
+    string(APPEND _hanzi_chunks "    R\"zenny_py(${_hanzi_buf})zenny_py\",\n")
+endif()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/hanzi_ppinyin_data.h"
+"#pragma once
+#include <array>
+#include <string_view>
+
+namespace zenny::core
+{
+inline constexpr std::string_view kHanziPinyinChunks[] = {
+${_hanzi_chunks}};
+} // namespace zenny::core
+")
+
 add_library(zenny_core STATIC
     application_api.cpp
     multipart.cpp
@@ -64,6 +95,7 @@ add_library(zenny_core STATIC
     ocr_service.cpp
     ocr_geometry.cpp
     tts_service.cpp
+    wake_word_service.cpp
     speaker_embedding.cpp
     miniaudio_capture.cpp)
 set_source_files_properties(llm_service.cpp

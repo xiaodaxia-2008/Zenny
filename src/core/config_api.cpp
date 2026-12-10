@@ -44,6 +44,11 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("voiceStopLlmKeyword", settings.voiceStopLlmKeyword);
     assign("voiceStopOcrLlmKeyword", settings.voiceStopOcrLlmKeyword);
     assign("voiceSendKeyword", settings.voiceSendKeyword);
+    assign("wakeWordEnabled", settings.wakeWordEnabled);
+    assign("wakeWordLanguage", settings.wakeWordLanguage);
+    assign("wakeWord", settings.wakeWord);
+    assign("wakeWordModelDirName", settings.wakeWordModelDirName);
+    assign("wakeWordModelUrl", settings.wakeWordModelUrl);
     assign("useClipboard", settings.useClipboard);
     assign("copyToClipboard", settings.copyToClipboard);
     assign("restoreClipboard", settings.restoreClipboard);
@@ -173,11 +178,18 @@ validateConfigPatch(const nlohmann::json &patch)
                             "string of at most 128 bytes");
             }
         }
+        else if (key == "wakeWordLanguage") {
+            if (!value.is_string() || (value != "zh" && value != "en")) {
+                return fail("wakeWordLanguage must be 'zh' or 'en'");
+            }
+        }
         else if (key == "triggerHotkey" || key == "modeSwitchHotkey" ||
                  key == "revisionHotkey" || key == "stopAsrHotkey" ||
                  key == "stopLlmHotkey" || key == "stopOcrLlmHotkey" ||
                  key == "voiceStopAsrKeyword" || key == "voiceStopLlmKeyword" ||
-                 key == "voiceStopOcrLlmKeyword" || key == "voiceSendKeyword")
+                 key == "voiceStopOcrLlmKeyword" || key == "voiceSendKeyword" ||
+                 key == "wakeWord" || key == "wakeWordModelDirName" ||
+                 key == "wakeWordModelUrl")
         {
             if (!value.is_string()) {
                 return fail(key + " must be a string");
@@ -186,7 +198,8 @@ validateConfigPatch(const nlohmann::json &patch)
         else if (key == "useClipboard" || key == "copyToClipboard" ||
                  key == "restoreClipboard" || key == "startMinimized" ||
                  key == "ocrEnglishWordsOnly" ||
-                 key == "voiceControlKeywordsEnabled")
+                 key == "voiceControlKeywordsEnabled" ||
+                 key == "wakeWordEnabled")
         {
             if (!value.is_boolean()) {
                 return fail(key + " must be boolean");

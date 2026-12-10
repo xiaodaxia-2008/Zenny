@@ -275,8 +275,8 @@ std::expected<void, std::string> typeTextToActiveWindow(std::string_view utf8)
             failure = GetLastError();
             break;
         }
-        if (unit < 0x80) {
-            Sleep(15);
+        if (unit < 0xD800 || unit > 0xDBFF) {
+            Sleep(unit < 0x80 ? 15 : 3);
         }
     }
     if (context) {
@@ -372,7 +372,12 @@ std::expected<void, std::string> sendBackspaces(std::size_t count)
             return std::unexpected("backspace input failed: " +
                                    std::to_string(GetLastError()));
         }
+        if (i + 1 < count) {
+            Sleep(2);
+        }
     }
+    // Give the target window time to process deletions before inserting text.
+    Sleep(20);
     return {};
 }
 } // namespace

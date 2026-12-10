@@ -863,6 +863,11 @@ int zenny::core::runService(const ServiceOptions &options,
                     return;
                 }
                 std::cout << "[voice] Recognized: " << text << std::endl;
+                if (!previousStreamed.empty()) {
+                    std::cout << "[voice] Replacing streamed text (prev=\""
+                              << previousStreamed << "\", final=\"" << text
+                              << "\")" << std::endl;
+                }
                 const auto delay = store.state().value("pasteDelayMs", 0);
                 if (delay > 0) {
                     std::this_thread::sleep_for(

@@ -955,6 +955,26 @@ int zenny::core::runService(const ServiceOptions &options,
         }
         std::cout << "ZennyCLI listening on http://" << allowedHost << "/ui"
                   << " (config: " << configPath << ")\n";
+        if (!options.noHotkey) {
+            const auto state = store.state();
+            const auto formatShortcut = [&](const char *key) {
+                const auto value = state.value(key, std::string{});
+                return value.empty() ? std::string("(none)") : value;
+            };
+            std::cout << "Hotkeys:\n"
+                      << "  trigger (start/stop): "
+                      << formatShortcut("triggerHotkey") << '\n'
+                      << "  stop (ASR only):      "
+                      << formatShortcut("stopAsrHotkey") << '\n'
+                      << "  stop (AI polish):     "
+                      << formatShortcut("stopLlmHotkey") << '\n'
+                      << "  stop (OCR + AI):      "
+                      << formatShortcut("stopOcrLlmHotkey") << '\n'
+                      << "  mode switch:          "
+                      << formatShortcut("modeSwitchHotkey") << '\n'
+                      << "  selection revision:   "
+                      << formatShortcut("revisionHotkey") << std::endl;
+        }
         while (!stopRequested()) {
             refreshHotkey();
             refreshModeHotkey();

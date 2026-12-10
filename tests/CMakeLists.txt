@@ -1,6 +1,7 @@
-find_package(Catch2 3 QUIET)
-
 include(CTest)
+
+if(ZENNY_BUILD_GUI)
+find_package(Catch2 3 QUIET)
 include(Catch)
 
 if(BUILD_TESTING AND EXISTS "${ZENNY_PPOCRV6_DET_MODEL}" AND
@@ -85,6 +86,7 @@ if(WIN32)
 endif()
 
 catch_discover_tests(ZennyTests)
+endif() # ZENNY_BUILD_GUI
 
 find_program(ZENNY_UV_EXECUTABLE uv)
 set(ZENNY_ASR_TEST_MODELS_DIR "" CACHE PATH "Optional directory containing Paraformer and FunASR Nano models for integration tests")

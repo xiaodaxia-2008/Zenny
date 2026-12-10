@@ -34,6 +34,14 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "cli",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-cli",
+      "cacheVariables": {
+        "ZENNY_BUILD_GUI": "OFF"
+      }
     }
   ]
 }

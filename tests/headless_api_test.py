@@ -76,7 +76,10 @@ def main():
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 requests.append((self.headers.get("Authorization"), body))
-                payload = json.dumps({"choices": [{"message": {"content": '"polished"'}}]}).encode()
+                if body.get("stream"):
+                    payload = ("data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": '"polished"'}, "finish_reason": "stop"}]}) + "\n\ndata: [DONE]\n\n").encode()
+                else:
+                    payload = json.dumps({"choices": [{"message": {"content": '"polished"'}}]}).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()

@@ -1,4 +1,8 @@
 #include "llm_service.h"
+#define AGENT_SDK_CORE_ONLY
+#include <httplib.h>
+#undef ERROR
+#include <agent_sdk.hpp>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -6,6 +10,82 @@ namespace zenny::core
 {
 namespace
 {
+class AgentTransport final : public agent_sdk::HttpTransport
+{
+public:
+    explicit AgentTransport(HttpClient &client) : m_client(client)
+    {
+    }
+
+    agent_sdk::HttpResponse send(const agent_sdk::HttpRequest &request,
+                                 const agent_sdk::HttpOptions &options) override
+    {
+        HttpRequest outgoing{request.url, request.headers, request.body,
+                             options.read_timeout};
+        auto response = m_client.post(outgoing);
+        agent_sdk::HttpResponse result;
+        result.status = static_cast<int>(response.status);
+        result.body = std::move(response.body);
+        result.error = std::move(response.error);
+        result.transport_ok = result.error.empty();
+        return result;
+    }
+
+    bool stream(const agent_sdk::HttpRequest &request,
+                const agent_sdk::HttpOptions &options,
+                const std::function<bool(const char *, std::size_t)> &consume,
+                agent_sdk::HttpResponse &result) override
+    {
+        auto buffered = request;
+        try {
+            auto body = nlohmann::json::parse(buffered.body);
+            body["stream"] = false;
+            body.erase("stream_options");
+            buffered.body = body.dump();
+            result = send(buffered, options);
+            if (!result.ok()) {
+                return false;
+            }
+            const auto document = nlohmann::json::parse(result.body);
+            const auto &choice = document.at("choices").at(0);
+            const auto &message = choice.at("message");
+            nlohmann::json delta = nlohmann::json::object();
+            for (const auto *key :
+                 {"content", "reasoning_content", "tool_calls"})
+            {
+                if (message.contains(key) && !message.at(key).is_null()) {
+                    delta[key] = message.at(key);
+                }
+            }
+            if (delta.contains("tool_calls")) {
+                for (std::size_t i = 0; i < delta["tool_calls"].size(); ++i) {
+                    delta["tool_calls"][i]["index"] = i;
+                }
+            }
+            const auto finish = choice.contains("finish_reason") &&
+                                        choice["finish_reason"].is_string()
+                                    ? choice["finish_reason"].get<std::string>()
+                                    : "stop";
+            const auto frame = nlohmann::json{
+                {"choices",
+                 nlohmann::json::array({{{"index", 0},
+                                         {"delta", std::move(delta)},
+                                         {"finish_reason", finish}}})}};
+            const auto events =
+                "data: " + frame.dump() + "\n\ndata: [DONE]\n\n";
+            return consume(events.data(), events.size());
+        }
+        catch (const std::exception &error) {
+            result.error = std::string("invalid LLM response: ") + error.what();
+            result.transport_ok = false;
+            return false;
+        }
+    }
+
+private:
+    HttpClient &m_client;
+};
+
 void trimWhitespace(std::string &text)
 {
     // Unicode White_Space in UTF-8.
@@ -67,38 +147,32 @@ chat(HttpClient &http, const LlmConfig &config,
         {
             return std::unexpected("invalid chat message");
         }
-        history.push_back(
-            {{"role", message.role}, {"content", message.content}});
+        if (&message != &messages.back()) {
+            history.push_back(
+                {{"role", message.role}, {"content", message.content}});
+        }
+    }
+    if (messages.back().role != "user") {
+        return std::unexpected("last chat message must be from the user");
     }
     try {
-        nlohmann::json payload = {{"model", config.model},
-                                  {"stream", false},
-                                  {"messages", std::move(history)}};
+        agent_sdk::AgentOptions options;
+        options.base_url = config.endpoint;
+        options.http.read_timeout = std::chrono::seconds(60);
         if (config.managedLocalService) {
-            payload["chat_template_kwargs"] = {{"enable_thinking", false}};
+            options.extra_body["chat_template_kwargs"] = {
+                {"enable_thinking", false}};
         }
-        HttpRequest request;
-        request.url = config.endpoint;
-        request.body = payload.dump();
-        request.timeout = std::chrono::seconds(60);
-        request.headers["Content-Type"] = "application/json";
-        if (!config.apiKey.empty()) {
-            request.headers["Authorization"] = "Bearer " + config.apiKey;
+        agent_sdk::Agent agent(agent_sdk::LlmProvider::OPENAI_COMPATIBLE,
+                               config.model, "", {}, options, config.apiKey,
+                               std::make_unique<AgentTransport>(http));
+        agent.setHistory("request", history);
+        auto result = agent.run("request", messages.back().content);
+        if (!result.ok()) {
+            return std::unexpected(result.error ? result.error->message
+                                                : "LLM request failed");
         }
-        const auto response = http.post(request);
-        if (!response.error.empty() || response.status < 200 ||
-            response.status >= 300)
-        {
-            return std::unexpected("LLM request failed (HTTP " +
-                                   std::to_string(response.status) +
-                                   "): " + response.error);
-        }
-        auto text = nlohmann::json::parse(response.body)
-                        .at("choices")
-                        .at(0)
-                        .at("message")
-                        .at("content")
-                        .get<std::string>();
+        auto text = std::move(result.text);
         if (const auto end = text.find("</think>"); end != std::string::npos) {
             text.erase(0, end + 8);
         }

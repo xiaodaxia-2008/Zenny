@@ -8,6 +8,16 @@ find_package(LibArchive REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_path(MINIAUDIO_INCLUDE_DIRS "miniaudio.h" REQUIRED)
 
+include(FetchContent)
+FetchContent_Declare(agent_sdk_cpp
+    GIT_REPOSITORY https://github.com/abdomody35/agent-sdk-cpp.git
+    GIT_TAG aed37eabb1889599172a31c60cabeb0b88b51595
+    GIT_SHALLOW FALSE)
+FetchContent_MakeAvailable(agent_sdk_cpp)
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/third_parties/agent-sdk-cpp/include")
+configure_file("${agent_sdk_cpp_SOURCE_DIR}/third_party/httplib.h"
+    "${CMAKE_BINARY_DIR}/third_parties/agent-sdk-cpp/include/httplib.h" COPYONLY)
+
 set(ZENNY_CORE_SRC_DIR "${CMAKE_CURRENT_LIST_DIR}/../src")
 add_library(zenny_core STATIC
     "${ZENNY_CORE_SRC_DIR}/core/application_api.cpp"
@@ -44,10 +54,14 @@ add_library(zenny_core STATIC
     "${ZENNY_CORE_SRC_DIR}/core/speaker_embedding.cpp"
     "${ZENNY_CORE_SRC_DIR}/core/miniaudio_capture.cpp")
 set_target_properties(zenny_core PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+set_source_files_properties("${ZENNY_CORE_SRC_DIR}/core/llm_service.cpp"
+    PROPERTIES COMPILE_DEFINITIONS NOMINMAX)
 
 target_include_directories(zenny_core PUBLIC "${ZENNY_CORE_SRC_DIR}")
 target_include_directories(zenny_core PRIVATE "${MINIAUDIO_INCLUDE_DIRS}"
-    "${ZENNY_ONNXRUNTIME_HEADERS_DIR}")
+    "${ZENNY_ONNXRUNTIME_HEADERS_DIR}"
+    "${agent_sdk_cpp_SOURCE_DIR}"
+    "${CMAKE_BINARY_DIR}/third_parties/agent-sdk-cpp/include")
 target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
     OpenSSL::SSL OpenSSL::Crypto Boost::system sherpa-onnx-c-api leptonica
     Clipper2::Clipper2 unofficial::sqlite3::sqlite3 LibArchive::LibArchive

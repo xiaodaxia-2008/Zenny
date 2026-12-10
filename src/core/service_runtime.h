@@ -26,6 +26,17 @@ struct ServiceTranscription
     std::string language;
 };
 
+struct ServiceStreamingRecognizer
+{
+    std::function<std::expected<void, std::string>(std::stop_token)> start;
+    std::function<std::expected<std::string, std::string>(
+        std::span<const std::uint8_t>, std::stop_token)>
+        accept;
+    std::function<std::expected<std::string, std::string>(std::stop_token)>
+        finish;
+    std::function<void()> cancel;
+};
+
 struct ServiceOptions
 {
     std::filesystem::path root = std::filesystem::current_path();
@@ -56,6 +67,7 @@ struct ServiceOptions
     std::function<std::expected<ServiceTranscription, std::string>(
         std::span<const std::uint8_t>, std::stop_token)>
         transcribeAudio;
+    std::optional<ServiceStreamingRecognizer> streamingRecognizer;
     std::stop_token cancellation;
     // Runs on a request worker; return promptly when cancellation is requested.
     std::function<std::expected<PpOcrResult, std::string>(

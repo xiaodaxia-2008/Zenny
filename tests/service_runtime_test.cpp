@@ -64,6 +64,17 @@ int main(int argc, char **argv)
     options.port = 0;
     options.noHotkey = true;
     options.createAudioCapture = [] { return std::make_unique<TestCapture>(); };
+    std::atomic_int streamCancels = 0;
+    options.streamingRecognizer = zenny::core::ServiceStreamingRecognizer{
+        [](std::stop_token) -> std::expected<void, std::string> { return {}; },
+        [](std::span<const std::uint8_t> pcm,
+           std::stop_token) -> std::expected<std::string, std::string> {
+            return pcm.size() == 4 ? "partial" : "unexpected";
+        },
+        [](std::stop_token) -> std::expected<std::string, std::string> {
+            return "final";
+        },
+        [&] { ++streamCancels; }};
     options.allowedOrigin = "http://localhost:3000";
     options.modelsDir = std::filesystem::path(argv[1]) / "models";
     std::promise<std::string> transcription;
@@ -306,12 +317,48 @@ int main(int argc, char **argv)
                 ok = ok && parsed.at("text") == "recorded host result";
             }
         }
+        const auto streamRequest = [&](std::string_view path,
+                                       std::string body) {
+            boost::asio::ip::tcp::socket stream(io);
+            stream.connect({boost::asio::ip::make_address("127.0.0.1"), port});
+            const auto message =
+                std::string("POST ") + std::string(path) +
+                " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
+                "\r\nContent-Type: "
+                "application/octet-stream\r\nContent-Length: " +
+                std::to_string(body.size()) + "\r\n\r\n" + body;
+            boost::asio::write(stream, boost::asio::buffer(message));
+            boost::beast::flat_buffer streamBuffer;
+            boost::beast::http::response<boost::beast::http::string_body>
+                response;
+            boost::beast::http::read(stream, streamBuffer, response);
+            return nlohmann::json::parse(response.body());
+        };
+        ok = ok &&
+             streamRequest("/api/transcribe/stream/start", "").at("success") ==
+                 true;
+        ok = ok &&
+             streamRequest("/api/transcribe/stream/audio", "abcd").at("text") ==
+                 "partial";
+        ok = ok &&
+             streamRequest("/api/transcribe/stream/finish", "").at("text") ==
+                 "final";
+        ok = ok &&
+             streamRequest("/api/transcribe/stream/start", "").at("success") ==
+                 true;
+        ok = ok &&
+             streamRequest("/api/transcribe/stream/cancel", "").at("success") ==
+                 true &&
+             streamCancels == 1;
+        ok = ok &&
+             streamRequest("/api/transcribe/stream/start", "").at("success") ==
+                 true;
     }
     catch (...) {
     }
     runtime.stop();
     runtime.stop();
-    if (!ok || runtime.running()) {
+    if (!ok || runtime.running() || streamCancels != 2) {
         return 3;
     }
     if (sharedStore->state().at("theme") != "light") {

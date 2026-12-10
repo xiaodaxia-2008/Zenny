@@ -119,6 +119,14 @@ int zenny::core::runService(const ServiceOptions &options,
     }
 
     try {
+        if (options.streamingRecognizer &&
+            (!options.streamingRecognizer->start ||
+             !options.streamingRecognizer->accept ||
+             !options.streamingRecognizer->finish ||
+             !options.streamingRecognizer->cancel))
+        {
+            throw std::invalid_argument("incomplete host streaming recognizer");
+        }
         if (options.allowedOrigin &&
             (!(options.allowedOrigin->starts_with("http://") ||
                options.allowedOrigin->starts_with("https://")) ||
@@ -191,6 +199,8 @@ int zenny::core::runService(const ServiceOptions &options,
         std::vector<Worker> workers;
         std::mutex asrMutex;
         std::unique_ptr<zenny::core::AsrService> asrService;
+        bool hostStreamActive = false;
+        std::size_t hostStreamBytes = 0;
         nlohmann::json asrConfig;
         auto ensureAsr = [&]() -> zenny::core::AsrService & {
             const auto config = store.document();
@@ -372,11 +382,12 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             auto finished = std::make_shared<std::atomic_bool>(false);
             std::thread worker(
-                [&api, &requestSlots, &asrMutex, &asrService, &recognizeImage,
-                 &speakerMutex, &speaker, &ttsService, &store, &configDocument,
-                 &options, allowedHost, allowedLocalhost, finished, &recording,
-                 &finishRecording, &ensureAsr, &resolveModelDir, &resultMutex,
-                 &lastText, &lastError, &hotkeyError, &history,
+                [&api, &requestSlots, &asrMutex, &asrService, &hostStreamActive,
+                 &hostStreamBytes, &recognizeImage, &speakerMutex, &speaker,
+                 &ttsService, &store, &configDocument, &options, allowedHost,
+                 allowedLocalhost, finished, &recording, &finishRecording,
+                 &ensureAsr, &resolveModelDir, &resultMutex, &lastText,
+                 &lastError, &hotkeyError, &history,
                  &saveHistory](tcp::socket socket) {
                     try {
                         beast::tcp_stream stream(std::move(socket));
@@ -861,7 +872,24 @@ int zenny::core::runService(const ServiceOptions &options,
                                          "/api/transcribe/stream/start")
                             {
                                 std::lock_guard lock(asrMutex);
-                                ensureAsr().startStream();
+                                if (options.streamingRecognizer) {
+                                    if (hostStreamActive) {
+                                        throw std::runtime_error(
+                                            "streaming session already active");
+                                    }
+                                    auto started =
+                                        options.streamingRecognizer->start(
+                                            options.cancellation);
+                                    if (!started) {
+                                        throw std::runtime_error(
+                                            started.error());
+                                    }
+                                    hostStreamActive = true;
+                                    hostStreamBytes = 0;
+                                }
+                                else {
+                                    ensureAsr().startStream();
+                                }
                                 result = {{"success", true},
                                           {"sample_rate", 16000},
                                           {"channels", 1},
@@ -883,20 +911,57 @@ int zenny::core::runService(const ServiceOptions &options,
                                 }
                                 else {
                                     std::lock_guard lock(asrMutex);
-                                    if (!asrService ||
-                                        !asrService->streaming()) {
-                                        throw std::runtime_error(
-                                            "no active streaming session");
-                                    }
                                     const auto *bytes =
                                         reinterpret_cast<const std::uint8_t *>(
                                             request.body().data());
-                                    result = {
-                                        {"success", true},
-                                        {"text",
-                                         asrService->acceptStream(
-                                             {bytes, request.body().size()})},
-                                        {"final", false}};
+                                    std::string partial;
+                                    if (options.streamingRecognizer) {
+                                        if (!hostStreamActive) {
+                                            throw std::runtime_error(
+                                                "no active streaming session");
+                                        }
+                                        if (request.body().empty() ||
+                                            request.body().size() % 2 != 0 ||
+                                            request.body().size() >
+                                                16000 * 2 * 30)
+                                        {
+                                            throw std::invalid_argument(
+                                                "stream chunk must be 16 kHz "
+                                                "mono PCM16 and at most 30 "
+                                                "seconds");
+                                        }
+                                        if (hostStreamBytes +
+                                                request.body().size() >
+                                            16000 * 2 * 60 * 10)
+                                        {
+                                            throw std::invalid_argument(
+                                                "stream exceeds 10 minutes");
+                                        }
+                                        auto accepted =
+                                            options.streamingRecognizer->accept(
+                                                {bytes, request.body().size()},
+                                                options.cancellation);
+                                        if (!accepted) {
+                                            throw std::runtime_error(
+                                                accepted.error());
+                                        }
+                                        hostStreamBytes +=
+                                            request.body().size();
+                                        partial = std::move(*accepted);
+                                    }
+                                    else {
+                                        if (!asrService ||
+                                            !asrService->streaming())
+                                        {
+                                            throw std::runtime_error(
+                                                "no active streaming session");
+                                        }
+                                        partial = asrService->acceptStream(
+                                            {bytes, request.body().size()});
+                                    }
+                                    result = {{"success", true},
+                                              {"text", partial},
+                                              {"final", false}};
                                 }
                             }
                             else if (request.method() == http::verb::post &&
@@ -904,11 +969,22 @@ int zenny::core::runService(const ServiceOptions &options,
                                          "/api/transcribe/stream/cancel")
                             {
                                 std::lock_guard lock(asrMutex);
-                                if (!asrService || !asrService->streaming()) {
-                                    throw std::runtime_error(
-                                        "no active streaming session");
+                                if (options.streamingRecognizer) {
+                                    if (!hostStreamActive) {
+                                        throw std::runtime_error(
+                                            "no active streaming session");
+                                    }
+                                    options.streamingRecognizer->cancel();
+                                    hostStreamActive = false;
                                 }
-                                asrService->cancelStream();
+                                else {
+                                    if (!asrService ||
+                                        !asrService->streaming()) {
+                                        throw std::runtime_error(
+                                            "no active streaming session");
+                                    }
+                                    asrService->cancelStream();
+                                }
                                 result = {{"success", true}};
                             }
                             else if (request.method() == http::verb::post &&
@@ -916,11 +992,31 @@ int zenny::core::runService(const ServiceOptions &options,
                                          "/api/transcribe/stream/finish")
                             {
                                 std::lock_guard lock(asrMutex);
-                                if (!asrService || !asrService->streaming()) {
-                                    throw std::runtime_error(
-                                        "no active streaming session");
+                                std::string text;
+                                if (options.streamingRecognizer) {
+                                    if (!hostStreamActive) {
+                                        throw std::runtime_error(
+                                            "no active streaming session");
+                                    }
+                                    auto finished =
+                                        options.streamingRecognizer->finish(
+                                            options.cancellation);
+                                    hostStreamActive = false;
+                                    if (!finished) {
+                                        options.streamingRecognizer->cancel();
+                                        throw std::runtime_error(
+                                            finished.error());
+                                    }
+                                    text = std::move(*finished);
                                 }
-                                auto text = asrService->finishStream();
+                                else {
+                                    if (!asrService ||
+                                        !asrService->streaming()) {
+                                        throw std::runtime_error(
+                                            "no active streaming session");
+                                    }
+                                    text = asrService->finishStream();
+                                }
                                 saveHistory(text);
                                 result = {{"success", true},
                                           {"text", text},
@@ -1586,6 +1682,9 @@ int zenny::core::runService(const ServiceOptions &options,
         }
         for (auto &worker : workers) {
             worker.thread.join();
+        }
+        if (hostStreamActive && options.streamingRecognizer) {
+            options.streamingRecognizer->cancel();
         }
         std::cout << "ZennyHeadless stopped\n";
         return 0;

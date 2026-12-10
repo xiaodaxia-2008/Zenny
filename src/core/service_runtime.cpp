@@ -310,7 +310,11 @@ int zenny::core::runService(const ServiceOptions &options,
                 options.recordingReservation->release();
             }
         };
-        auto startRecording = [&]() -> std::expected<void, std::string> {
+        bool recordingStreamActive = false;
+        std::string lastPartialText;
+        auto startRecording =
+            [&](std::function<void(std::string_view)> onPartialText = {})
+            -> std::expected<void, std::string> {
             std::lock_guard lock(recordingMutex);
             if (recording.recording()) {
                 return std::unexpected("already recording");
@@ -323,8 +327,61 @@ int zenny::core::runService(const ServiceOptions &options,
                 }
                 recordingReserved = true;
             }
-            auto started = recording.start();
+            zenny::core::RecordingOptions recOptions;
+            recordingStreamActive = false;
+            lastPartialText.clear();
+            if (!options.transcribeAudio) {
+                try {
+                    std::lock_guard asrLock(asrMutex);
+                    auto &asr = ensureAsr();
+                    if (asr.supportsStreaming()) {
+                        asr.startStream();
+                        recordingStreamActive = true;
+                        recOptions.retainSamples = false;
+                        recOptions.onSamples =
+                            [&, onPartialText = std::move(onPartialText)](
+                                std::span<const std::int16_t> samples) {
+                                std::string partial;
+                                {
+                                    std::lock_guard asrLock(asrMutex);
+                                    if (!asrService ||
+                                        !asrService->streaming()) {
+                                        return;
+                                    }
+                                    partial = asrService->acceptStream(
+                                        samples, 16000, 1);
+                                }
+                                if (!partial.empty() &&
+                                    partial != lastPartialText)
+                                {
+                                    lastPartialText = partial;
+                                    if (onPartialText) {
+                                        onPartialText(partial);
+                                    }
+                                }
+                            };
+                    }
+                }
+                catch (const std::exception &e) {
+                    if (recordingStreamActive && asrService &&
+                        asrService->streaming())
+                    {
+                        asrService->cancelStream();
+                    }
+                    recordingStreamActive = false;
+                    releaseRecording();
+                    return std::unexpected(e.what());
+                }
+            }
+            auto started = recording.start(std::move(recOptions));
             if (!started) {
+                if (recordingStreamActive) {
+                    std::lock_guard asrLock(asrMutex);
+                    if (asrService && asrService->streaming()) {
+                        asrService->cancelStream();
+                    }
+                    recordingStreamActive = false;
+                }
                 releaseRecording();
             }
             return started;
@@ -335,14 +392,28 @@ int zenny::core::runService(const ServiceOptions &options,
         auto finishRecording = [&](const std::function<void(std::string_view)>
                                        &onStage = {}) {
             std::lock_guard lock(recordingMutex);
+            const bool wasStreaming = recordingStreamActive;
+            recordingStreamActive = false;
             auto samples = recording.stop();
             releaseRecording();
             if (!samples) {
+                if (wasStreaming) {
+                    std::lock_guard asrLock(asrMutex);
+                    if (asrService && asrService->streaming()) {
+                        asrService->cancelStream();
+                    }
+                }
                 return samples.error();
             }
             try {
                 std::string text;
-                if (options.transcribeAudio) {
+                if (wasStreaming) {
+                    std::lock_guard asrLock(asrMutex);
+                    if (asrService && asrService->streaming()) {
+                        text = asrService->finishStream();
+                    }
+                }
+                else if (options.transcribeAudio) {
                     const auto pcm = zenny::core::pcm16LittleEndian(*samples);
                     const auto wav = zenny::core::encodePcm16Wav(pcm, 16000, 1);
                     if (!wav) {
@@ -732,7 +803,13 @@ int zenny::core::runService(const ServiceOptions &options,
                         }
                     }
                     else {
-                        if (auto started = startRecording(); !started) {
+                        if (auto started = startRecording(
+                                [&, icon](std::string_view partial) {
+                                    showOverlay(icon, std::string(partial),
+                                                true);
+                                });
+                            !started)
+                        {
                             std::cerr << "[voice] Recording failed: "
                                       << started.error() << std::endl;
                             showOverlay("⚠", started.error(), false);

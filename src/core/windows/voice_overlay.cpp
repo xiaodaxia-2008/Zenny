@@ -371,10 +371,15 @@ private:
         oldFont = SelectObject(memDc, detailFont);
         SetTextColor(memDc, RGB(232, 232, 236));
         RECT detailRect{detailLeft, 0, width - padX, height};
+        SIZE textSize{};
+        GetTextExtentPoint32W(memDc, detail.c_str(),
+                              static_cast<int>(detail.size()), &textSize);
+        const UINT align = textSize.cx > (detailRect.right - detailRect.left)
+                               ? DT_RIGHT
+                               : DT_LEFT;
         DrawTextW(memDc, detail.c_str(), static_cast<int>(detail.size()),
                   &detailRect,
-                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS |
-                      DT_NOPREFIX);
+                  align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(memDc, oldFont);
         DeleteObject(detailFont);
 

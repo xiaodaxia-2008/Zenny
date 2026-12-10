@@ -107,6 +107,12 @@ private:
     Rid m_modeHotkeyInput = R_INVALID_ID;
     Rid m_recordModeBtn = R_INVALID_ID;
 
+    // Voice control keywords
+    Rid m_keywordsEnabledCheck = R_INVALID_ID;
+    Rid m_stopAsrKeywordInput = R_INVALID_ID;
+    Rid m_stopLlmKeywordInput = R_INVALID_ID;
+    Rid m_stopOcrLlmKeywordInput = R_INVALID_ID;
+
     // LLM settings
     Rid m_providerCombo = R_INVALID_ID;
     Rid m_modelCombo = R_INVALID_ID;

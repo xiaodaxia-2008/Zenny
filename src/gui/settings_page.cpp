@@ -228,8 +228,9 @@ void SettingsPage::buildUi()
     m_statusLabel = Rwidget_find(m_root, "settingsStatusLabel");
     m_mutedLabels.push_back(m_statusLabel);
 
-    for (const char *cardName : {"themeCard", "modeCard", "llmCard",
-                                 "speechCard", "overlayCard", "aboutCard"})
+    for (const char *cardName :
+         {"themeCard", "modeCard", "keywordsCard", "llmCard", "speechCard",
+          "overlayCard", "aboutCard"})
     {
         if (Rid card = Rwidget_find(m_root, cardName); card != R_INVALID_ID) {
             m_sectionCards.push_back(card);
@@ -266,6 +267,11 @@ void SettingsPage::buildUi()
     m_recordRevisionBtn = Rwidget_find(m_root, "recordRevisionBtn");
     m_modeHotkeyInput = Rwidget_find(m_root, "modeHotkeyInput");
     m_recordModeBtn = Rwidget_find(m_root, "recordModeBtn");
+
+    m_keywordsEnabledCheck = Rwidget_find(m_root, "keywordsEnabledCheck");
+    m_stopAsrKeywordInput = Rwidget_find(m_root, "stopAsrKeywordInput");
+    m_stopLlmKeywordInput = Rwidget_find(m_root, "stopLlmKeywordInput");
+    m_stopOcrLlmKeywordInput = Rwidget_find(m_root, "stopOcrLlmKeywordInput");
 
     m_providerCombo = Rwidget_find(m_root, "providerCombo");
     Rcombo_box_set_changed_callback(
@@ -426,6 +432,21 @@ void SettingsPage::loadFromStore()
         m_modeHotkeyInput,
         settings.value("modeSwitchHotkey", std::string{}).c_str());
 
+    Rcheckbox_set_checked(
+        m_keywordsEnabledCheck,
+        settings.value("voiceControlKeywordsEnabled", true) ? R_TRUE : R_FALSE);
+    Rtext_input_set_text(
+        m_stopAsrKeywordInput,
+        settings.value("voiceStopAsrKeyword", std::string{"结束录音"}).c_str());
+    Rtext_input_set_text(
+        m_stopLlmKeywordInput,
+        settings.value("voiceStopLlmKeyword", std::string{"结束录音并整理"})
+            .c_str());
+    Rtext_input_set_text(
+        m_stopOcrLlmKeywordInput,
+        settings.value("voiceStopOcrLlmKeyword", std::string{"结束录音并修复"})
+            .c_str());
+
     // Populate LLM providers
     m_providerIds.clear();
     Rcombo_box_clear_items(m_providerCombo);
@@ -573,6 +594,20 @@ void SettingsPage::saveSettings()
         {"modeSwitchHotkey", Rtext_input_get_text(m_modeHotkeyInput)
                                  ? Rtext_input_get_text(m_modeHotkeyInput)
                                  : ""},
+        {"voiceControlKeywordsEnabled",
+         Rcheckbox_is_checked(m_keywordsEnabledCheck) == R_TRUE},
+        {"voiceStopAsrKeyword",
+         Rtext_input_get_text(m_stopAsrKeywordInput)
+             ? Rtext_input_get_text(m_stopAsrKeywordInput)
+             : ""},
+        {"voiceStopLlmKeyword",
+         Rtext_input_get_text(m_stopLlmKeywordInput)
+             ? Rtext_input_get_text(m_stopLlmKeywordInput)
+             : ""},
+        {"voiceStopOcrLlmKeyword",
+         Rtext_input_get_text(m_stopOcrLlmKeywordInput)
+             ? Rtext_input_get_text(m_stopOcrLlmKeywordInput)
+             : ""},
         {"overlayOpacity",
          std::round(Rslider_get_value(m_opacitySlider) * 100.0) / 100.0},
         {"useClipboard", Rcheckbox_is_checked(m_useClipboardCheck) == R_TRUE},

@@ -249,15 +249,34 @@ nlohmann::json ConfigStore::state() const
     std::lock_guard lock(m_mutex);
     const auto settings = m_config.value("settings", nlohmann::json::object());
     nlohmann::json result = nlohmann::json::object();
-    for (const auto *key :
-         {"theme",          "language",         "activeMode",
-          "triggerHotkey",  "modeSwitchHotkey", "revisionHotkey",
-          "stopAsrHotkey",  "stopLlmHotkey",    "stopOcrLlmHotkey",
-          "useClipboard",   "copyToClipboard",  "restoreClipboard",
-          "startMinimized", "pasteDelayMs",     "overlayOpacity",
-          "asrProviderId",  "hotwords",         "regexReplacements",
-          "ttsProvider",    "ttsEdgeVoice",     "ocrEnglishWordsOnly",
-          "llmProviderId",  "llmSystemPrompt",  "llmUserPrompt"})
+    for (const auto *key : {"theme",
+                            "language",
+                            "activeMode",
+                            "triggerHotkey",
+                            "modeSwitchHotkey",
+                            "revisionHotkey",
+                            "stopAsrHotkey",
+                            "stopLlmHotkey",
+                            "stopOcrLlmHotkey",
+                            "voiceControlKeywordsEnabled",
+                            "voiceStopAsrKeyword",
+                            "voiceStopLlmKeyword",
+                            "voiceStopOcrLlmKeyword",
+                            "useClipboard",
+                            "copyToClipboard",
+                            "restoreClipboard",
+                            "startMinimized",
+                            "pasteDelayMs",
+                            "overlayOpacity",
+                            "asrProviderId",
+                            "hotwords",
+                            "regexReplacements",
+                            "ttsProvider",
+                            "ttsEdgeVoice",
+                            "ocrEnglishWordsOnly",
+                            "llmProviderId",
+                            "llmSystemPrompt",
+                            "llmUserPrompt"})
     {
         if (settings.contains(key)) {
             result[key] = settings.at(key);

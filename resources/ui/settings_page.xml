@@ -57,6 +57,23 @@
         </VBox>
       </Border>
 
+      <Border Name="keywordsCard" Padding="18,16,18,16" CornerRadius="10">
+        <VBox Spacing="10">
+          <Label Text="@settings.keywords.section" TextSize="15"/>
+          <Separator/>
+          <CheckBox Name="keywordsEnabledCheck" Text="@settings.keywords.enable" Style="Switch"/>
+          <SettingRow Label="@settings.keywords.asr">
+            <TextInput Name="stopAsrKeywordInput" Placeholder="结束录音" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.keywords.llm">
+            <TextInput Name="stopLlmKeywordInput" Placeholder="结束录音并整理" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.keywords.ocr_llm">
+            <TextInput Name="stopOcrLlmKeywordInput" Placeholder="结束录音并修复" Slot.Fill="1"/>
+          </SettingRow>
+        </VBox>
+      </Border>
+
       <Border Name="llmCard" Padding="18,16,18,16" CornerRadius="10">
         <VBox Spacing="10">
           <Label Text="@settings.llm.section" TextSize="15"/>

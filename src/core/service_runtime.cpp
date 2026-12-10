@@ -506,6 +506,78 @@ int zenny::core::runService(const ServiceOptions &options,
                 warningOut += "regex: " + replaced.error();
             }
         };
+
+        struct PendingKeywordStop
+        {
+            std::string mode;
+            std::string matchedText;
+            std::chrono::steady_clock::time_point deadline;
+        };
+
+        static constexpr auto kKeywordStopDebounce =
+            std::chrono::milliseconds(800);
+        std::mutex keywordStopMutex;
+        std::optional<PendingKeywordStop> pendingKeywordStop;
+
+        struct KeywordMatch
+        {
+            std::string strippedText;
+            std::string mode;
+        };
+
+        const auto matchVoiceControlKeyword =
+            [](std::string_view text,
+               const nlohmann::json &settings) -> std::optional<KeywordMatch> {
+            if (!settings.value("voiceControlKeywordsEnabled", true)) {
+                return std::nullopt;
+            }
+            const auto trimTrailingPunct = [](std::string_view s) {
+                static constexpr std::array<std::string_view, 13> kPunct = {
+                    " ",  "　", "\t", "。", "，", "！", "？",
+                    "、", ".",  ",",  "!",  "?",  "；"};
+                while (!s.empty()) {
+                    bool matched = false;
+                    for (const auto p : kPunct) {
+                        if (s.ends_with(p)) {
+                            s.remove_suffix(p.size());
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (!matched) {
+                        break;
+                    }
+                }
+                return s;
+            };
+
+            std::vector<std::pair<std::string, std::string>> rules;
+            auto addRule = [&](const char *key, const char *fallback,
+                               std::string mode) {
+                std::string kw = settings.value(key, std::string(fallback));
+                if (!kw.empty()) {
+                    rules.emplace_back(std::move(kw), std::move(mode));
+                }
+            };
+            addRule("voiceStopOcrLlmKeyword", "结束录音并修复", "asr_llm_ocr");
+            addRule("voiceStopLlmKeyword", "结束录音并整理", "asr_llm");
+            addRule("voiceStopAsrKeyword", "结束录音", "asr_only");
+            std::sort(rules.begin(), rules.end(),
+                      [](const auto &a, const auto &b) {
+                          return a.first.size() > b.first.size();
+                      });
+
+            const auto trimmed = trimTrailingPunct(text);
+            for (const auto &[kw, mode] : rules) {
+                if (trimmed.ends_with(kw)) {
+                    auto prefix = trimmed.substr(0, trimmed.size() - kw.size());
+                    prefix = trimTrailingPunct(prefix);
+                    return KeywordMatch{std::string(prefix), mode};
+                }
+            }
+            return std::nullopt;
+        };
+
         auto finishRecording = [&](const std::function<void(std::string_view)>
                                        &onStage = {},
                                    std::optional<std::string> modeOverride =
@@ -554,6 +626,14 @@ int zenny::core::runService(const ServiceOptions &options,
                 applyConfiguredRegex(text, warning);
                 const auto document = store.document();
                 const auto &settings = document.at("settings");
+                if (auto kwMatch = matchVoiceControlKeyword(text, settings)) {
+                    std::cout << "[voice] Control keyword matched -> mode="
+                              << kwMatch->mode << std::endl;
+                    text = std::move(kwMatch->strippedText);
+                    if (!modeOverride) {
+                        modeOverride = kwMatch->mode;
+                    }
+                }
                 const auto mode =
                     modeOverride
                         ? *modeOverride
@@ -913,6 +993,10 @@ int zenny::core::runService(const ServiceOptions &options,
         };
         const auto completeRecordingAndOutput =
             [&](std::optional<std::string> modeOverride) {
+                {
+                    std::lock_guard lock(keywordStopMutex);
+                    pendingKeywordStop.reset();
+                }
                 const auto mode =
                     modeOverride ? *modeOverride
                                  : store.state().value("activeMode",
@@ -1054,6 +1138,10 @@ int zenny::core::runService(const ServiceOptions &options,
                                                     : "Recording..."),
                                     true);
                         {
+                            std::lock_guard lock(keywordStopMutex);
+                            pendingKeywordStop.reset();
+                        }
+                        {
                             std::lock_guard streamLock(streamedTextMutex);
                             streamedText.clear();
                         }
@@ -1064,6 +1152,30 @@ int zenny::core::runService(const ServiceOptions &options,
                                 std::string ignoredWarning;
                                 applyConfiguredRegex(displayText,
                                                      ignoredWarning);
+                                const auto currentSettings = store.state();
+                                if (auto kwMatch = matchVoiceControlKeyword(
+                                        displayText, currentSettings))
+                                {
+                                    displayText =
+                                        std::move(kwMatch->strippedText);
+                                    std::lock_guard lock(keywordStopMutex);
+                                    const auto now =
+                                        std::chrono::steady_clock::now();
+                                    if (!pendingKeywordStop ||
+                                        pendingKeywordStop->mode !=
+                                            kwMatch->mode ||
+                                        pendingKeywordStop->matchedText !=
+                                            partial)
+                                    {
+                                        pendingKeywordStop = PendingKeywordStop{
+                                            kwMatch->mode, std::string(partial),
+                                            now + kKeywordStopDebounce};
+                                    }
+                                }
+                                else {
+                                    std::lock_guard lock(keywordStopMutex);
+                                    pendingKeywordStop.reset();
+                                }
                                 showOverlay(icon, displayText, true);
                                 if (!options.insertText) {
                                     std::lock_guard streamLock(
@@ -1211,6 +1323,22 @@ int zenny::core::runService(const ServiceOptions &options,
             refreshModeHotkey();
             refreshRevisionHotkey();
             refreshStopHotkeys();
+            {
+                std::optional<std::string> keywordMode;
+                {
+                    std::lock_guard lock(keywordStopMutex);
+                    if (pendingKeywordStop &&
+                        std::chrono::steady_clock::now() >=
+                            pendingKeywordStop->deadline)
+                    {
+                        keywordMode = std::move(pendingKeywordStop->mode);
+                        pendingKeywordStop.reset();
+                    }
+                }
+                if (keywordMode && recording.recording()) {
+                    completeRecordingAndOutput(*keywordMode);
+                }
+            }
             std::erase_if(workers, [](Worker &worker) {
                 if (!worker.finished->load()) {
                     return false;

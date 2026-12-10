@@ -39,6 +39,10 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("stopAsrHotkey", settings.stopAsrHotkey);
     assign("stopLlmHotkey", settings.stopLlmHotkey);
     assign("stopOcrLlmHotkey", settings.stopOcrLlmHotkey);
+    assign("voiceControlKeywordsEnabled", settings.voiceControlKeywordsEnabled);
+    assign("voiceStopAsrKeyword", settings.voiceStopAsrKeyword);
+    assign("voiceStopLlmKeyword", settings.voiceStopLlmKeyword);
+    assign("voiceStopOcrLlmKeyword", settings.voiceStopOcrLlmKeyword);
     assign("useClipboard", settings.useClipboard);
     assign("copyToClipboard", settings.copyToClipboard);
     assign("restoreClipboard", settings.restoreClipboard);
@@ -170,7 +174,9 @@ validateConfigPatch(const nlohmann::json &patch)
         }
         else if (key == "triggerHotkey" || key == "modeSwitchHotkey" ||
                  key == "revisionHotkey" || key == "stopAsrHotkey" ||
-                 key == "stopLlmHotkey" || key == "stopOcrLlmHotkey")
+                 key == "stopLlmHotkey" || key == "stopOcrLlmHotkey" ||
+                 key == "voiceStopAsrKeyword" || key == "voiceStopLlmKeyword" ||
+                 key == "voiceStopOcrLlmKeyword")
         {
             if (!value.is_string()) {
                 return fail(key + " must be a string");
@@ -178,7 +184,8 @@ validateConfigPatch(const nlohmann::json &patch)
         }
         else if (key == "useClipboard" || key == "copyToClipboard" ||
                  key == "restoreClipboard" || key == "startMinimized" ||
-                 key == "ocrEnglishWordsOnly")
+                 key == "ocrEnglishWordsOnly" ||
+                 key == "voiceControlKeywordsEnabled")
         {
             if (!value.is_boolean()) {
                 return fail(key + " must be boolean");

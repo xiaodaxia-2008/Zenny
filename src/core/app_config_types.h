@@ -104,6 +104,10 @@ struct AppSettings
     std::string stopAsrHotkey;
     std::string stopLlmHotkey;
     std::string stopOcrLlmHotkey;
+    bool voiceControlKeywordsEnabled = true;
+    std::string voiceStopAsrKeyword = "结束录音";
+    std::string voiceStopLlmKeyword = "结束录音并整理";
+    std::string voiceStopOcrLlmKeyword = "结束录音并修复";
     bool useClipboard = false;
     bool copyToClipboard = false;
     bool restoreClipboard = true;

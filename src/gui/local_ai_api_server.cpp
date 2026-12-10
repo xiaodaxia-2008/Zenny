@@ -43,7 +43,6 @@ namespace
 constexpr qint64 MaxRequestBodyBytes = 64LL * 1024 * 1024;
 constexpr qint64 MaxHeaderBytes = 16 * 1024;
 constexpr int ConnectionTimeoutMs = 30000;
-constexpr int OcrTimeoutMs = 120000;
 constexpr qint64 MaxOcrImagePixels = 100000000;
 
 QString statusText(int code)
@@ -881,68 +880,19 @@ private:
 
     QString recognizeOcr(const QImage &image, QString *error)
     {
-        auto *controller = VoicePipelineController::instance();
-        if (!controller) {
-            *error = QStringLiteral("Voice input controller unavailable.");
-            return {};
-        }
-
-        struct OcrRequestState
-        {
-            std::mutex mutex;
-            std::condition_variable condition;
-            bool complete = false;
-            QString text;
-            QString error;
-        };
-
-        const auto state = std::make_shared<OcrRequestState>();
-
-        const QMetaObject::Connection shutdownConnection =
-            connect(qApp, &QCoreApplication::aboutToQuit, qApp, [state]() {
-                {
-                    std::lock_guard lock(state->mutex);
-                    if (state->complete) {
-                        return;
-                    }
-                    state->error =
-                        QStringLiteral("Application is shutting down.");
-                    state->complete = true;
-                }
-                state->condition.notify_one();
-            });
-
-        QMetaObject::invokeMethod(
-            controller,
-            [controller, state, image]() {
-                controller->submitApiOcr(
-                    image, [state](const ApiOcrResult &ocrResult) {
-                        {
-                            std::lock_guard lock(state->mutex);
-                            state->text = ocrResult.text;
-                            state->error = ocrResult.error;
-                            state->complete = true;
-                        }
-                        state->condition.notify_one();
-                    });
-            },
-            Qt::QueuedConnection);
-
-        std::unique_lock lock(state->mutex);
-        const bool completed = state->condition.wait_for(
-            lock, std::chrono::milliseconds(OcrTimeoutMs),
-            [&state]() { return state->complete; });
+        auto cancellation = std::make_shared<std::stop_source>();
+        const auto shutdownConnection = connect(
+            qApp, &QCoreApplication::aboutToQuit, qApp,
+            [cancellation] { cancellation->request_stop(); },
+            Qt::DirectConnection);
+        const auto result =
+            recognizeWithGuiRecognizer(image, cancellation->get_token());
         QObject::disconnect(shutdownConnection);
-        if (!completed) {
-            *error = QStringLiteral("OCR request timed out.");
+        if (!result) {
+            *error = QString::fromStdString(result.error());
             return {};
         }
-
-        if (!state->error.isEmpty()) {
-            *error = state->error;
-            return {};
-        }
-        return state->text;
+        return QString::fromUtf8(result->text);
     }
 
     void respond(QTcpSocket *socket, int code, const QByteArray &body,

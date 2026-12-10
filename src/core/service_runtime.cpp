@@ -496,6 +496,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                 text = lastText;
                             }
                             if (!text.empty()) {
+                                const auto delay =
+                                    store.state().value("pasteDelayMs", 0);
+                                if (delay > 0) {
+                                    std::this_thread::sleep_for(
+                                        std::chrono::milliseconds(
+                                            std::min(delay, 5000)));
+                                }
                                 auto inserted =
                                     options.insertText
                                         ? options.insertText(text)

@@ -1,5 +1,6 @@
 #include "../core/desktop_text_input.h"
 
+#include <initializer_list>
 #include <limits>
 #include <string>
 
@@ -14,6 +15,21 @@ std::expected<void, std::string> typeTextToActiveWindow(std::string_view utf8)
 {
     if (utf8.empty()) {
         return {};
+    }
+    const auto modifiersReleased = [] {
+        for (const int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN})
+        {
+            if (GetAsyncKeyState(key) & 0x8000) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (int i = 0; i < 150 && !modifiersReleased(); ++i) {
+        Sleep(20);
+    }
+    if (!modifiersReleased()) {
+        return std::unexpected("shortcut modifiers remain pressed");
     }
     if (utf8.size() >
         static_cast<std::size_t>((std::numeric_limits<int>::max)()))

@@ -69,6 +69,10 @@ result is also typed into the focused application. API-triggered recordings
 return text without typing it. Use `--no-hotkey` to disable registration.
 The configured mode-switch shortcut cycles between recognition, LLM polishing,
 and OCR-context polishing; the new mode is persisted in the configuration.
+Windows recording output honors `useClipboard`, `copyToClipboard`, and
+`restoreClipboard`. If clipboard restoration is requested and the current
+clipboard contains a format that cannot be safely copied, output reports an
+error without replacing the clipboard.
 On Linux with X11 or Xwayland, the core can register combinations such as
 `Ctrl+Alt+Space`; registration and conflict handling have been checked under
 WSLg, but actual key delivery still needs validation. Modifier-only shortcuts

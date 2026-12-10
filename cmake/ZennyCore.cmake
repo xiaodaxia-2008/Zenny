@@ -69,7 +69,7 @@ target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
 
 if(WIN32)
     set(ZENNY_CORE_PLATFORM windows)
-    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32)
+    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32 ole32)
 elseif(APPLE)
     set(ZENNY_CORE_PLATFORM macos)
 elseif(UNIX)

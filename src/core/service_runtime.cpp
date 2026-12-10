@@ -503,11 +503,19 @@ int zenny::core::runService(const ServiceOptions &options,
                                         std::chrono::milliseconds(
                                             std::min(delay, 5000)));
                                 }
+                                const auto settings = store.state();
+                                const zenny::core::TextOutputOptions
+                                    outputOptions{
+                                        settings.value("useClipboard", false),
+                                        settings.value("copyToClipboard",
+                                                       false),
+                                        settings.value("restoreClipboard",
+                                                       true)};
                                 auto inserted =
                                     options.insertText
                                         ? options.insertText(text)
-                                        : zenny::core::typeTextToActiveWindow(
-                                              text);
+                                        : zenny::core::outputTextToActiveWindow(
+                                              text, outputOptions);
                                 if (!inserted) {
                                     std::lock_guard lock(resultMutex);
                                     if (!lastError.empty()) {

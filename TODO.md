@@ -1,6 +1,23 @@
 # Qt-Independent Core Migration TODO
 
-The migration is not complete. The current headless service and core interfaces are foundations only; the existing Qt application still owns several runtime service paths.
+The current priority is the Windows CLI service and browser interface. Linux and macOS work is deferred to the platform plan below; GUI work is paused.
+
+## Windows CLI and Browser
+
+- [x] Start the core HTTP service and recording hotkey from the CLI; serve chat and settings at `/ui`.
+- [x] Support ASR, OCR, LLM polishing, Edge/Melo TTS, model installation, configuration and recognition history through the core service.
+- [x] Verify physical microphone capture and recognition; verify Windows hotkey events and Unicode text input separately.
+- [x] Integrate agent-sdk-cpp into multi-turn chat using the shared HTTP client; verify mock provider and browser flow.
+- [ ] Verify the entire physical hotkey-to-microphone-to-text-insertion workflow in a real target application.
+- [ ] Implement Windows CLI mode-switch and revision shortcuts and the configured clipboard options. Currently the CLI registers the recording shortcut and types its result directly.
+- [ ] Verify real model download cancellation, cleanup and retry; validate browser configuration and model flows with a clean installed distribution.
+- [ ] Run a clean Windows build and complete test suite after the SDK migration; verify proxy/provider compatibility and document known limitations.
+
+## Deferred Platform Plan
+
+- [ ] Linux: complete and validate X11 shortcut delivery and text insertion; design and implement native Wayland capture and shortcut support.
+- [ ] macOS: implement global shortcuts, context capture and text input, then build and validate on macOS.
+- [ ] Resume GUI migration and GUI-specific integration validation after the CLI service is complete.
 
 ## Shared Configuration and API
 

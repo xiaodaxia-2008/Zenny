@@ -127,6 +127,13 @@ int zenny::core::runService(const ServiceOptions &options,
         {
             throw std::invalid_argument("incomplete host streaming recognizer");
         }
+        if (options.recordingReservation &&
+            (!options.recordingReservation->acquire ||
+             !options.recordingReservation->release))
+        {
+            throw std::invalid_argument(
+                "incomplete host recording reservation");
+        }
         if (options.allowedOrigin &&
             (!(options.allowedOrigin->starts_with("http://") ||
                options.allowedOrigin->starts_with("https://")) ||
@@ -258,11 +265,40 @@ int zenny::core::runService(const ServiceOptions &options,
             options.createAudioCapture
                 ? options.createAudioCapture()
                 : std::make_unique<zenny::core::MiniaudioCapture>());
+        std::mutex recordingMutex;
+        bool recordingReserved = false;
+        const auto releaseRecording = [&] {
+            if (recordingReserved) {
+                recordingReserved = false;
+                options.recordingReservation->release();
+            }
+        };
+        auto startRecording = [&]() -> std::expected<void, std::string> {
+            std::lock_guard lock(recordingMutex);
+            if (recording.recording()) {
+                return std::unexpected("already recording");
+            }
+            if (options.recordingReservation) {
+                auto acquired =
+                    options.recordingReservation->acquire(options.cancellation);
+                if (!acquired) {
+                    return std::unexpected(acquired.error());
+                }
+                recordingReserved = true;
+            }
+            auto started = recording.start();
+            if (!started) {
+                releaseRecording();
+            }
+            return started;
+        };
         std::mutex resultMutex;
         std::string lastText;
         std::string lastError;
         auto finishRecording = [&]() {
+            std::lock_guard lock(recordingMutex);
             auto samples = recording.stop();
+            releaseRecording();
             if (!samples) {
                 return samples.error();
             }
@@ -327,7 +363,7 @@ int zenny::core::runService(const ServiceOptions &options,
                         }
                     }
                     else {
-                        if (auto started = recording.start(); !started) {
+                        if (auto started = startRecording(); !started) {
                             std::cerr << "recording: " << started.error()
                                       << '\n';
                         }
@@ -385,9 +421,9 @@ int zenny::core::runService(const ServiceOptions &options,
                 [&api, &requestSlots, &asrMutex, &asrService, &hostStreamActive,
                  &hostStreamBytes, &recognizeImage, &speakerMutex, &speaker,
                  &ttsService, &store, &configDocument, &options, allowedHost,
-                 allowedLocalhost, finished, &recording, &finishRecording,
-                 &ensureAsr, &resolveModelDir, &resultMutex, &lastText,
-                 &lastError, &hotkeyError, &history,
+                 allowedLocalhost, finished, &recording, &startRecording,
+                 &finishRecording, &ensureAsr, &resolveModelDir, &resultMutex,
+                 &lastText, &lastError, &hotkeyError, &history,
                  &saveHistory](tcp::socket socket) {
                     try {
                         beast::tcp_stream stream(std::move(socket));
@@ -845,7 +881,7 @@ int zenny::core::runService(const ServiceOptions &options,
                             else if (request.method() == http::verb::post &&
                                      request.target() == "/api/recording/start")
                             {
-                                const auto started = recording.start();
+                                const auto started = startRecording();
                                 if (!started) {
                                     response.result(http::status::conflict);
                                 }
@@ -1683,6 +1719,10 @@ int zenny::core::runService(const ServiceOptions &options,
         for (auto &worker : workers) {
             worker.thread.join();
         }
+        if (recording.recording()) {
+            (void)recording.stop();
+        }
+        releaseRecording();
         if (hostStreamActive && options.streamingRecognizer) {
             options.streamingRecognizer->cancel();
         }

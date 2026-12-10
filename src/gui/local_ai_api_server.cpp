@@ -149,6 +149,7 @@ void LocalAiApiServer::applySettings()
     options.version = QCoreApplication::applicationVersion().toStdString();
     options.transcribeAudio = transcribeWithGuiRecognizer;
     options.streamingRecognizer = makeGuiStreamingRecognizer();
+    options.recordingReservation = makeGuiRecordingReservation();
     options.recognizeImage = [](std::span<const std::uint8_t> image,
                                 std::stop_token cancellation) {
         return recognizeWithGuiRecognizer(image, cancellation);

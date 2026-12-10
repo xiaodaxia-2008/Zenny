@@ -112,6 +112,8 @@ public:
     void acceptApiStream(const QByteArray &pcm16, StreamCallback callback);
     void finishApiStream(StreamCallback callback);
     void cancelApiStream();
+    std::expected<void, QString> reserveApiRecording();
+    void releaseApiRecording();
 
     /// Recognizes @p image with the configured OCR provider. Runs on the GUI
     /// thread and rejects the request when another input pipeline is active.
@@ -179,6 +181,7 @@ private:
     quint64 m_apiStreamGeneration = 0;
     QString m_apiStreamText;
     std::shared_ptr<StreamCallback> m_apiStreamPending;
+    bool m_apiRecordingReserved = false;
 };
 
 } // namespace zenny

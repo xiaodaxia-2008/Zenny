@@ -37,6 +37,12 @@ struct ServiceStreamingRecognizer
     std::function<void()> cancel;
 };
 
+struct ServiceRecordingReservation
+{
+    std::function<std::expected<void, std::string>(std::stop_token)> acquire;
+    std::function<void()> release;
+};
+
 struct ServiceOptions
 {
     std::filesystem::path root = std::filesystem::current_path();
@@ -53,6 +59,7 @@ struct ServiceOptions
     bool noHotkey = false;
     // A host can provide its own capture device; the default uses miniaudio.
     std::function<std::unique_ptr<AudioCapture>()> createAudioCapture;
+    std::optional<ServiceRecordingReservation> recordingReservation;
     std::string version;
     std::function<void(unsigned short)> onListening;
     // Called on a request worker after a configuration update is persisted.

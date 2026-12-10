@@ -727,6 +727,27 @@ void VoicePipelineController::unloadSpeechRecognitionModel()
     m_loadedPresetId.clear();
 }
 
+std::expected<void, QString> VoicePipelineController::reserveApiRecording()
+{
+    if (m_stage != PipelineStage::Idle) {
+        return std::unexpected(tr("ASR engine is busy."));
+    }
+    if (!m_recognizer) {
+        return std::unexpected(tr("Speech recognition model not loaded yet."));
+    }
+    m_apiRecordingReserved = true;
+    setStage(PipelineStage::ApiTranscribing);
+    return {};
+}
+
+void VoicePipelineController::releaseApiRecording()
+{
+    if (m_apiRecordingReserved) {
+        m_apiRecordingReserved = false;
+        setStage(PipelineStage::Idle);
+    }
+}
+
 void VoicePipelineController::startApiStream(StreamCallback callback)
 {
     if (m_stage != PipelineStage::Idle) {

@@ -64,6 +64,15 @@ int main(int argc, char **argv)
     options.port = 0;
     options.noHotkey = true;
     options.createAudioCapture = [] { return std::make_unique<TestCapture>(); };
+    std::atomic_bool recordingReserved = false;
+    options.recordingReservation = zenny::core::ServiceRecordingReservation{
+        [&](std::stop_token) -> std::expected<void, std::string> {
+            if (recordingReserved.exchange(true)) {
+                return std::unexpected("busy");
+            }
+            return {};
+        },
+        [&] { recordingReserved = false; }};
     std::atomic_int streamCancels = 0;
     options.streamingRecognizer = zenny::core::ServiceStreamingRecognizer{
         [](std::stop_token) -> std::expected<void, std::string> { return {}; },
@@ -314,7 +323,11 @@ int main(int argc, char **argv)
                  recorderResponse.result() == boost::beast::http::status::ok &&
                  parsed.at("success") == true;
             if (std::string_view(path).ends_with("stop")) {
-                ok = ok && parsed.at("text") == "recorded host result";
+                ok = ok && parsed.at("text") == "recorded host result" &&
+                     !recordingReserved;
+            }
+            else {
+                ok = ok && recordingReserved;
             }
         }
         const auto streamRequest = [&](std::string_view path,
@@ -338,6 +351,9 @@ int main(int argc, char **argv)
              streamRequest("/api/transcribe/stream/start", "").at("success") ==
                  true;
         ok = ok &&
+             streamRequest("/api/recording/start", "").at("success") == true &&
+             recordingReserved;
+        ok = ok &&
              streamRequest("/api/transcribe/stream/audio", "abcd").at("text") ==
                  "partial";
         ok = ok &&
@@ -358,7 +374,7 @@ int main(int argc, char **argv)
     }
     runtime.stop();
     runtime.stop();
-    if (!ok || runtime.running() || streamCancels != 2) {
+    if (!ok || runtime.running() || streamCancels != 2 || recordingReserved) {
         return 3;
     }
     if (sharedStore->state().at("theme") != "light") {

@@ -20,8 +20,23 @@ enum class StreamOperation
 {
     Start,
     Accept,
-    Finish
+    Finish,
+    ReserveRecording
 };
+
+void releaseGuiRecording()
+{
+    if (auto *app = QCoreApplication::instance()) {
+        QMetaObject::invokeMethod(
+            app,
+            [] {
+                if (auto *controller = VoicePipelineController::instance()) {
+                    controller->releaseApiRecording();
+                }
+            },
+            Qt::QueuedConnection);
+    }
+}
 
 void cancelGuiStream()
 {
@@ -93,8 +108,17 @@ dispatchStream(StreamOperation operation, QByteArray data,
                 else if (operation == StreamOperation::Accept) {
                     controller->acceptApiStream(data, complete);
                 }
-                else {
+                else if (operation == StreamOperation::Finish) {
                     controller->finishApiStream(complete);
+                }
+                else {
+                    const auto reserved = controller->reserveApiRecording();
+                    if (reserved) {
+                        complete(QString{});
+                    }
+                    else {
+                        complete(std::unexpected(reserved.error()));
+                    }
                 }
             },
             Qt::QueuedConnection))
@@ -107,13 +131,31 @@ dispatchStream(StreamOperation operation, QByteArray data,
     {
         state->done = true;
         lock.unlock();
-        cancelGuiStream();
+        if (operation == StreamOperation::ReserveRecording) {
+            releaseGuiRecording();
+        }
+        else {
+            cancelGuiStream();
+        }
         return std::unexpected(token.stop_requested() ? "streaming cancelled"
                                                       : "streaming timed out");
     }
     return std::move(state->result);
 }
 } // namespace
+
+core::ServiceRecordingReservation makeGuiRecordingReservation()
+{
+    return {[](std::stop_token token) -> std::expected<void, std::string> {
+                auto result = dispatchStream(StreamOperation::ReserveRecording,
+                                             {}, token);
+                if (!result) {
+                    return std::unexpected(result.error());
+                }
+                return {};
+            },
+            releaseGuiRecording};
+}
 
 core::ServiceStreamingRecognizer makeGuiStreamingRecognizer()
 {

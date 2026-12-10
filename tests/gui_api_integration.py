@@ -157,6 +157,12 @@ with tempfile.TemporaryDirectory(prefix="gui-api-", dir=temp_root) as temp:
                         return json.load(opener.open(request, timeout=90))
                     assert stream_call("start")["success"]
                     try:
+                        opener.open(urllib.request.Request(
+                            base + "/api/recording/start", data=b""), timeout=10)
+                        raise AssertionError("recording started during streaming")
+                    except urllib.error.HTTPError as error:
+                        assert error.code == 409
+                    try:
                         opener.open(update, timeout=10)
                         raise AssertionError("ASR configuration changed during streaming")
                     except urllib.error.HTTPError as error:

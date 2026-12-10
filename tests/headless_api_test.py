@@ -130,6 +130,18 @@ def main():
             assert status == 200 and polished["text"] == "polished"
             assert requests[0][0] == "Bearer test-secret"
             assert requests[0][1]["messages"][1]["content"] == "raw text | screen context"
+            chat_messages = [{"role": "user", "content": "你好"},
+                             {"role": "assistant", "content": "你好"},
+                             {"role": "user", "content": "继续"}]
+            status, reply = request("http://127.0.0.1:8767", "POST", "/api/chat",
+                                    {"messages": chat_messages},
+                                    {"Host": "127.0.0.1:8767", "Content-Type": "application/json"})
+            assert status == 200 and reply["text"] == '"polished"'
+            assert requests[-1][0] == "Bearer test-secret" and requests[-1][1]["messages"] == chat_messages
+            status, _ = request("http://127.0.0.1:8767", "POST", "/api/chat",
+                                {"messages": [{"role": "system", "content": "bad"}]},
+                                {"Host": "127.0.0.1:8767", "Content-Type": "application/json"})
+            assert status >= 400
             status, polished = request(
                 "http://127.0.0.1:8767", "POST", "/api/polish",
                 {"text": "raw", "context": "中文 Hello, an world!"},

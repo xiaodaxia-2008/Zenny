@@ -563,6 +563,64 @@ int zenny::core::runService(const ServiceOptions &options,
                                           {"data", std::move(models)}};
                             }
                             else if (request.method() == http::verb::post &&
+                                     request.target() == "/api/chat")
+                            {
+                                if (!isJsonContentType(std::string(
+                                        request[http::field::content_type])))
+                                {
+                                    response.result(
+                                        http::status::unsupported_media_type);
+                                    result = {{"success", false},
+                                              {"message",
+                                               "application/json is required"}};
+                                }
+                                else {
+                                    const auto args =
+                                        nlohmann::json::parse(request.body());
+                                    const auto &input = args.at("messages");
+                                    if (!input.is_array() || input.empty() ||
+                                        input.size() > 100)
+                                    {
+                                        throw std::invalid_argument(
+                                            "chat requires 1 to 100 messages");
+                                    }
+                                    std::vector<zenny::core::ChatMessage>
+                                        messages;
+                                    for (const auto &message : input) {
+                                        messages.push_back(
+                                            {message.at("role")
+                                                 .get<std::string>(),
+                                             message.at("content")
+                                                 .get<std::string>()});
+                                    }
+                                    const auto document = store.document();
+                                    const auto &settings =
+                                        document.at("settings");
+                                    const auto &provider =
+                                        document.at("llmPresets")
+                                            .at(settings.at("llmProviderId")
+                                                    .get<std::string>());
+                                    zenny::core::LlmConfig llm{
+                                        provider.value("endpoint",
+                                                       std::string{}),
+                                        provider.value("currentModel",
+                                                       std::string{}),
+                                        provider.value("apiKey", std::string{}),
+                                        {},
+                                        {},
+                                        provider.value("managedLocalService",
+                                                       false)};
+                                    zenny::core::CprHttpClient client;
+                                    auto reply = zenny::core::chat(client, llm,
+                                                                   messages);
+                                    if (!reply) {
+                                        throw std::runtime_error(reply.error());
+                                    }
+                                    result = {{"success", true},
+                                              {"text", *reply}};
+                                }
+                            }
+                            else if (request.method() == http::verb::post &&
                                      request.target() == "/api/polish")
                             {
                                 if (!isJsonContentType(std::string(

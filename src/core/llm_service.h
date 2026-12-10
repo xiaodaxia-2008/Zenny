@@ -3,6 +3,7 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace zenny::core
 {
@@ -29,6 +30,16 @@ struct LlmOutput
     std::string text;
     std::optional<LlmUsage> usage;
 };
+
+struct ChatMessage
+{
+    std::string role;
+    std::string content;
+};
+
+std::expected<std::string, std::string>
+chat(HttpClient &http, const LlmConfig &config,
+     const std::vector<ChatMessage> &messages);
 
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,

@@ -48,6 +48,69 @@ void replaceAll(std::string &str, const std::string &from,
 }
 } // namespace
 
+std::expected<std::string, std::string>
+chat(HttpClient &http, const LlmConfig &config,
+     const std::vector<ChatMessage> &messages)
+{
+    if (config.endpoint.empty() || config.model.empty()) {
+        return std::unexpected("LLM endpoint or model is not configured");
+    }
+    if (messages.empty() || messages.size() > 100) {
+        return std::unexpected("chat requires 1 to 100 messages");
+    }
+    nlohmann::json history = nlohmann::json::array();
+    std::size_t total = 0;
+    for (const auto &message : messages) {
+        if ((message.role != "user" && message.role != "assistant") ||
+            message.content.empty() || message.content.size() > 32000 ||
+            (total += message.content.size()) > 200000)
+        {
+            return std::unexpected("invalid chat message");
+        }
+        history.push_back(
+            {{"role", message.role}, {"content", message.content}});
+    }
+    try {
+        nlohmann::json payload = {{"model", config.model},
+                                  {"stream", false},
+                                  {"messages", std::move(history)}};
+        if (config.managedLocalService) {
+            payload["chat_template_kwargs"] = {{"enable_thinking", false}};
+        }
+        HttpRequest request;
+        request.url = config.endpoint;
+        request.body = payload.dump();
+        request.timeout = std::chrono::seconds(60);
+        request.headers["Content-Type"] = "application/json";
+        if (!config.apiKey.empty()) {
+            request.headers["Authorization"] = "Bearer " + config.apiKey;
+        }
+        const auto response = http.post(request);
+        if (!response.error.empty() || response.status < 200 ||
+            response.status >= 300)
+        {
+            return std::unexpected("LLM request failed (HTTP " +
+                                   std::to_string(response.status) +
+                                   "): " + response.error);
+        }
+        auto text = nlohmann::json::parse(response.body)
+                        .at("choices")
+                        .at(0)
+                        .at("message")
+                        .at("content")
+                        .get<std::string>();
+        if (const auto end = text.find("</think>"); end != std::string::npos) {
+            text.erase(0, end + 8);
+        }
+        trimWhitespace(text);
+        return text;
+    }
+    catch (const std::exception &error) {
+        return std::unexpected(std::string("LLM response error: ") +
+                               error.what());
+    }
+}
+
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
            const std::string &context, const std::string &hotwords)

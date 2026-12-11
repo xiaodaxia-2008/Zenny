@@ -2,6 +2,7 @@
 #include "history_page.h"
 #include "log_capture.h"
 #include "log_page.h"
+#include "onboarding_dialog.h"
 #include "settings_page.h"
 #include "theme_manager.h"
 #include "tray_controller.h"
@@ -13,6 +14,7 @@
 #include "../core/service_runtime.h"
 
 #include <Raven.h>
+#include <spdlog/spdlog.h>
 
 #include <atomic>
 #include <filesystem>
@@ -59,12 +61,35 @@ loadConfigStore(const std::filesystem::path &root)
             std::make_shared<zenny::core::ConfigStore>(defaultsPath, userPath);
     }
     else {
-        store = std::make_shared<zenny::core::ConfigStore>(
-            nlohmann::json::object(), userPath);
+        // The shipped defaults are also embedded in the executable, so a run
+        // without the resources folder (e.g. straight from the build tree)
+        // still gets the preset ASR/LLM/OCR providers instead of an empty
+        // configuration.
+        nlohmann::json defaults = nlohmann::json::object();
+        const auto embedded = zenny::gui::embeddedResource("misc/config.json");
+        if (!embedded.empty()) {
+            try {
+                defaults =
+                    nlohmann::json::parse(embedded.begin(), embedded.end());
+            }
+            catch (const std::exception &error) {
+                spdlog::error("[config] failed to parse embedded defaults: {}",
+                              error.what());
+            }
+        }
+        else {
+            spdlog::error("[config] defaults not found at {}, and no embedded "
+                          "copy is available",
+                          defaultsPath.string());
+        }
+        store = std::make_shared<zenny::core::ConfigStore>(std::move(defaults),
+                                                           userPath);
     }
 
     std::string error;
-    store->load(error);
+    if (!store->load(error)) {
+        spdlog::error("[config] failed to load configuration: {}", error);
+    }
     return store;
 }
 
@@ -195,6 +220,31 @@ int main()
         const char *lang = Rlocale_get_language();
         return lang ? std::string(lang) : std::string{};
     }();
+
+    // First launch, or a missing speech model: the setup dialog comes first so
+    // the user downloads the required model and can configure an LLM key and
+    // endpoint.
+    std::error_code configError;
+    const bool firstRun = !std::filesystem::is_regular_file(
+        zenny::core::appDataDir() / "config.json", configError);
+    if (firstRun || zenny::gui::needsOnboarding(*configStore, root)) {
+        bool done = false;
+        bool completed = false;
+        {
+            zenny::gui::OnboardingDialog onboarding(configStore, root,
+                                                    [&](bool result) {
+                                                        done = true;
+                                                        completed = result;
+                                                    });
+            onboarding.show();
+            while (!done && Rwait_frame(-1.0)) {
+            }
+        }
+        if (!completed) {
+            Rshutdown();
+            return 0;
+        }
+    }
 
     Rid window = zenny::gui::loadXmlWindow("ui/main_window.xml");
     if (window == R_INVALID_ID) {

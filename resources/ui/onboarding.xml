@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Window Title="@onboarding.title" Width="640" Height="620" Resizable="false" Hidden="true">
+  <VBox Spacing="16" Slot.Padding="28,24,28,20">
+    <Label Text="@onboarding.heading" TextSize="22"/>
+    <Label Text="@onboarding.desc" TextSize="13" Wrap="true"/>
+
+    <Border Padding="18,14,18,14" CornerRadius="10">
+      <VBox Spacing="10">
+        <Label Text="@onboarding.asr_title" TextSize="15"/>
+        <Label Text="@onboarding.asr_desc" TextSize="12" Wrap="true"/>
+        <HBox Spacing="12">
+          <Label Name="onbAsrStatus" Text="" TextSize="12" Slot.VAlign="Center" Slot.Fill="1"/>
+          <Button Name="onbDownloadAsrBtn" Text="@settings.speech.download" Style="Primary"/>
+        </HBox>
+        <ProgressBar Name="onbAsrProgress" Value="0"/>
+      </VBox>
+    </Border>
+
+    <Border Padding="18,14,18,14" CornerRadius="10">
+      <VBox Spacing="10">
+        <Label Text="@onboarding.llm_title" TextSize="15"/>
+        <Label Text="@onboarding.llm_desc" TextSize="12" Wrap="true"/>
+        <HBox Spacing="12">
+          <Label Text="@settings.llm.provider" Width="90" Slot.VAlign="Center"/>
+          <ComboBox Name="onbProviderCombo" Slot.Fill="1"/>
+        </HBox>
+        <HBox Spacing="12">
+          <Label Text="@settings.llm.endpoint" Width="90" Slot.VAlign="Center"/>
+          <TextInput Name="onbEndpointInput" Placeholder="https://api.deepseek.com/v1/chat/completions" Slot.Fill="1"/>
+        </HBox>
+        <HBox Spacing="12">
+          <Label Text="@settings.llm.apikey" Width="90" Slot.VAlign="Center"/>
+          <TextInput Name="onbApiKeyInput" Password="true" Placeholder="@settings.llm.apikey_ph" Slot.Fill="1"/>
+        </HBox>
+        <Label Text="@onboarding.llm_optional_note" TextSize="11" Wrap="true"/>
+      </VBox>
+    </Border>
+
+    <Spacer Slot.Fill="1"/>
+    <Label Name="onbErrorLabel" Text="" TextSize="12" Wrap="true"/>
+    <HBox Spacing="12" Slot.HAlign="Right">
+      <Button Name="onbQuitBtn" Text="@onboarding.quit" Style="Flat"/>
+      <Button Name="onbFinishBtn" Text="@onboarding.finish" Style="Primary"/>
+    </HBox>
+  </VBox>
+</Window>

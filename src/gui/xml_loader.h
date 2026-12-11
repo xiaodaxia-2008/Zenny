@@ -28,6 +28,16 @@ inline void applyAppLanguage(std::string_view languageSetting)
     }
 }
 
+inline std::string_view embeddedResource(std::string_view virtualPath)
+{
+    for (const auto &res : kEmbeddedResources) {
+        if (virtualPath == res.virtualPath) {
+            return {reinterpret_cast<const char *>(res.data), res.size};
+        }
+    }
+    return {};
+}
+
 inline void registerEmbeddedResources()
 {
     for (const auto &res : kEmbeddedResources) {

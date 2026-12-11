@@ -28,7 +28,9 @@ set(ZENNY_EMBEDDED_ASSETS
     "ui/settings/llm.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/llm.xml"
     "ui/settings/regex.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/regex.xml"
     "ui/settings/about.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/about.xml"
+    "ui/onboarding.xml|${PROJECT_SOURCE_DIR}/resources/ui/onboarding.xml"
     "i18n/strings.csv|${PROJECT_SOURCE_DIR}/resources/i18n/strings.csv"
+    "misc/config.json|${PROJECT_SOURCE_DIR}/resources/misc/config.json"
 )
 set(ZENNY_EMBEDDED_DECLS "")
 set(ZENNY_EMBEDDED_ENTRIES "")
@@ -79,6 +81,7 @@ add_executable(Zenny
     settings_page.cpp
     tray_controller.cpp
     theme_manager.cpp
+    onboarding_dialog.cpp
 )
 if(WIN32)
     set_target_properties(Zenny PROPERTIES WIN32_EXECUTABLE TRUE)

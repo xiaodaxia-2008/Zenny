@@ -5,6 +5,8 @@
 #include <httplib.h>
 #undef ERROR
 #include <agent_sdk.hpp>
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +14,9 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 #include <stdexcept>
+#include <string_view>
+#include <unordered_set>
+#include <vector>
 
 namespace zenny::core
 {
@@ -287,6 +292,144 @@ std::size_t utf8Length(std::string_view text)
         }
     }
     return count;
+}
+
+std::vector<std::string_view> utf8CodePoints(std::string_view text)
+{
+    std::vector<std::string_view> points;
+    for (std::size_t index = 0; index < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[index]);
+        std::size_t length = 1;
+        if ((lead & 0xE0) == 0xC0) {
+            length = 2;
+        }
+        else if ((lead & 0xF0) == 0xE0) {
+            length = 3;
+        }
+        else if ((lead & 0xF8) == 0xF0) {
+            length = 4;
+        }
+        if (index + length > text.size()) {
+            length = 1;
+        }
+        points.push_back(text.substr(index, length));
+        index += length;
+    }
+    return points;
+}
+
+std::string lowerLatin(std::string_view word)
+{
+    std::string result{word};
+    for (auto &ch : result) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return result;
+}
+
+// The OCR context is only a terminology reference: keep the lines sharing a
+// term with the recognised text and drop everything else, so unrelated screen
+// content cannot be mistaken for text to process or for instructions.
+std::string trimContext(std::string_view text, std::string_view context)
+{
+    if (context.empty()) {
+        return {};
+    }
+    constexpr std::size_t kMaxContextLines = 16;
+    constexpr std::size_t kMaxContextBytes = 1200;
+
+    const auto textPoints = utf8CodePoints(text);
+    std::unordered_set<std::string> textBigrams;
+    for (std::size_t i = 0; i + 1 < textPoints.size(); ++i) {
+        if (static_cast<unsigned char>(textPoints[i][0]) < 0x80 ||
+            static_cast<unsigned char>(textPoints[i + 1][0]) < 0x80)
+        {
+            continue;
+        }
+        std::string bigram{textPoints[i]};
+        bigram += textPoints[i + 1];
+        textBigrams.insert(std::move(bigram));
+    }
+    std::unordered_set<std::string> textWords;
+    for (std::size_t i = 0; i < text.size();) {
+        if (!std::isalnum(static_cast<unsigned char>(text[i]))) {
+            ++i;
+            continue;
+        }
+        std::size_t end = i;
+        while (end < text.size() &&
+               std::isalnum(static_cast<unsigned char>(text[end])))
+        {
+            ++end;
+        }
+        if (end - i >= 3) {
+            textWords.insert(lowerLatin(text.substr(i, end - i)));
+        }
+        i = end;
+    }
+
+    const auto isRelevant = [&](std::string_view line) {
+        const auto linePoints = utf8CodePoints(line);
+        for (std::size_t i = 0; i + 1 < linePoints.size(); ++i) {
+            if (static_cast<unsigned char>(linePoints[i][0]) < 0x80 ||
+                static_cast<unsigned char>(linePoints[i + 1][0]) < 0x80)
+            {
+                continue;
+            }
+            std::string bigram{linePoints[i]};
+            bigram += linePoints[i + 1];
+            if (textBigrams.contains(bigram)) {
+                return true;
+            }
+        }
+        for (std::size_t i = 0; i < line.size();) {
+            if (!std::isalnum(static_cast<unsigned char>(line[i]))) {
+                ++i;
+                continue;
+            }
+            std::size_t end = i;
+            while (end < line.size() &&
+                   std::isalnum(static_cast<unsigned char>(line[end])))
+            {
+                ++end;
+            }
+            if (end - i >= 3 &&
+                textWords.contains(lowerLatin(line.substr(i, end - i))))
+            {
+                return true;
+            }
+            i = end;
+        }
+        return false;
+    };
+
+    std::string result;
+    std::size_t lines = 0;
+    std::size_t index = 0;
+    while (index < context.size()) {
+        const auto end = context.find('\n', index);
+        auto line = context.substr(index, end == std::string_view::npos
+                                              ? std::string_view::npos
+                                              : end - index);
+        index = end == std::string_view::npos ? context.size() : end + 1;
+
+        std::string trimmed{line};
+        trimWhitespace(trimmed);
+        if (trimmed.empty() || !isRelevant(trimmed)) {
+            continue;
+        }
+        if (lines == kMaxContextLines ||
+            result.size() + trimmed.size() + 1 > kMaxContextBytes)
+        {
+            break;
+        }
+        if (!result.empty()) {
+            result += '\n';
+        }
+        result += trimmed;
+        ++lines;
+    }
+    return result;
 }
 
 std::string summarizeToolArgs(const std::string &toolName,
@@ -594,9 +737,10 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
     if (config.endpoint.empty() || config.model.empty()) {
         return std::unexpected("LLM endpoint or model is not configured");
     }
+    const auto trimmedContext = trimContext(text, context);
     auto prompt = [&](std::string value) {
         replaceAll(value, "{{input}}", text);
-        replaceAll(value, "{{context}}", context);
+        replaceAll(value, "{{context}}", trimmedContext);
         replaceAll(value, "{{hotwords}}", hotwords);
         return value;
     };

@@ -161,3 +161,16 @@ settings.about.framework,界面框架,UI Framework
 tray.show,显示主窗口,Show Window
 tray.hide,隐藏到托盘,Hide to Tray
 tray.quit,退出 Zenny,Quit Zenny
+onboarding.title,首次设置,First-time Setup
+onboarding.heading,欢迎使用 Zenny,Welcome to Zenny
+onboarding.desc,首次启动需要完成以下设置：下载语音识别模型（必需），并可按需填写大语言模型 API Key。,Finish the setup below: download the speech recognition model (required) and optionally enter an LLM API key.
+onboarding.asr_title,语音识别模型（必需）,Speech recognition model (required)
+onboarding.asr_desc,默认模型为 SenseVoice（多语言、离线）。下载完成后才能继续。,The default model is SenseVoice (multilingual and offline). Download it to continue.
+onboarding.download_model,下载 {0},Download {0}
+onboarding.llm_title,大语言模型 API Key（可选）,LLM API Key (optional)
+onboarding.llm_desc,选择服务商并按需填写 API Key；选择自定义服务商时可编辑 API 端点。,Choose a provider and enter an API key as needed; a custom provider can set its API endpoint.
+onboarding.llm_optional_note,说明：使用本地模型（如 llama.cpp）时通常不需要 API Key；使用云服务时请填写对应 Key。,Note: local models (e.g. llama.cpp) usually do not need an API key; cloud providers require one.
+onboarding.quit,退出,Quit
+onboarding.finish,完成,Finish
+onboarding.error_save,保存配置失败：{0},Failed to save the configuration: {0}
+onboarding.error_endpoint,请填写有效的 API 端点（以 http:// 或 https:// 开头）,Enter a valid API endpoint (starting with http:// or https://)

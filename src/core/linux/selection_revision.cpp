@@ -30,34 +30,12 @@ bool waylandSession()
     return display && *display;
 }
 
-Window topLevel(Display *display, Window window)
-{
-    const Window root = DefaultRootWindow(display);
-    while (window != None && window != root) {
-        Window rootReturn = None, parent = None, *children = nullptr;
-        unsigned int count = 0;
-        if (!XQueryTree(display, window, &rootReturn, &parent, &children,
-                        &count))
-        {
-            return None;
-        }
-        if (children) {
-            XFree(children);
-        }
-        if (parent == root) {
-            return window;
-        }
-        window = parent;
-    }
-    return None;
-}
-
-std::expected<std::string, std::string>
-readSelection(Display *display, Window requestor, Window focus)
+std::expected<std::string, std::string> readSelection(Display *display,
+                                                      Window requestor)
 {
     const Window owner = XGetSelectionOwner(display, XA_PRIMARY);
-    if (owner == None || topLevel(display, owner) != topLevel(display, focus)) {
-        return std::unexpected("No selected text in the focused window");
+    if (owner == None) {
+        return std::unexpected("No X11 PRIMARY selection is available");
     }
     const Atom utf8 = XInternAtom(display, "UTF8_STRING", False);
     const Atom property =
@@ -169,6 +147,12 @@ std::expected<void, std::string> reviseActiveSelection(
     if (waylandSession()) {
         return reviseSelectionWithAtspi(revise, options);
     }
+    bool revisionStarted = false;
+    auto atspiResult =
+        reviseSelectionWithAtspi(revise, options, &revisionStarted);
+    if (atspiResult || revisionStarted) {
+        return atspiResult;
+    }
     DisplayPtr display(XOpenDisplay(nullptr), XCloseDisplay);
     if (!display) {
         return std::unexpected("Cannot open X11 display");
@@ -200,7 +184,7 @@ std::expected<void, std::string> reviseActiveSelection(
     }
     const Window requestor = XCreateSimpleWindow(
         display.get(), DefaultRootWindow(display.get()), 0, 0, 1, 1, 0, 0, 0);
-    auto selection = readSelection(display.get(), requestor, focus);
+    auto selection = readSelection(display.get(), requestor);
     if (!selection) {
         return std::unexpected(selection.error());
     }
@@ -223,7 +207,7 @@ std::expected<void, std::string> reviseActiveSelection(
     if (currentFocus != focus || hasInputEvents(display.get(), opcode)) {
         return std::unexpected("Target or input changed during revision");
     }
-    auto current = readSelection(display.get(), requestor, focus);
+    auto current = readSelection(display.get(), requestor);
     XGetInputFocus(display.get(), &currentFocus, &revert);
     if (!current || *current != *selection || currentFocus != focus ||
         hasInputEvents(display.get(), opcode))

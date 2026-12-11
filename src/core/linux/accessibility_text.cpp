@@ -428,8 +428,11 @@ std::expected<void, std::string> sendEnterWithAtspi()
 std::expected<void, std::string> reviseSelectionWithAtspi(
     const std::function<
         std::expected<std::string, std::string>(std::string_view)> &revise,
-    TextOutputOptions options)
+    TextOutputOptions options, bool *revisionStarted)
 {
+    if (revisionStarted) {
+        *revisionStarted = false;
+    }
     if (!revise) {
         return std::unexpected("No revision handler");
     }
@@ -458,6 +461,9 @@ std::expected<void, std::string> reviseSelectionWithAtspi(
     const std::string original = selected.get();
     lock.unlock();
 
+    if (revisionStarted) {
+        *revisionStarted = true;
+    }
     auto revised = revise(original);
     if (!revised) {
         return std::unexpected(revised.error());

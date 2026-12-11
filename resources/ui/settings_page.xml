@@ -1,7 +1,7 @@
 <VBox Spacing="0">
   <Widget Name="SettingRow" Label="">
     <HBox Spacing="12">
-      <Label Text="{Label}" Width="140" Slot.VAlign="Center"/>
+      <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
       <Children/>
     </HBox>
   </Widget>
@@ -14,8 +14,7 @@
     <Button Text="@settings.save" Style="Primary" OnClicked="settings.save"/>
   </HBox>
   <Separator/>
-  <ScrollBox Slot.Fill="1">
-    <VBox Spacing="16" Slot.Padding="20,16,20,20">
+  <VBox Slot.Fill="1" Spacing="16" Slot.Padding="20,16,20,20">
       <Border Name="themeCard" Padding="18,16,18,16" CornerRadius="10">
         <VBox Spacing="10">
           <Label Text="@settings.theme.section" TextSize="15"/>
@@ -109,17 +108,17 @@
         </VBox>
       </Border>
 
-      <Border Name="regexCard" Padding="18,16,18,16" CornerRadius="10">
-        <VBox Spacing="10">
+      <Border Name="regexCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="1">
+        <VBox Spacing="10" Slot.Fill="1">
           <Label Text="@settings.regex.section" TextSize="15"/>
           <Separator/>
           <Label Text="@settings.regex.hint" TextSize="12" Wrap="true"/>
-          <TextEditor Name="regexEditor" Wrap="true" Height="110" Placeholder="[Cc]\s*加\s*加 => C++"/>
+          <TextEditor Name="regexEditor" Wrap="true" MinHeight="55" Slot.Fill="1" Placeholder="[Cc]\s*加\s*加 => C++"/>
         </VBox>
       </Border>
 
-      <Border Name="llmCard" Padding="18,16,18,16" CornerRadius="10">
-        <VBox Spacing="10">
+      <Border Name="llmCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="2.5">
+        <VBox Spacing="10" Slot.Fill="1">
           <Label Text="@settings.llm.section" TextSize="15"/>
           <Separator/>
           <SettingRow Label="@settings.llm.provider">
@@ -138,27 +137,27 @@
             </HBox>
           </SettingRow>
           <Label Text="@settings.llm.system_prompt" TextSize="13"/>
-          <TextEditor Name="llmSystemPromptEditor" Wrap="true" Height="90"/>
+          <TextEditor Name="llmSystemPromptEditor" Wrap="true" MinHeight="55" Slot.Fill="1"/>
           <Label Text="@settings.llm.user_prompt" TextSize="13"/>
-          <TextEditor Name="llmUserPromptEditor" Wrap="true" Height="70"/>
+          <TextEditor Name="llmUserPromptEditor" Wrap="true" MinHeight="55" Slot.Fill="1"/>
         </VBox>
       </Border>
 
-      <Border Name="speechCard" Padding="18,16,18,16" CornerRadius="10">
-        <VBox Spacing="10">
+      <Border Name="speechCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="1">
+        <VBox Spacing="10" Slot.Fill="1">
           <Label Text="@settings.speech.section" TextSize="15"/>
           <Separator/>
           <SettingRow Label="@settings.speech.asr_model">
             <ComboBox Name="asrCombo" Slot.Fill="1"/>
           </SettingRow>
           <HBox Spacing="12">
-            <Label Text="" Width="140"/>
+            <Label Text="" Width="165"/>
             <Label Name="asrInstallStatus" Text="" TextSize="12" Slot.VAlign="Center"/>
             <Spacer Slot.Fill="1"/>
             <Button Name="downloadAsrBtn" Text="@settings.speech.download" Style="Flat" OnClicked="settings.download_asr"/>
           </HBox>
           <Label Text="@settings.speech.hotwords" TextSize="13"/>
-          <TextEditor Name="hotwordsEditor" Wrap="true" Height="80" Placeholder="@settings.speech.hotwords_ph"/>
+          <TextEditor Name="hotwordsEditor" Wrap="true" MinHeight="100" Slot.Fill="1" Placeholder="@settings.speech.hotwords_ph"/>
           <SettingRow Label="@settings.speech.tts_provider">
             <ComboBox Name="ttsProviderCombo" Slot.Fill="1"/>
           </SettingRow>
@@ -180,12 +179,12 @@
           <Label Text="@settings.overlay.section" TextSize="15"/>
           <Separator/>
           <HBox Spacing="12">
-            <Label Text="@settings.overlay.opacity" Width="140" Slot.VAlign="Center"/>
+            <Label Text="@settings.overlay.opacity" Width="165" Slot.VAlign="Center"/>
             <Slider Name="opacitySlider" Min="0.2" Max="1.0" Step="0.05" Slot.Fill="1"/>
             <Label Name="opacityValueLabel" Text="80%" Width="48" Slot.VAlign="Center"/>
           </HBox>
           <SettingRow Label="@settings.overlay.paste_delay">
-            <TextInput Name="pasteDelayInput" Placeholder="200" Slot.Fill="1"/>
+            <TextInput Name="pasteDelayInput" Placeholder="200 (0-5000)" Slot.Fill="1"/>
           </SettingRow>
           <CheckBox Name="useClipboardCheck" Text="@settings.overlay.use_clipboard" Style="Switch"/>
           <CheckBox Name="copyClipboardCheck" Text="@settings.overlay.copy_clipboard" Style="Switch"/>
@@ -216,6 +215,5 @@
           </SettingRow>
         </VBox>
       </Border>
-    </VBox>
-  </ScrollBox>
+  </VBox>
 </VBox>

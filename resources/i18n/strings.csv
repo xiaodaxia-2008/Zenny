@@ -142,7 +142,7 @@ settings.overlay.use_clipboard,使用剪贴板粘贴输出文本,Paste output vi
 settings.overlay.copy_clipboard,同时复制到剪贴板,Also copy result to clipboard
 settings.overlay.restore_clipboard,粘贴后恢复原剪贴板内容,Restore clipboard after pasting
 settings.overlay.ocr_english_only,OCR 上下文仅提取英文单词,Extract English words only from OCR context
-settings.overlay.paste_delay,粘贴前延迟 (毫秒 0-5000),Paste delay (ms 0-5000)
+settings.overlay.paste_delay,粘贴前延迟 (ms),Paste Delay (ms)
 settings.overlay.paste_delay_invalid,粘贴延迟必须是 0 到 5000 之间的整数,Paste delay must be an integer between 0 and 5000
 settings.overlay.copy_clipboard,识别结果同时复制到剪贴板,Copy recognition result to clipboard
 settings.overlay.start_minimized,启动时最小化到系统托盘,Start minimized to system tray

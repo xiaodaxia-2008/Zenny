@@ -3,6 +3,7 @@
 #include <httplib.h>
 #undef ERROR
 #include <agent_sdk.hpp>
+#include <iostream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -362,16 +363,21 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
         return value;
     };
     try {
+        const auto resolvedSystemPrompt = prompt(config.systemPrompt);
+        const auto resolvedUserPrompt = prompt(config.userPrompt);
+        std::cout << "[llm] Model: " << config.model << "\n[llm] Context: "
+                  << (context.empty() ? std::string("(empty)") : context)
+                  << "\n[llm] System prompt: " << resolvedSystemPrompt
+                  << "\n[llm] User prompt: " << resolvedUserPrompt << std::endl;
         nlohmann::json payload = {
             {"model", config.model},
             {"stream", false},
             {"temperature", 0.1},
             {"reasoning_effort", "low"},
-            {"messages", nlohmann::json::array(
-                             {{{"role", "system"},
-                               {"content", prompt(config.systemPrompt)}},
-                              {{"role", "user"},
-                               {"content", prompt(config.userPrompt)}}})}};
+            {"messages",
+             nlohmann::json::array(
+                 {{{"role", "system"}, {"content", resolvedSystemPrompt}},
+                  {{"role", "user"}, {"content", resolvedUserPrompt}}})}};
         if (config.managedLocalService) {
             payload["chat_template_kwargs"] = {{"enable_thinking", false}};
         }
@@ -416,6 +422,7 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
             result = result.substr(1, result.size() - 2);
             trimWhitespace(result);
         }
+        std::cout << "[llm] Response: " << result << std::endl;
         LlmOutput output{std::move(result), std::nullopt};
         if (auto it = document.find("usage");
             it != document.end() && it->is_object())

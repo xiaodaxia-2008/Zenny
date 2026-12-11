@@ -774,11 +774,26 @@ int zenny::core::runService(const ServiceOptions &options,
                             onStage("Reading focused input context...");
                         }
                         try {
-                            auto image = zenny::core::captureContextWindow();
-                            if (!image) {
-                                throw std::runtime_error(image.error());
+                            if (auto uiaText =
+                                    zenny::core::readContextWindowText();
+                                uiaText && !uiaText->empty())
+                            {
+                                context = std::move(*uiaText);
+                                std::cout << "[context] UIA extracted "
+                                          << context.size() << " bytes"
+                                          << std::endl;
                             }
-                            context = recognizeImage(*image).text;
+                            else {
+                                auto image =
+                                    zenny::core::captureContextWindow();
+                                if (!image) {
+                                    throw std::runtime_error(image.error());
+                                }
+                                context = recognizeImage(*image).text;
+                                std::cout << "[context] OCR fallback extracted "
+                                          << context.size() << " bytes"
+                                          << std::endl;
+                            }
                             if (settings.value("ocrEnglishWordsOnly", false)) {
                                 context =
                                     zenny::core::extractEnglishWords(context);

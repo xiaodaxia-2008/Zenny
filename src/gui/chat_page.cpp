@@ -194,7 +194,6 @@ void ChatPage::appendMessageBubble(const std::string &role,
     Rborder_set_padding(card, 14.0f, 10.0f, 14.0f, 10.0f);
     Rborder_set_corner_radius(card, kBubbleCornerRadius, kBubbleCornerRadius,
                               kBubbleCornerRadius, kBubbleCornerRadius);
-    Rwidget_set_max_size(card, 720.0f, -1.0f);
 
     const bool isUser = (role == "user");
     if (isError) {
@@ -228,10 +227,11 @@ void ChatPage::appendMessageBubble(const std::string &role,
         Rlabel_set_markdown(bodyLabel, R_TRUE);
     }
     Rwidget_add_child(contentBox, bodyLabel);
+    Rslot_set_halign(bodyLabel, R_HALIGN_FILL);
 
     Rwidget_add_child(card, contentBox);
     Rwidget_add_child(m_messagesBox, card);
-    Rslot_set_halign(card, isUser ? R_HALIGN_RIGHT : R_HALIGN_LEFT);
+    Rslot_set_halign(card, R_HALIGN_FILL);
 
     Rscroll_box_scroll_to_end(m_scrollBox);
 }

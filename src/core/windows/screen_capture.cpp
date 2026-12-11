@@ -1,8 +1,12 @@
 #include "../screen_capture.h"
+#include <UIAutomation.h>
 #include <algorithm>
 #include <cstring>
+#include <deque>
 #include <memory>
+#include <oleauto.h>
 #include <type_traits>
+#include <unordered_set>
 #include <windows.h>
 
 namespace zenny::core
@@ -93,5 +97,242 @@ std::expected<std::vector<std::uint8_t>, std::string> captureContextWindow()
                 sizeof(info.bmiHeader));
     std::memcpy(result.data() + file.bfOffBits, pixels, pixelSize);
     return result;
+}
+
+namespace
+{
+struct ComRelease
+{
+    void operator()(IUnknown *ptr) const
+    {
+        if (ptr) {
+            ptr->Release();
+        }
+    }
+};
+
+template <typename T>
+using ComPtr = std::unique_ptr<T, ComRelease>;
+
+std::string bstrToUtf8(BSTR bstr)
+{
+    if (!bstr) {
+        return {};
+    }
+    const UINT wideLen = SysStringLen(bstr);
+    if (wideLen == 0) {
+        return {};
+    }
+    const int needed =
+        WideCharToMultiByte(CP_UTF8, 0, bstr, static_cast<int>(wideLen),
+                            nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) {
+        return {};
+    }
+    std::string utf8(static_cast<std::size_t>(needed), '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, bstr, static_cast<int>(wideLen),
+                            utf8.data(), needed, nullptr, nullptr) <= 0)
+    {
+        return {};
+    }
+    return utf8;
+}
+
+std::string trimAsciiWhitespace(std::string_view sv)
+{
+    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' ||
+                           sv.front() == '\r' || sv.front() == '\n'))
+    {
+        sv.remove_prefix(1);
+    }
+    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' ||
+                           sv.back() == '\r' || sv.back() == '\n'))
+    {
+        sv.remove_suffix(1);
+    }
+    return std::string(sv);
+}
+} // namespace
+
+std::expected<std::string, std::string> readContextWindowText()
+{
+    const HRESULT initHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool needUninit = (initHr == S_OK || initHr == S_FALSE);
+    if (FAILED(initHr) && initHr != RPC_E_CHANGED_MODE) {
+        return std::unexpected("cannot initialize COM for UIA");
+    }
+
+    struct ComScope
+    {
+        bool uninit = false;
+
+        ~ComScope()
+        {
+            if (uninit) {
+                CoUninitialize();
+            }
+        }
+    } comScope{needUninit};
+
+    IUIAutomation *rawUia = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr,
+                                CLSCTX_INPROC_SERVER, IID_IUIAutomation,
+                                reinterpret_cast<void **>(&rawUia))) ||
+        !rawUia)
+    {
+        return std::unexpected("cannot create IUIAutomation instance");
+    }
+    ComPtr<IUIAutomation> uia(rawUia);
+
+    HWND targetHwnd = GetForegroundWindow();
+    if (!targetHwnd) {
+        POINT point{};
+        if (GetCursorPos(&point)) {
+            targetHwnd = GetAncestor(WindowFromPoint(point), GA_ROOT);
+        }
+    }
+    if (!targetHwnd) {
+        return std::unexpected("no foreground window for UIA");
+    }
+
+    IUIAutomationElement *rawRoot = nullptr;
+    if (FAILED(uia->ElementFromHandle(targetHwnd, &rawRoot)) || !rawRoot) {
+        return std::unexpected("cannot resolve UIA root element");
+    }
+    ComPtr<IUIAutomationElement> root(rawRoot);
+
+    IUIAutomationCondition *rawTrueCond = nullptr;
+    if (FAILED(uia->CreateTrueCondition(&rawTrueCond)) || !rawTrueCond) {
+        return std::unexpected("cannot create UIA condition");
+    }
+    ComPtr<IUIAutomationCondition> trueCond(rawTrueCond);
+
+    IUIAutomationTreeWalker *rawWalker = nullptr;
+    if (FAILED(uia->get_ControlViewWalker(&rawWalker)) || !rawWalker) {
+        return std::unexpected("cannot get UIA control view walker");
+    }
+    ComPtr<IUIAutomationTreeWalker> walker(rawWalker);
+
+    struct QueueItem
+    {
+        ComPtr<IUIAutomationElement> elem;
+        int depth = 0;
+    };
+
+    std::deque<QueueItem> queue;
+    queue.push_back({std::move(root), 0});
+
+    std::string collected;
+    std::unordered_set<std::string> seen;
+    constexpr int kMaxNodes = 350;
+    constexpr int kMaxDepth = 12;
+    constexpr std::size_t kMaxBytes = 12000;
+    int visited = 0;
+
+    const auto appendText = [&](std::string text) {
+        text = trimAsciiWhitespace(text);
+        if (text.empty()) {
+            return;
+        }
+        if (!seen.insert(text).second) {
+            return;
+        }
+        if (!collected.empty()) {
+            collected += '\n';
+        }
+        if (collected.size() + text.size() > kMaxBytes) {
+            collected.append(text, 0, kMaxBytes - collected.size());
+        }
+        else {
+            collected += text;
+        }
+    };
+
+    while (!queue.empty() && visited < kMaxNodes &&
+           collected.size() < kMaxBytes)
+    {
+        auto current = std::move(queue.front());
+        queue.pop_front();
+        ++visited;
+
+        IUnknown *rawTextUnk = nullptr;
+        if (SUCCEEDED(current.elem->GetCurrentPattern(UIA_TextPatternId,
+                                                      &rawTextUnk)) &&
+            rawTextUnk)
+        {
+            ComPtr<IUnknown> unk(rawTextUnk);
+            IUIAutomationTextPattern *rawTextPat = nullptr;
+            if (SUCCEEDED(unk->QueryInterface(
+                    IID_IUIAutomationTextPattern,
+                    reinterpret_cast<void **>(&rawTextPat))) &&
+                rawTextPat)
+            {
+                ComPtr<IUIAutomationTextPattern> textPat(rawTextPat);
+                IUIAutomationTextRange *rawRange = nullptr;
+                if (SUCCEEDED(textPat->get_DocumentRange(&rawRange)) &&
+                    rawRange)
+                {
+                    ComPtr<IUIAutomationTextRange> range(rawRange);
+                    BSTR bstr = nullptr;
+                    if (SUCCEEDED(range->GetText(4000, &bstr)) && bstr) {
+                        appendText(bstrToUtf8(bstr));
+                        SysFreeString(bstr);
+                    }
+                }
+            }
+        }
+
+        IUnknown *rawValUnk = nullptr;
+        if (SUCCEEDED(current.elem->GetCurrentPattern(UIA_ValuePatternId,
+                                                      &rawValUnk)) &&
+            rawValUnk)
+        {
+            ComPtr<IUnknown> unk(rawValUnk);
+            IUIAutomationValuePattern *rawValPat = nullptr;
+            if (SUCCEEDED(unk->QueryInterface(
+                    IID_IUIAutomationValuePattern,
+                    reinterpret_cast<void **>(&rawValPat))) &&
+                rawValPat)
+            {
+                ComPtr<IUIAutomationValuePattern> valPat(rawValPat);
+                BSTR bstr = nullptr;
+                if (SUCCEEDED(valPat->get_CurrentValue(&bstr)) && bstr) {
+                    appendText(bstrToUtf8(bstr));
+                    SysFreeString(bstr);
+                }
+            }
+        }
+
+        BSTR nameBstr = nullptr;
+        if (SUCCEEDED(current.elem->get_CurrentName(&nameBstr)) && nameBstr) {
+            appendText(bstrToUtf8(nameBstr));
+            SysFreeString(nameBstr);
+        }
+
+        if (current.depth < kMaxDepth &&
+            visited + static_cast<int>(queue.size()) < kMaxNodes)
+        {
+            IUIAutomationElement *rawChild = nullptr;
+            if (SUCCEEDED(walker->GetFirstChildElement(current.elem.get(),
+                                                       &rawChild)) &&
+                rawChild)
+            {
+                ComPtr<IUIAutomationElement> child(rawChild);
+                while (child &&
+                       visited + static_cast<int>(queue.size()) < kMaxNodes)
+                {
+                    IUIAutomationElement *rawNext = nullptr;
+                    (void)walker->GetNextSiblingElement(child.get(), &rawNext);
+                    queue.push_back({std::move(child), current.depth + 1});
+                    child.reset(rawNext);
+                }
+            }
+        }
+    }
+
+    if (collected.size() < 4) {
+        return std::unexpected("UIA returned insufficient text");
+    }
+    return collected;
 }
 } // namespace zenny::core

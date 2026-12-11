@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Zenny
+GenericName=Voice Input
+Comment=Local speech recognition and voice input
+Exec=Zenny
+Icon=zenny
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupNotify=true
+StartupWMClass=Zenny

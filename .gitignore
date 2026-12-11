@@ -7,6 +7,7 @@ Zenny-*.exe
 vcpkg_installed/
 *.bz2
 *.tar
+*.tar.gz
 *.deb
 *.lib
 third_parties/opencv/

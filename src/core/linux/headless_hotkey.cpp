@@ -1,4 +1,5 @@
 #include "../desktop_hotkey.h"
+#include "desktop_hotkey_backends.h"
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
 #include <X11/keysym.h>
@@ -341,7 +342,7 @@ public:
     }
 };
 
-std::unique_ptr<DesktopHotkey> createDesktopHotkey()
+std::unique_ptr<DesktopHotkey> createX11Hotkey()
 {
     return std::make_unique<X11Hotkey>();
 }

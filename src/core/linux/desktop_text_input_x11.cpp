@@ -1,4 +1,5 @@
 #include "../desktop_text_input.h"
+#include "desktop_text_input_backends.h"
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -319,20 +320,14 @@ Clipboard &clipboard()
 }
 } // namespace
 
-Result outputTextToActiveWindow(std::string_view text,
-                                TextOutputOptions options)
+Result outputTextWithX11(std::string_view text, TextOutputOptions options)
 {
     return clipboard().output(std::string(text), options, 0);
 }
 
-Result typeTextToActiveWindow(std::string_view text)
-{
-    return outputTextToActiveWindow(text, {});
-}
-
-Result replaceStreamedTextInActiveWindow(std::string_view previous,
-                                         std::string_view next,
-                                         TextOutputOptions options)
+Result replaceStreamedTextWithX11(std::string_view previous,
+                                  std::string_view next,
+                                  TextOutputOptions options)
 {
     size_t count = 0;
     for (unsigned char c : previous) {
@@ -343,7 +338,7 @@ Result replaceStreamedTextInActiveWindow(std::string_view previous,
     return clipboard().output(std::string(next), options, count);
 }
 
-Result sendEnterKeyToActiveWindow()
+Result sendEnterWithX11()
 {
     return clipboard().enter();
 }

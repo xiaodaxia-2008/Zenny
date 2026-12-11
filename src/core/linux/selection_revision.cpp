@@ -1,4 +1,5 @@
 #include "../selection_revision.h"
+#include "selection_revision_backends.h"
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -7,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <thread>
 
@@ -16,6 +18,17 @@ namespace
 {
 using DisplayPtr = std::unique_ptr<Display, decltype(&XCloseDisplay)>;
 using namespace std::chrono_literals;
+
+bool waylandSession()
+{
+    if (const char *session = std::getenv("XDG_SESSION_TYPE")) {
+        if (std::string_view(session) == "wayland") {
+            return true;
+        }
+    }
+    const char *display = std::getenv("WAYLAND_DISPLAY");
+    return display && *display;
+}
 
 Window topLevel(Display *display, Window window)
 {
@@ -152,6 +165,9 @@ std::expected<void, std::string> reviseActiveSelection(
 {
     if (!revise) {
         return std::unexpected("No revision handler");
+    }
+    if (waylandSession()) {
+        return reviseSelectionWithAtspi(revise, options);
     }
     DisplayPtr display(XOpenDisplay(nullptr), XCloseDisplay);
     if (!display) {

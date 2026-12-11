@@ -5,6 +5,7 @@
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/shape.h>
 #include <cairo/cairo-xcb.h>
+#include <gio/gio.h>
 #include <pango/pangocairo.h>
 
 #include <algorithm>
@@ -30,6 +31,109 @@ constexpr std::uint16_t kOverlayWidth = 340;
 constexpr std::uint16_t kOverlayHeight = 64;
 constexpr int kOverlayRadius = 14;
 constexpr std::uint16_t kBottomMargin = 32;
+
+bool waylandSession()
+{
+    if (const char *session = std::getenv("XDG_SESSION_TYPE")) {
+        if (std::string_view(session) == "wayland") {
+            return true;
+        }
+    }
+    const char *display = std::getenv("WAYLAND_DISPLAY");
+    return display && *display;
+}
+
+class WaylandNotificationOverlay final : public VoiceOverlay
+{
+public:
+    explicit WaylandNotificationOverlay(GDBusConnection *connection)
+        : m_connection(connection)
+    {
+    }
+
+    ~WaylandNotificationOverlay() override
+    {
+        hide();
+        g_object_unref(m_connection);
+    }
+
+    void show(const OverlayContent &content) override
+    {
+        std::lock_guard lock(m_mutex);
+        m_content = content;
+        notify(0);
+    }
+
+    void hideAfter(int milliseconds) override
+    {
+        std::lock_guard lock(m_mutex);
+        if (milliseconds <= 0) {
+            close();
+        }
+        else {
+            notify(milliseconds);
+        }
+    }
+
+    void hide() override
+    {
+        std::lock_guard lock(m_mutex);
+        close();
+    }
+
+private:
+    void notify(int timeout)
+    {
+        GVariantBuilder actions;
+        g_variant_builder_init(&actions, G_VARIANT_TYPE("as"));
+        GVariantBuilder hints;
+        g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&hints, "{sv}", "transient",
+                              g_variant_new_boolean(TRUE));
+        g_variant_builder_add(&hints, "{sv}", "urgency", g_variant_new_byte(0));
+        const std::string summary =
+            m_content.title.empty() ? "Zenny" : "Zenny " + m_content.title;
+        GError *error = nullptr;
+        GVariant *reply = g_dbus_connection_call_sync(
+            m_connection, "org.freedesktop.Notifications",
+            "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+            "Notify",
+            g_variant_new("(susss@as@a{sv}i)", "Zenny", m_id, "",
+                          summary.c_str(), m_content.detail.c_str(),
+                          g_variant_builder_end(&actions),
+                          g_variant_builder_end(&hints), timeout),
+            G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 1000, nullptr,
+            &error);
+        if (reply) {
+            g_variant_get(reply, "(u)", &m_id);
+            g_variant_unref(reply);
+        }
+        g_clear_error(&error);
+    }
+
+    void close()
+    {
+        if (!m_id) {
+            return;
+        }
+        GError *error = nullptr;
+        GVariant *reply = g_dbus_connection_call_sync(
+            m_connection, "org.freedesktop.Notifications",
+            "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+            "CloseNotification", g_variant_new("(u)", m_id), nullptr,
+            G_DBUS_CALL_FLAGS_NONE, 1000, nullptr, &error);
+        if (reply) {
+            g_variant_unref(reply);
+        }
+        g_clear_error(&error);
+        m_id = 0;
+    }
+
+    GDBusConnection *m_connection;
+    std::mutex m_mutex;
+    OverlayContent m_content;
+    std::uint32_t m_id = 0;
+};
 
 class XcbVoiceOverlay final : public VoiceOverlay
 {
@@ -400,6 +504,15 @@ private:
 
 std::unique_ptr<VoiceOverlay> createVoiceOverlay()
 {
+    if (waylandSession()) {
+        GError *error = nullptr;
+        auto *connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &error);
+        g_clear_error(&error);
+        if (connection) {
+            return std::make_unique<WaylandNotificationOverlay>(connection);
+        }
+        return {};
+    }
     int screenNumber = 0;
     xcb_connection_t *connection = xcb_connect(nullptr, &screenNumber);
     if (!connection || xcb_connection_has_error(connection)) {

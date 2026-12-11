@@ -105,3 +105,10 @@ target_compile_definitions(Zenny PRIVATE
     ZENNY_GUI_VERSION="${PROJECT_VERSION}")
 install(TARGETS Zenny
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
+if(UNIX AND NOT APPLE)
+    install(FILES "${PROJECT_SOURCE_DIR}/resources/linux/zenny.desktop"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT Runtime)
+    install(FILES "${PROJECT_SOURCE_DIR}/src/cli/icon.ico"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/pixmaps
+        RENAME zenny.ico COMPONENT Runtime)
+endif()

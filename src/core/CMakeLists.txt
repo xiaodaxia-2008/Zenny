@@ -125,7 +125,8 @@ elseif(UNIX)
     pkg_check_modules(XRANDR REQUIRED IMPORTED_TARGET xrandr)
     pkg_check_modules(XINPUT REQUIRED IMPORTED_TARGET xi)
     pkg_check_modules(XEXT REQUIRED IMPORTED_TARGET xext)
-    target_link_libraries(zenny_core PUBLIC PkgConfig::XCB PkgConfig::PANGOCAIRO PkgConfig::XRANDR PkgConfig::XINPUT PkgConfig::XEXT)
+    pkg_check_modules(ATSPI REQUIRED IMPORTED_TARGET atspi-2 gobject-2.0)
+    target_link_libraries(zenny_core PUBLIC PkgConfig::XCB PkgConfig::PANGOCAIRO PkgConfig::XRANDR PkgConfig::XINPUT PkgConfig::XEXT PkgConfig::ATSPI)
     find_package(X11 QUIET)
     find_library(ZENNY_XTST_LIBRARY NAMES Xtst libXtst.so.6)
     if(X11_FOUND AND X11_X11_LIB AND ZENNY_XTST_LIBRARY)
@@ -149,6 +150,10 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/voice_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/screen_capture.cpp
         ${ZENNY_CORE_PLATFORM}/tls_roots.cpp)
+endif()
+
+if(ZENNY_CORE_PLATFORM STREQUAL "linux")
+    target_sources(zenny_core PRIVATE linux/accessibility_text.cpp)
 endif()
 
 if(NOT ZENNY_CORE_PLATFORM STREQUAL "linux")

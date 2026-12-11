@@ -82,7 +82,15 @@ add_executable(Zenny
     tray_controller.cpp
     theme_manager.cpp
     onboarding_dialog.cpp
+    window_appearance.cpp
 )
+if(WIN32)
+    target_sources(Zenny PRIVATE windows/window_appearance.cpp windows/single_instance.cpp)
+elseif(APPLE)
+    target_sources(Zenny PRIVATE macos/window_appearance.cpp macos/single_instance.cpp)
+elseif(UNIX)
+    target_sources(Zenny PRIVATE linux/window_appearance.cpp linux/single_instance.cpp)
+endif()
 if(WIN32)
     set_target_properties(Zenny PROPERTIES WIN32_EXECUTABLE TRUE)
     if(MSVC)

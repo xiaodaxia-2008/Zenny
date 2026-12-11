@@ -162,8 +162,4 @@ std::expected<std::vector<std::uint8_t>, std::string> captureContextWindow()
     return bmp;
 }
 
-std::expected<std::string, std::string> readContextWindowText()
-{
-    return std::unexpected("UIA context text is not supported on Linux");
-}
 } // namespace zenny::core

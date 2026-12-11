@@ -266,6 +266,9 @@ private:
                 return std::unexpected("Cannot own X11 clipboard");
             }
         }
+        if (options.replaceSelection && !key(XK_BackSpace)) {
+            return std::unexpected("Cannot replace selected text");
+        }
         for (size_t i = 0; i < erase; ++i) {
             if (!key(XK_BackSpace)) {
                 return std::unexpected("Cannot send Backspace");

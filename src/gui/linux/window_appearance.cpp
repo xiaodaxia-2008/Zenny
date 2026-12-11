@@ -1,0 +1,101 @@
+#include "../window_appearance.h"
+
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/extensions/shape.h>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace zenny::gui
+{
+void setNativeWindowIcon(Rid window, const unsigned char *pixels, int width,
+                         int height)
+{
+    RNativeWindow native{};
+    if (!Rwindow_get_native_handle(window, &native) ||
+        native.system != R_WINDOW_SYSTEM_X11 || !native.display)
+    {
+        return;
+    }
+    auto *display = static_cast<Display *>(native.display);
+    const auto handle = static_cast<Window>(native.window);
+    std::vector<unsigned long> icon;
+    icon.reserve(2 + static_cast<size_t>(width) * height);
+    icon.push_back(width);
+    icon.push_back(height);
+    for (size_t i = 0; i < static_cast<size_t>(width) * height; ++i) {
+        const auto *pixel = pixels + i * 4;
+        icon.push_back((static_cast<unsigned long>(pixel[3]) << 24) |
+                       (static_cast<unsigned long>(pixel[0]) << 16) |
+                       (static_cast<unsigned long>(pixel[1]) << 8) | pixel[2]);
+    }
+    const auto property = XInternAtom(display, "_NET_WM_ICON", False);
+    XChangeProperty(display, handle, property, XA_CARDINAL, 32, PropModeReplace,
+                    reinterpret_cast<const unsigned char *>(icon.data()),
+                    static_cast<int>(icon.size()));
+    XClassHint hint{};
+    hint.res_name = const_cast<char *>("zenny");
+    hint.res_class = const_cast<char *>("Zenny");
+    XSetClassHint(display, handle, &hint);
+    XFlush(display);
+}
+
+namespace
+{
+void updateShape(Rid window, int, int, void *)
+{
+    RNativeWindow native{};
+    if (!Rwindow_get_native_handle(window, &native) ||
+        native.system != R_WINDOW_SYSTEM_X11 || !native.display)
+    {
+        return;
+    }
+    auto *display = static_cast<Display *>(native.display);
+    const auto handle = static_cast<Window>(native.window);
+    int eventBase = 0, errorBase = 0;
+    if (!XShapeQueryExtension(display, &eventBase, &errorBase)) {
+        return;
+    }
+    if (Rwindow_is_maximized(window)) {
+        XShapeCombineMask(display, handle, ShapeBounding, 0, 0, None, ShapeSet);
+        XFlush(display);
+        return;
+    }
+    XWindowAttributes attributes{};
+    if (!XGetWindowAttributes(display, handle, &attributes) ||
+        attributes.width <= 0 || attributes.height <= 0)
+    {
+        return;
+    }
+    const int radius =
+        std::min({static_cast<int>(std::lround(12 * Rwindow_get_scale(window))),
+                  attributes.width / 2, attributes.height / 2});
+    std::vector<XRectangle> rows;
+    rows.reserve(attributes.height);
+    for (int y = 0; y < attributes.height; ++y) {
+        const double distance = std::max(
+            0.0, radius - std::min(y + 0.5, attributes.height - y - 0.5));
+        const int inset =
+            radius > 0 ? static_cast<int>(
+                             std::ceil(radius - std::sqrt(radius * radius -
+                                                          distance * distance)))
+                       : 0;
+        rows.push_back(
+            {static_cast<short>(inset), static_cast<short>(y),
+             static_cast<unsigned short>(attributes.width - 2 * inset), 1});
+    }
+    XShapeCombineRectangles(display, handle, ShapeBounding, 0, 0, rows.data(),
+                            static_cast<int>(rows.size()), ShapeSet, YXBanded);
+    XFlush(display);
+}
+} // namespace
+
+void configureMainWindowShape(Rid window)
+{
+    updateShape(window, 0, 0, nullptr);
+    Rwindow_set_resize_callback(window, updateShape, nullptr);
+}
+} // namespace zenny::gui

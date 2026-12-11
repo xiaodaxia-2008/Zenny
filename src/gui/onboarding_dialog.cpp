@@ -1,5 +1,6 @@
 #include "onboarding_dialog.h"
 
+#include "window_appearance.h"
 #include "xml_loader.h"
 
 #include "../core/app_data_dir.h"
@@ -174,6 +175,7 @@ void OnboardingDialog::buildUi()
         },
         this);
     Rwindow_set_title(m_window, Rtr("onboarding.title"));
+    setAppWindowIcon(m_window);
 
     m_asrStatusLabel = Rwidget_find(m_window, "onbAsrStatus");
     m_progressBar = Rwidget_find(m_window, "onbAsrProgress");

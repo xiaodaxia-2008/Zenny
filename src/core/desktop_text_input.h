@@ -11,6 +11,7 @@ struct TextOutputOptions
     bool useClipboard = false;
     bool copyToClipboard = false;
     bool restoreClipboard = true;
+    bool replaceSelection = false;
 };
 
 std::expected<void, std::string> typeTextToActiveWindow(std::string_view utf8);

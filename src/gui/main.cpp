@@ -4,8 +4,10 @@
 #include "log_page.h"
 #include "onboarding_dialog.h"
 #include "settings_page.h"
+#include "single_instance.h"
 #include "theme_manager.h"
 #include "tray_controller.h"
+#include "window_appearance.h"
 #include "xml_loader.h"
 
 #include "../core/app_data_dir.h"
@@ -189,6 +191,13 @@ struct NavState
 
 int main()
 {
+    zenny::gui::SingleInstance instance;
+    if (instance.state() == zenny::gui::SingleInstance::State::Existing) {
+        return 0;
+    }
+    if (instance.state() == zenny::gui::SingleInstance::State::Error) {
+        return 1;
+    }
     RInitDesc desc{};
     desc.backend = R_BACKEND_DEFAULT;
     desc.app_name = "Zenny";
@@ -237,7 +246,10 @@ int main()
                                                         completed = result;
                                                     });
             onboarding.show();
-            while (!done && Rwait_frame(-1.0)) {
+            while (!done && Rwait_frame(0.2)) {
+                if (instance.takeActivation()) {
+                    onboarding.show();
+                }
             }
         }
         if (!completed) {
@@ -252,6 +264,8 @@ int main()
         return 1;
     }
     Rwindow_set_min_size(window, 760, 520);
+    zenny::gui::setAppWindowIcon(window);
+    zenny::gui::configureMainWindowShape(window);
     if (startMinimized) {
         Rwindow_hide(window);
     }
@@ -420,7 +434,11 @@ int main()
     const auto serviceStarted = serviceRuntime.start(std::move(serviceOptions));
     (void)serviceStarted;
 
-    while (Rwait_frame(-1.0)) {
+    while (Rwait_frame(0.2)) {
+        if (instance.takeActivation()) {
+            Rwindow_show(window);
+            Rwindow_focus(window);
+        }
         chatPage->pollPendingReplies();
         logPage->refreshIfDirty();
         if (historyDirty.exchange(false)) {

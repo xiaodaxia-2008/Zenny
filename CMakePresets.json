@@ -9,7 +9,6 @@
       "binaryDir": "${sourceDir}/build",
       "installDir": "${sourceDir}/out/${presetName}",
       "cacheVariables": {
-        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
         "X_VCPKG_APPLOCAL_DEPS_INSTALL": "ON",
         "VCPKG_MANIFEST_MODE": "ON",
         "VCPKG_MANIFEST_INSTALL": "ON",
@@ -21,23 +20,30 @@
       }
     },
     {
-      "name": "relwithdebinfo",
+      "name": "win-release",
       "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+        "CMAKE_BUILD_TYPE": "Release",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md"
       }
     },
     {
-      "name": "release",
+      "name": "linux-release",
       "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "VCPKG_TARGET_TRIPLET": "x64-linux"
       }
-    },
-    {
-      "name": "cli",
-      "inherits": "release",
-      "binaryDir": "${sourceDir}/build-cli"
     }
   ]
 }

@@ -1,11 +1,20 @@
 #include "../voice_overlay.h"
 
+#include <X11/Xlib.h>
+#include <X11/Xresource.h>
+#include <X11/extensions/Xrandr.h>
+#include <cairo/cairo-xcb.h>
+#include <pango/pangocairo.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -27,18 +36,21 @@ public:
     {
         m_window = xcb_generate_id(m_connection);
         const std::uint32_t values[] = {0x2d2d30u, 1u, XCB_EVENT_MASK_EXPOSURE};
-        const std::int16_t x = static_cast<std::int16_t>(std::max<int>(
-            8,
-            (static_cast<int>(m_screen->width_in_pixels) - kOverlayWidth) / 2));
-        const std::int16_t y = static_cast<std::int16_t>(
-            std::max<int>(8, static_cast<int>(m_screen->height_in_pixels) -
-                                 kOverlayHeight - kBottomMargin));
         xcb_create_window(
-            m_connection, XCB_COPY_FROM_PARENT, m_window, m_screen->root, x, y,
-            kOverlayWidth, kOverlayHeight, 1, XCB_WINDOW_CLASS_INPUT_OUTPUT,
+            m_connection, XCB_COPY_FROM_PARENT, m_window, m_screen->root, 0, 0,
+            kOverlayWidth, kOverlayHeight, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT,
             m_screen->root_visual,
             XCB_CW_BACK_PIXEL | XCB_CW_OVERRIDE_REDIRECT | XCB_CW_EVENT_MASK,
             values);
+
+        constexpr char opacityName[] = "_NET_WM_WINDOW_OPACITY";
+        const auto cookie = xcb_intern_atom(
+            m_connection, 0, sizeof(opacityName) - 1, opacityName);
+        if (auto *reply = xcb_intern_atom_reply(m_connection, cookie, nullptr))
+        {
+            m_opacityAtom = reply->atom;
+            std::free(reply);
+        }
 
         m_gc = xcb_generate_id(m_connection);
         const std::uint32_t gcValues[] = {0xe8e8ecu, 0x2d2d30u};
@@ -46,6 +58,21 @@ public:
                       XCB_GC_FOREGROUND | XCB_GC_BACKGROUND, gcValues);
         xcb_flush(m_connection);
 
+        auto depth = xcb_screen_allowed_depths_iterator(m_screen);
+        xcb_visualtype_t *visual = nullptr;
+        for (; depth.rem && !visual; xcb_depth_next(&depth)) {
+            auto visuals = xcb_depth_visuals_iterator(depth.data);
+            for (; visuals.rem; xcb_visualtype_next(&visuals)) {
+                if (visuals.data->visual_id == m_screen->root_visual) {
+                    visual = visuals.data;
+                    break;
+                }
+            }
+        }
+        if (visual) {
+            m_surface = cairo_xcb_surface_create(m_connection, m_window, visual,
+                                                 kOverlayWidth, kOverlayHeight);
+        }
         m_thread = std::thread([this] { runLoop(); });
     }
 
@@ -60,6 +87,9 @@ public:
             m_thread.join();
         }
         if (m_connection) {
+            if (m_surface) {
+                cairo_surface_destroy(m_surface);
+            }
             xcb_free_gc(m_connection, m_gc);
             xcb_destroy_window(m_connection, m_window);
             xcb_flush(m_connection);
@@ -103,15 +133,132 @@ public:
     }
 
 private:
+    void position(Display *display)
+    {
+        int monitorX = 0, monitorY = 0;
+        int monitorWidth = m_screen->width_in_pixels;
+        int monitorHeight = m_screen->height_in_pixels;
+        m_scale = 1.0;
+        if (display) {
+            if (const char *resources = XResourceManagerString(display)) {
+                if (auto database = XrmGetStringDatabase(resources)) {
+                    char *type = nullptr;
+                    XrmValue value{};
+                    if (XrmGetResource(database, "Xft.dpi", "Xft.Dpi", &type,
+                                       &value) &&
+                        value.addr)
+                    {
+                        char *end = nullptr;
+                        const double dpi = std::strtod(value.addr, &end);
+                        if (end != value.addr && std::isfinite(dpi)) {
+                            m_scale = std::clamp(dpi / 96.0, 0.75, 3.0);
+                        }
+                    }
+                    XrmDestroyDatabase(database);
+                }
+            }
+
+            int pointX = -1, pointY = -1;
+            Window focus = None;
+            int revert = 0;
+            XGetInputFocus(display, &focus, &revert);
+            if (focus != None && focus != PointerRoot) {
+                XWindowAttributes attributes{};
+                Window child = None;
+                int x = 0, y = 0;
+                if (XGetWindowAttributes(display, focus, &attributes) &&
+                    XTranslateCoordinates(display, focus,
+                                          DefaultRootWindow(display), 0, 0, &x,
+                                          &y, &child))
+                {
+                    pointX = x + attributes.width / 2;
+                    pointY = y + attributes.height / 2;
+                }
+            }
+            if (pointX < 0 || pointY < 0) {
+                Window root, child;
+                int winX, winY;
+                unsigned int mask;
+                XQueryPointer(display, DefaultRootWindow(display), &root,
+                              &child, &pointX, &pointY, &winX, &winY, &mask);
+            }
+            int count = 0;
+            auto *monitors = XRRGetMonitors(display, DefaultRootWindow(display),
+                                            True, &count);
+            int selected = -1;
+            for (int i = 0; i < count; ++i) {
+                const auto &monitor = monitors[i];
+                if (pointX >= monitor.x && pointX < monitor.x + monitor.width &&
+                    pointY >= monitor.y && pointY < monitor.y + monitor.height)
+                {
+                    selected = i;
+                    break;
+                }
+                if (monitor.primary) {
+                    selected = i;
+                }
+            }
+            if (selected >= 0) {
+                const auto &monitor = monitors[selected];
+                monitorX = monitor.x;
+                monitorY = monitor.y;
+                monitorWidth = monitor.width;
+                monitorHeight = monitor.height;
+            }
+            if (monitors) {
+                XRRFreeMonitors(monitors);
+            }
+        }
+        m_width =
+            std::min(monitorWidth, std::max(1, static_cast<int>(std::lround(
+                                                   kOverlayWidth * m_scale))));
+        m_height = std::min(monitorHeight,
+                            std::max(1, static_cast<int>(std::lround(
+                                            kOverlayHeight * m_scale))));
+        const int margin =
+            static_cast<int>(std::lround(kBottomMargin * m_scale));
+        const std::uint32_t geometry[] = {
+            static_cast<std::uint32_t>(monitorX + (monitorWidth - m_width) / 2),
+            static_cast<std::uint32_t>(
+                monitorY + std::max(0, monitorHeight - m_height - margin)),
+            static_cast<std::uint32_t>(m_width),
+            static_cast<std::uint32_t>(m_height)};
+        xcb_configure_window(m_connection, m_window,
+                             XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+                                 XCB_CONFIG_WINDOW_WIDTH |
+                                 XCB_CONFIG_WINDOW_HEIGHT,
+                             geometry);
+        if (m_surface) {
+            cairo_xcb_surface_set_size(m_surface, m_width, m_height);
+        }
+    }
+
     void paint(const OverlayContent &content)
     {
-        const xcb_rectangle_t bgRect{0, 0, kOverlayWidth, kOverlayHeight};
-        const std::uint32_t bgColor[] = {0x2d2d30u};
-        xcb_change_gc(m_connection, m_gc, XCB_GC_FOREGROUND, bgColor);
-        xcb_poly_fill_rectangle(m_connection, m_window, m_gc, 1, &bgRect);
-
-        const std::uint32_t fgColor[] = {0xe8e8ecu};
-        xcb_change_gc(m_connection, m_gc, XCB_GC_FOREGROUND, fgColor);
+        if (!m_surface) {
+            return;
+        }
+        if (m_opacityAtom != XCB_ATOM_NONE) {
+            const auto opacity = static_cast<std::uint32_t>(
+                std::clamp(content.opacity, 0.0, 1.0) *
+                std::numeric_limits<std::uint32_t>::max());
+            xcb_change_property(m_connection, XCB_PROP_MODE_REPLACE, m_window,
+                                m_opacityAtom, XCB_ATOM_CARDINAL, 32, 1,
+                                &opacity);
+        }
+        auto *cr = cairo_create(m_surface);
+        cairo_set_source_rgb(cr, 0.176, 0.176, 0.188);
+        cairo_paint(cr);
+        cairo_set_source_rgb(cr, 0.91, 0.91, 0.93);
+        auto *layout = pango_cairo_create_layout(cr);
+        pango_cairo_context_set_resolution(pango_layout_get_context(layout),
+                                           96.0 * m_scale);
+        auto *font = pango_font_description_from_string("Sans 11");
+        pango_layout_set_font_description(layout, font);
+        const int padding = static_cast<int>(std::lround(16 * m_scale));
+        pango_layout_set_width(layout, std::max(1, m_width - 2 * padding) *
+                                           PANGO_SCALE);
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
         std::string line = content.title;
         if (!content.detail.empty()) {
             if (!line.empty()) {
@@ -119,20 +266,22 @@ private:
             }
             line += content.detail;
         }
-        if (line.size() > 64) {
-            line.resize(61);
-            line += "...";
-        }
-        if (!line.empty()) {
-            xcb_image_text_8(m_connection,
-                             static_cast<std::uint8_t>(line.size()), m_window,
-                             m_gc, 16, 36, line.c_str());
-        }
+        pango_layout_set_text(layout, line.c_str(), -1);
+        int height = 0;
+        pango_layout_get_pixel_size(layout, nullptr, &height);
+        cairo_move_to(cr, padding, (m_height - height) / 2.0);
+        pango_cairo_show_layout(cr, layout);
+        pango_font_description_free(font);
+        g_object_unref(layout);
+        cairo_destroy(cr);
+        cairo_surface_flush(m_surface);
         xcb_flush(m_connection);
     }
 
     void runLoop()
     {
+        XrmInitialize();
+        Display *display = XOpenDisplay(nullptr);
         bool mapped = false;
         while (true) {
             OverlayContent content;
@@ -174,6 +323,7 @@ private:
             }
 
             if (visible && !mapped) {
+                position(display);
                 xcb_map_window(m_connection, m_window);
                 mapped = true;
                 dirty = true;
@@ -187,12 +337,20 @@ private:
                 paint(content);
             }
         }
+        if (display) {
+            XCloseDisplay(display);
+        }
     }
 
     xcb_connection_t *m_connection = nullptr;
     const xcb_screen_t *m_screen = nullptr;
     xcb_window_t m_window = 0;
     xcb_gcontext_t m_gc = 0;
+    xcb_atom_t m_opacityAtom = XCB_ATOM_NONE;
+    cairo_surface_t *m_surface = nullptr;
+    double m_scale = 1.0;
+    int m_width = kOverlayWidth;
+    int m_height = kOverlayHeight;
     std::mutex m_mutex;
     std::condition_variable m_cv;
     OverlayContent m_content;

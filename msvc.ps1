@@ -6,7 +6,7 @@
 #
 # Examples:
 #   To configure using the release/relwithdebinfo preset:
-#     pwsh -File msvc.ps1 cmake --preset release/relwithdebinfo
+#     pwsh -File msvc.ps1 cmake --preset win-release
 #
 #   To build using the configured build directory:
 #     pwsh -File msvc.ps1 cmake --build build

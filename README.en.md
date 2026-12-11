@@ -83,7 +83,7 @@ See the [Headless API documentation](docs/headless-api.md) for full routes and o
 ```powershell
 git clone https://github.com/xiaodaxia-2008/Zenny.git
 cd Zenny
-pwsh msvc.ps1 cmake --preset release
+pwsh msvc.ps1 cmake --preset win-release
 pwsh msvc.ps1 cmake --build build
 .\build\bin\ZennyCLI.exe
 ```

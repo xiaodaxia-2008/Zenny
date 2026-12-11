@@ -121,15 +121,18 @@ elseif(UNIX)
     set(ZENNY_CORE_PLATFORM linux)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
-    target_link_libraries(zenny_core PUBLIC PkgConfig::XCB)
+    pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo cairo-xcb)
+    pkg_check_modules(XRANDR REQUIRED IMPORTED_TARGET xrandr)
+    pkg_check_modules(XINPUT REQUIRED IMPORTED_TARGET xi)
+    target_link_libraries(zenny_core PUBLIC PkgConfig::XCB PkgConfig::PANGOCAIRO PkgConfig::XRANDR PkgConfig::XINPUT)
     find_package(X11 QUIET)
     find_library(ZENNY_XTST_LIBRARY NAMES Xtst libXtst.so.6)
     if(X11_FOUND AND X11_X11_LIB AND ZENNY_XTST_LIBRARY)
-        target_sources(zenny_core PRIVATE linux/desktop_paste_x11.cpp)
+        target_sources(zenny_core PRIVATE linux/desktop_paste_x11.cpp linux/desktop_text_input_x11.cpp)
         target_include_directories(zenny_core PRIVATE ${X11_X11_INCLUDE_PATH})
         target_link_libraries(zenny_core PUBLIC ${X11_X11_LIB} ${ZENNY_XTST_LIBRARY})
     else()
-        target_sources(zenny_core PRIVATE linux/desktop_paste_unavailable.cpp)
+        target_sources(zenny_core PRIVATE linux/desktop_paste_unavailable.cpp linux/desktop_text_input.cpp)
     endif()
 endif()
 
@@ -139,11 +142,14 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/core_file_replace.cpp
         ${ZENNY_CORE_PLATFORM}/executable_path.cpp
         ${ZENNY_CORE_PLATFORM}/audio_process.cpp
-        ${ZENNY_CORE_PLATFORM}/desktop_text_input.cpp
         ${ZENNY_CORE_PLATFORM}/selection_revision.cpp
         ${ZENNY_CORE_PLATFORM}/headless_hotkey.cpp
         ${ZENNY_CORE_PLATFORM}/system_tray.cpp
         ${ZENNY_CORE_PLATFORM}/voice_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/screen_capture.cpp
         ${ZENNY_CORE_PLATFORM}/tls_roots.cpp)
+endif()
+
+if(NOT ZENNY_CORE_PLATFORM STREQUAL "linux")
+    target_sources(zenny_core PRIVATE ${ZENNY_CORE_PLATFORM}/desktop_text_input.cpp)
 endif()

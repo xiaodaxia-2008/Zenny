@@ -100,11 +100,29 @@ else()
     )
 endif()
 
+if(UNIX AND NOT APPLE)
+    # Isolate the release archive's C++ runtime symbols from those compiled
+    # by the host compiler; their std::regex internals can have different ABIs.
+    file(WRITE "${CMAKE_BINARY_DIR}/sherpa-onnx-wrapper.cpp" "")
+    add_library(zenny-sherpa-onnx SHARED "${CMAKE_BINARY_DIR}/sherpa-onnx-wrapper.cpp")
+    list(POP_FRONT ZENNY_SHERPA_ONNX_LIBS ZENNY_SHERPA_ONNX_C_API_LIB)
+    target_link_options(zenny-sherpa-onnx PRIVATE "LINKER:-Bsymbolic" "LINKER:-u,OrtGetApiBase")
+    target_link_libraries(zenny-sherpa-onnx PRIVATE
+        "-Wl,--whole-archive" "${ZENNY_SHERPA_ONNX_C_API_LIB}" "-Wl,--no-whole-archive"
+        "-Wl,--start-group" ${ZENNY_SHERPA_ONNX_LIBS} "-Wl,--end-group"
+        ${ZENNY_SHERPA_ONNX_SYSTEM_LIBS}
+    )
+    install(TARGETS zenny-sherpa-onnx LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Runtime)
+    set(CMAKE_INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+    set(ZENNY_SHERPA_ONNX_LINK_LIBS zenny-sherpa-onnx)
+else()
+    set(ZENNY_SHERPA_ONNX_LINK_LIBS ${ZENNY_SHERPA_ONNX_LIBS} ${ZENNY_SHERPA_ONNX_SYSTEM_LIBS})
+endif()
+
 add_library(sherpa-onnx-c-api INTERFACE IMPORTED GLOBAL)
 target_include_directories(sherpa-onnx-c-api INTERFACE
     "${ZENNY_SHERPA_ONNX_INCLUDE_DIR}"
 )
 target_link_libraries(sherpa-onnx-c-api INTERFACE
-    ${ZENNY_SHERPA_ONNX_LIBS}
-    ${ZENNY_SHERPA_ONNX_SYSTEM_LIBS}
+    ${ZENNY_SHERPA_ONNX_LINK_LIBS}
 )

@@ -83,7 +83,7 @@ ZennyCLI.exe --no-hotkey              # 禁用全局快捷键与托盘图标
 ```powershell
 git clone https://github.com/xiaodaxia-2008/Zenny.git
 cd Zenny
-pwsh msvc.ps1 cmake --preset release
+pwsh msvc.ps1 cmake --preset win-release
 pwsh msvc.ps1 cmake --build build
 .\build\bin\ZennyCLI.exe
 ```

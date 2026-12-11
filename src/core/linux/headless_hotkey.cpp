@@ -1,11 +1,16 @@
 #include "../desktop_hotkey.h"
+#include <X11/Xlib.h>
+#include <X11/extensions/XInput2.h>
+#include <X11/keysym.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
+#include <mutex>
 #include <sstream>
 #include <thread>
 #include <xcb/xcb.h>
@@ -61,6 +66,119 @@ class X11Hotkey final : public DesktopHotkey
     xcb_keycode_t key = 0;
     std::atomic_bool running = false;
     std::thread thread;
+    std::thread callbackThread;
+    Display *rawDisplay = nullptr;
+    std::mutex callbackMutex;
+    std::condition_variable callbackCondition;
+    std::size_t pendingCallbacks = 0;
+
+    std::expected<void, std::string>
+    startSingleKey(const std::string &name, std::function<void()> callback)
+    {
+        constexpr std::array symbols{std::pair{"LeftCtrl", XK_Control_L},
+                                     std::pair{"RightCtrl", XK_Control_R},
+                                     std::pair{"LeftAlt", XK_Alt_L},
+                                     std::pair{"RightAlt", XK_Alt_R},
+                                     std::pair{"LeftShift", XK_Shift_L},
+                                     std::pair{"RightShift", XK_Shift_R},
+                                     std::pair{"LeftWin", XK_Super_L},
+                                     std::pair{"RightWin", XK_Super_R}};
+        KeySym symbol = NoSymbol;
+        for (const auto &[candidate, value] : symbols) {
+            if (name == candidate) {
+                symbol = value;
+                break;
+            }
+        }
+        rawDisplay = XOpenDisplay(nullptr);
+        if (!rawDisplay) {
+            return std::unexpected("cannot open X11 display for hotkey");
+        }
+        int opcode = 0, event = 0, error = 0;
+        int major = 2, minor = 0;
+        if (!XQueryExtension(rawDisplay, "XInputExtension", &opcode, &event,
+                             &error) ||
+            XIQueryVersion(rawDisplay, &major, &minor) != Success)
+        {
+            stop();
+            return std::unexpected(
+                "XInput 2 is required for single-key hotkeys");
+        }
+        auto code = XKeysymToKeycode(rawDisplay, symbol);
+        // Many layouts expose the physical right Alt key as AltGr instead.
+        if (!code && name == "RightAlt") {
+            code = XKeysymToKeycode(rawDisplay, XK_ISO_Level3_Shift);
+        }
+        if (!code) {
+            stop();
+            return std::unexpected("key is absent from X11 keyboard mapping");
+        }
+        unsigned char bits[XIMaskLen(XI_RawKeyRelease)]{};
+        XISetMask(bits, XI_RawKeyPress);
+        XISetMask(bits, XI_RawKeyRelease);
+        XIEventMask mask{XIAllMasterDevices, sizeof(bits), bits};
+        if (XISelectEvents(rawDisplay, DefaultRootWindow(rawDisplay), &mask,
+                           1) != Success)
+        {
+            stop();
+            return std::unexpected("cannot monitor X11 keyboard events");
+        }
+        XSync(rawDisplay, False);
+        running = true;
+        callbackThread = std::thread([this, callback = std::move(callback)] {
+            std::unique_lock lock(callbackMutex);
+            while (running) {
+                callbackCondition.wait(
+                    lock, [this] { return !running || pendingCallbacks; });
+                if (!running) {
+                    break;
+                }
+                --pendingCallbacks;
+                lock.unlock();
+                callback();
+                lock.lock();
+            }
+        });
+        thread = std::thread([this, opcode, code] {
+            bool pressed = false;
+            while (running) {
+                while (XPending(rawDisplay)) {
+                    XEvent event{};
+                    XNextEvent(rawDisplay, &event);
+                    auto &cookie = event.xcookie;
+                    if (event.type != GenericEvent ||
+                        cookie.extension != opcode ||
+                        !XGetEventData(rawDisplay, &cookie))
+                    {
+                        continue;
+                    }
+                    if (cookie.evtype == XI_RawKeyPress ||
+                        cookie.evtype == XI_RawKeyRelease)
+                    {
+                        const auto *raw =
+                            static_cast<XIRawEvent *>(cookie.data);
+                        if (raw->detail == code && !(raw->flags & XIKeyRepeat))
+                        {
+                            if (cookie.evtype == XI_RawKeyPress && !pressed) {
+                                pressed = true;
+                                {
+                                    std::lock_guard lock(callbackMutex);
+                                    ++pendingCallbacks;
+                                }
+                                callbackCondition.notify_one();
+                            }
+                            else if (cookie.evtype == XI_RawKeyRelease) {
+                                pressed = false;
+                            }
+                        }
+                    }
+                    XFreeEventData(rawDisplay, &cookie);
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        });
+        return {};
+    }
 
 public:
     ~X11Hotkey() override
@@ -74,6 +192,9 @@ public:
         stop();
         if (!callback || shortcut.empty() || shortcut.back() == '+') {
             return std::unexpected("hotkey requires a key and callback");
+        }
+        if (auto single = canonicalSingleKeyName(shortcut); !single.empty()) {
+            return startSingleKey(single, std::move(callback));
         }
         std::uint16_t modifiers = 0;
         std::uint32_t symbol = 0;
@@ -196,8 +317,17 @@ public:
     void stop() override
     {
         running = false;
+        callbackCondition.notify_all();
         if (thread.joinable()) {
             thread.join();
+        }
+        if (callbackThread.joinable()) {
+            callbackThread.join();
+        }
+        pendingCallbacks = 0;
+        if (rawDisplay) {
+            XCloseDisplay(rawDisplay);
+            rawDisplay = nullptr;
         }
         if (connection) {
             if (key && root) {

@@ -9,7 +9,7 @@ The CMake module `cmake/SherpaOnnxRelease.cmake` auto-extracts the matching Debu
 kill the `build/bin/Zenny` process if it's locked before build.
 
 ```powershell
-pwsh msvc.ps1 cmake --preset release --fresh
+pwsh msvc.ps1 cmake --preset win-release --fresh
 pwsh msvc.ps1 cmake --build build
 .\build\bin\Zenny.exe
 ```

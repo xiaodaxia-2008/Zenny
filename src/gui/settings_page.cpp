@@ -4,6 +4,7 @@
 
 #include "../core/app_data_dir.h"
 #include "../core/http_client.h"
+#include "../core/llm_service.h"
 #include "../core/wake_word_service.h"
 
 #include <algorithm>
@@ -220,6 +221,7 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.record_stop_llm");
     Raction_unbind("settings.record_stop_ocr_llm");
     Raction_unbind("settings.fetch_models");
+    Raction_unbind("settings.reset_token_stats");
 }
 
 void SettingsPage::buildUi()
@@ -232,10 +234,26 @@ void SettingsPage::buildUi()
 
     m_statusLabel = Rwidget_find(m_root, "settingsStatusLabel");
     m_mutedLabels.push_back(m_statusLabel);
+    m_switcher = Rwidget_find(m_root, "settingsSwitcher");
+    if (m_switcher != R_INVALID_ID) {
+        static constexpr std::array<const char *, 7> kSubPages = {
+            "ui/settings/general.xml",  "ui/settings/hotkeys.xml",
+            "ui/settings/keywords.xml", "ui/settings/speech.xml",
+            "ui/settings/llm.xml",      "ui/settings/regex.xml",
+            "ui/settings/about.xml",
+        };
+        for (const char *subPath : kSubPages) {
+            Rid page = loadXmlWidget(subPath);
+            if (page == R_INVALID_ID) {
+                page = Rwidget_create(R_WIDGET_VBOX);
+            }
+            Rwidget_add_child(m_switcher, page);
+        }
+    }
 
     for (const char *cardName :
-         {"themeCard", "modeCard", "keywordsCard", "regexCard", "llmCard",
-          "speechCard", "overlayCard", "aboutCard"})
+         {"settingsHeaderBorder", "themeCard", "modeCard", "keywordsCard",
+          "regexCard", "llmCard", "speechCard", "overlayCard", "aboutCard"})
     {
         if (Rid card = Rwidget_find(m_root, cardName); card != R_INVALID_ID) {
             m_sectionCards.push_back(card);
@@ -311,6 +329,8 @@ void SettingsPage::buildUi()
     m_apiKeyInput = Rwidget_find(m_root, "apiKeyInput");
     m_llmSystemPromptEditor = Rwidget_find(m_root, "llmSystemPromptEditor");
     m_llmUserPromptEditor = Rwidget_find(m_root, "llmUserPromptEditor");
+    m_tokenStatsLabel = Rwidget_find(m_root, "tokenStatsLabel");
+    m_mutedLabels.push_back(m_tokenStatsLabel);
 
     m_asrCombo = Rwidget_find(m_root, "asrCombo");
     Rcombo_box_set_changed_callback(
@@ -386,6 +406,13 @@ void SettingsPage::buildUi()
         "settings.download_wake",
         [](Rid, const char *, void *userData) {
             static_cast<SettingsPage *>(userData)->startWakeDownload();
+        },
+        this);
+    Raction_bind(
+        "settings.reset_token_stats",
+        [](Rid, const char *, void *userData) {
+            core::resetLlmTokenStats();
+            static_cast<SettingsPage *>(userData)->updateTokenStatsLabel();
         },
         this);
     Raction_bind(
@@ -581,6 +608,7 @@ void SettingsPage::loadFromStore()
     Rtext_editor_set_text(
         m_llmUserPromptEditor,
         settings.value("llmUserPrompt", std::string{}).c_str());
+    updateTokenStatsLabel();
 
     // Populate ASR models
     m_asrIds.clear();
@@ -614,7 +642,7 @@ void SettingsPage::loadFromStore()
         for (const auto &hw : settings.at("hotwords")) {
             if (hw.is_string() && !hw.get_ref<const std::string &>().empty()) {
                 if (!hotwordsText.empty()) {
-                    hotwordsText += '\n';
+                    hotwordsText += ' ';
                 }
                 hotwordsText += hw.get_ref<const std::string &>();
             }
@@ -818,31 +846,23 @@ void SettingsPage::saveSettings()
     if (rawHotwords && *rawHotwords) {
         std::string_view hwView(rawHotwords);
         std::size_t hwPos = 0;
-        while (hwPos <= hwView.size()) {
-            std::size_t hwEnd = hwView.find('\n', hwPos);
-            if (hwEnd == std::string_view::npos) {
-                hwEnd = hwView.size();
+        const auto isSpace = [](char c) {
+            return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+        };
+        while (hwPos < hwView.size()) {
+            while (hwPos < hwView.size() && isSpace(hwView[hwPos])) {
+                ++hwPos;
             }
-            auto line = hwView.substr(hwPos, hwEnd - hwPos);
-            while (!line.empty() &&
-                   (line.front() == ' ' || line.front() == '\t' ||
-                    line.front() == '\r'))
-            {
-                line.remove_prefix(1);
-            }
-            while (!line.empty() &&
-                   (line.back() == ' ' || line.back() == '\t' ||
-                    line.back() == '\r'))
-            {
-                line.remove_suffix(1);
-            }
-            if (!line.empty()) {
-                hotwordsArray.push_back(std::string(line));
-            }
-            if (hwEnd == hwView.size()) {
+            if (hwPos >= hwView.size()) {
                 break;
             }
-            hwPos = hwEnd + 1;
+            std::size_t hwEnd = hwPos;
+            while (hwEnd < hwView.size() && !isSpace(hwView[hwEnd])) {
+                ++hwEnd;
+            }
+            hotwordsArray.push_back(
+                std::string(hwView.substr(hwPos, hwEnd - hwPos)));
+            hwPos = hwEnd;
         }
     }
     patch["hotwords"] = std::move(hotwordsArray);
@@ -1358,24 +1378,28 @@ void SettingsPage::pollInstallProgress()
 
 void SettingsPage::selectCategory(int categoryIndex)
 {
-    // m_sectionCards order:
-    // 0: themeCard, 1: modeCard, 2: keywordsCard, 3: regexCard,
-    // 4: llmCard,   5: speechCard, 6: overlayCard, 7: aboutCard
-    static constexpr std::array<std::array<bool, 8>, 6> kCategoryMask = {{
-        {true, false, false, false, false, false, true, false},  // General
-        {false, true, false, false, false, false, false, false}, // Hotkeys
-        {false, false, true, false, false, false, false, false}, // Keywords
-        {false, false, false, false, false, true, false, false}, // Speech
-        {false, false, false, true, true, false, false, false},  // AI & Regex
-        {false, false, false, false, false, false, false, true}, // About
-    }};
-    const int idx = std::clamp(categoryIndex, 0,
-                               static_cast<int>(kCategoryMask.size()) - 1);
-    const auto &mask = kCategoryMask[static_cast<size_t>(idx)];
-    for (std::size_t i = 0; i < m_sectionCards.size() && i < mask.size(); ++i) {
-        Rwidget_set_visibility(m_sectionCards[i],
-                               mask[i] ? R_VISIBLE : R_COLLAPSED);
+    if (m_switcher == R_INVALID_ID) {
+        return;
     }
+    const int idx = std::clamp(categoryIndex, 0, 6);
+    Rswitcher_set_index(m_switcher, idx);
+}
+
+void SettingsPage::updateTokenStatsLabel()
+{
+    if (m_tokenStatsLabel == R_INVALID_ID) {
+        return;
+    }
+    const auto stats = core::llmTokenStats();
+    const std::string reqs = std::to_string(stats.requests);
+    const std::string prompt = std::to_string(stats.promptTokens);
+    const std::string completion = std::to_string(stats.completionTokens);
+    const std::string total = std::to_string(stats.totalTokens);
+    const std::string cached = std::to_string(stats.cacheHitTokens);
+    const char *args[5] = {reqs.c_str(), prompt.c_str(), completion.c_str(),
+                           total.c_str(), cached.c_str()};
+    Rlabel_set_text(m_tokenStatsLabel,
+                    Rtr_format("settings.llm.token_stats", args, 5));
 }
 
 void SettingsPage::onThemeSelected(int index)

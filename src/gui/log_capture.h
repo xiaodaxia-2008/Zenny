@@ -3,11 +3,15 @@
 #include <atomic>
 #include <deque>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <mutex>
 #include <streambuf>
 #include <string>
+
+namespace spdlog
+{
+class logger;
+}
 
 namespace zenny::gui
 {
@@ -35,10 +39,11 @@ private:
     void appendLine(const std::string &line);
 
     std::filesystem::path m_logPath;
-    std::ofstream m_file;
     mutable std::mutex m_mutex;
     std::deque<std::string> m_lines;
     std::atomic_bool m_dirty{false};
+    std::shared_ptr<spdlog::logger> m_previousLogger;
+    std::shared_ptr<spdlog::logger> m_logger;
 
     std::streambuf *m_origCout = nullptr;
     std::streambuf *m_origCerr = nullptr;

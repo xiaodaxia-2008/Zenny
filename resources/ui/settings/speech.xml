@@ -1,0 +1,43 @@
+<VBox Spacing="8" Slot.Padding="0,0,0,0">
+  <Widget Name="SettingRow" Label="">
+    <HBox Spacing="12">
+      <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
+      <Children/>
+    </HBox>
+  </Widget>
+
+  <Border Name="speechCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="1">
+    <VBox Spacing="10" Slot.Fill="1">
+      <Label Text="@settings.speech.section" TextSize="15"/>
+      <Separator/>
+      <SettingRow Label="@settings.speech.asr_model">
+        <ComboBox Name="asrCombo" Slot.Fill="1"/>
+      </SettingRow>
+      <HBox Spacing="12">
+        <Label Text="" Width="165"/>
+        <Label Name="asrInstallStatus" Text="" TextSize="12" Slot.VAlign="Center"/>
+        <Spacer Slot.Fill="1"/>
+        <Button Name="downloadAsrBtn" Style="Flat" Tooltip="@settings.speech.download" OnClicked="settings.download_asr">
+          <Image Source="raven:download" Width="16" Height="16" TintText="true"/>
+        </Button>
+      </HBox>
+      <Label Text="@settings.speech.hotwords" TextSize="13"/>
+      <TextEditor Name="hotwordsEditor" Wrap="true" MinHeight="100" Slot.Fill="1" Placeholder="@settings.speech.hotwords_ph"/>
+      <SettingRow Label="@settings.speech.tts_provider">
+        <ComboBox Name="ttsProviderCombo" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.speech.tts_voice">
+        <ComboBox Name="ttsEdgeVoiceCombo" Editable="true" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.speech.melo_model">
+        <HBox Spacing="12" Slot.Fill="1">
+          <Label Name="ttsMeloStatus" Text="" TextSize="12" Slot.VAlign="Center"/>
+          <Spacer Slot.Fill="1"/>
+          <Button Name="downloadMeloBtn" Style="Flat" Tooltip="@settings.speech.download" OnClicked="settings.download_melo">
+            <Image Source="raven:download" Width="16" Height="16" TintText="true"/>
+          </Button>
+        </HBox>
+      </SettingRow>
+    </VBox>
+  </Border>
+</VBox>

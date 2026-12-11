@@ -1,14 +1,19 @@
-<VBox Spacing="0">
-  <HBox Spacing="12" Slot.Padding="20,14,20,14">
-    <Label Text="@history.title" TextSize="18" Slot.VAlign="Center"/>
-    <Label Name="historyCountLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
-    <Spacer Slot.Fill="1"/>
-    <TextInput Name="historySearchInput" Width="220" Placeholder="@history.search_placeholder" OnCommitted="history.reload"/>
-    <Button Text="@history.refresh" Style="Flat" OnClicked="history.reload"/>
-    <Button Text="@history.clear" Style="Flat" OnClicked="history.clear"/>
-  </HBox>
-  <Separator/>
+<VBox Spacing="8">
+  <Border Name="historyHeaderBorder" Padding="16,10,16,10" CornerRadius="8">
+    <HBox Spacing="12">
+      <Label Text="@history.title" TextSize="18" Slot.VAlign="Center"/>
+      <Label Name="historyCountLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
+      <Spacer Slot.Fill="1"/>
+      <TextInput Name="historySearchInput" Width="220" Placeholder="@history.search_placeholder" OnCommitted="history.reload"/>
+      <Button Style="Flat" Tooltip="@history.refresh" OnClicked="history.reload">
+        <Image Source="raven:refresh" Width="16" Height="16" TintText="true"/>
+      </Button>
+      <Button Style="Flat" Tooltip="@history.clear" OnClicked="history.clear">
+        <Image Source="raven:delete" Width="16" Height="16" TintText="true"/>
+      </Button>
+    </HBox>
+  </Border>
   <ScrollBox Name="historyScroll" Slot.Fill="1">
-    <VBox Name="historyListBox" Spacing="10" Slot.Padding="20,16,20,16"/>
+    <VBox Name="historyListBox" Spacing="8" Slot.Padding="0,0,0,0"/>
   </ScrollBox>
 </VBox>

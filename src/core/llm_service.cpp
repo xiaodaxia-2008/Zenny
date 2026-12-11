@@ -1,16 +1,163 @@
 #include "llm_service.h"
+#include "app_data_dir.h"
+#include "file_replace.h"
 #define AGENT_SDK_CORE_ONLY
 #include <httplib.h>
 #undef ERROR
 #include <agent_sdk.hpp>
-#include <iostream>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
 #include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
 #include <stdexcept>
 
 namespace zenny::core
 {
 namespace
 {
+std::mutex g_llmStatsMutex;
+LlmTokenStats g_llmStats;
+bool g_llmStatsLoaded = false;
+
+std::filesystem::path tokenStatsPath()
+{
+    return appDataDir() / "token_stats.json";
+}
+
+void ensureLlmStatsLoadedLocked()
+{
+    if (g_llmStatsLoaded) {
+        return;
+    }
+    g_llmStatsLoaded = true;
+    const auto path = tokenStatsPath();
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) {
+        return;
+    }
+    try {
+        std::ifstream in(path, std::ios::binary);
+        if (!in.is_open()) {
+            return;
+        }
+        const auto doc = nlohmann::json::parse(in);
+        g_llmStats.requests = doc.value("requests", std::uint64_t{0});
+        g_llmStats.promptTokens = doc.value("promptTokens", std::uint64_t{0});
+        g_llmStats.completionTokens =
+            doc.value("completionTokens", std::uint64_t{0});
+        g_llmStats.totalTokens = doc.value("totalTokens", std::uint64_t{0});
+        g_llmStats.cacheHitTokens =
+            doc.value("cacheHitTokens", std::uint64_t{0});
+    }
+    catch (...) {
+    }
+}
+
+void saveLlmStatsLocked()
+{
+    const auto path = tokenStatsPath();
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    auto tmp = path;
+    tmp += ".tmp";
+    const nlohmann::json doc = {
+        {"requests", g_llmStats.requests},
+        {"promptTokens", g_llmStats.promptTokens},
+        {"completionTokens", g_llmStats.completionTokens},
+        {"totalTokens", g_llmStats.totalTokens},
+        {"cacheHitTokens", g_llmStats.cacheHitTokens},
+    };
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            return;
+        }
+        out << doc.dump(2);
+    }
+    std::string error;
+    (void)replaceFile(tmp, path, error);
+}
+
+std::string formatJsonForLog(std::string_view raw)
+{
+    std::string formatted;
+    try {
+        formatted = nlohmann::json::parse(raw).dump(2);
+    }
+    catch (...) {
+        formatted.assign(raw);
+    }
+    for (std::size_t pos = 0;
+         (pos = formatted.find("\\n", pos)) != std::string::npos;)
+    {
+        formatted.replace(pos, 2, "\n");
+        pos += 1;
+    }
+    return formatted;
+}
+
+void logLlmExchangeAndAccumulate(std::string_view tag,
+                                 std::string_view requestJson, int status,
+                                 std::string_view responseBody,
+                                 std::string_view error)
+{
+    spdlog::info("[llm][{}] Request JSON:\n{}", tag,
+                 formatJsonForLog(requestJson));
+    if (!error.empty() || status < 200 || status >= 300) {
+        spdlog::error("[llm][{}] Response (HTTP {}, error={}):\n{}", tag,
+                      status, error, formatJsonForLog(responseBody));
+        return;
+    }
+    spdlog::info("[llm][{}] Response (HTTP {}):\n{}", tag, status,
+                 formatJsonForLog(responseBody));
+    try {
+        const auto doc = nlohmann::json::parse(responseBody);
+        if (const auto it = doc.find("usage");
+            it != doc.end() && it->is_object())
+        {
+            const auto cacheHit = static_cast<std::uint64_t>(
+                it->value("prompt_cache_hit_tokens", 0.0));
+            const auto cacheMiss = static_cast<std::uint64_t>(
+                it->value("prompt_cache_miss_tokens", 0.0));
+            std::uint64_t prompt =
+                static_cast<std::uint64_t>(it->value("prompt_tokens", 0.0));
+            if (prompt == 0 && (cacheHit > 0 || cacheMiss > 0)) {
+                prompt = cacheHit + cacheMiss;
+            }
+            const auto completion =
+                static_cast<std::uint64_t>(it->value("completion_tokens", 0.0));
+            std::uint64_t total =
+                static_cast<std::uint64_t>(it->value("total_tokens", 0.0));
+            if (total == 0) {
+                total = prompt + completion;
+            }
+            LlmTokenStats snapshot;
+            {
+                std::lock_guard lock(g_llmStatsMutex);
+                ensureLlmStatsLoadedLocked();
+                ++g_llmStats.requests;
+                g_llmStats.promptTokens += prompt;
+                g_llmStats.completionTokens += completion;
+                g_llmStats.totalTokens += total;
+                g_llmStats.cacheHitTokens += cacheHit;
+                saveLlmStatsLocked();
+                snapshot = g_llmStats;
+            }
+            spdlog::info(
+                "[llm][{}] Usage: prompt={}, completion={}, total={}, "
+                "cache_hit={} | Global: requests={}, prompt={}, completion={}, "
+                "total={}, cache_hit={}",
+                tag, prompt, completion, total, cacheHit, snapshot.requests,
+                snapshot.promptTokens, snapshot.completionTokens,
+                snapshot.totalTokens, snapshot.cacheHitTokens);
+        }
+    }
+    catch (...) {
+    }
+}
+
 class AgentTransport final : public agent_sdk::HttpTransport
 {
 public:
@@ -24,6 +171,9 @@ public:
         HttpRequest outgoing{request.url, request.headers, request.body,
                              options.read_timeout};
         auto response = m_client.post(outgoing);
+        logLlmExchangeAndAccumulate("chat", outgoing.body,
+                                    static_cast<int>(response.status),
+                                    response.body, response.error);
         agent_sdk::HttpResponse result;
         result.status = static_cast<int>(response.status);
         result.body = std::move(response.body);
@@ -138,11 +288,53 @@ std::size_t utf8Length(std::string_view text)
     }
     return count;
 }
+
+std::string summarizeToolArgs(const std::string &toolName,
+                              const nlohmann::json &args)
+{
+    if (!args.is_object() || args.empty()) {
+        return {};
+    }
+    if (toolName == "search_history") {
+        const auto query = args.value("query", std::string{});
+        if (!query.empty()) {
+            return "query=\"" + query + "\"";
+        }
+        return {};
+    }
+    if (toolName == "update_config") {
+        std::string keys;
+        for (auto it = args.begin(); it != args.end(); ++it) {
+            if (!keys.empty()) {
+                keys += ", ";
+            }
+            keys += it.key();
+        }
+        return keys;
+    }
+    return {};
+}
+
+std::string summarizeToolResult(const std::string &toolName,
+                                const nlohmann::json &result)
+{
+    if (!result.is_object()) {
+        return {};
+    }
+    if (!result.value("ok", true)) {
+        return result.value("error", std::string{"failed"});
+    }
+    if (toolName == "search_history" && result.contains("count")) {
+        return std::to_string(result.value("count", 0)) + " 条";
+    }
+    return {};
+}
 } // namespace
 
 std::expected<ChatResult, std::string>
 chat(HttpClient &http, const LlmConfig &config,
-     const std::vector<ChatMessage> &messages, const ApplicationApi *api)
+     const std::vector<ChatMessage> &messages, const ApplicationApi *api,
+     ChatProgressCallback onProgress)
 {
     if (config.endpoint.empty() || config.model.empty()) {
         return std::unexpected("LLM endpoint or model is not configured");
@@ -324,7 +516,38 @@ chat(HttpClient &http, const LlmConfig &config,
                                options, config.apiKey,
                                std::make_unique<AgentTransport>(http));
         agent.setHistory("request", history);
-        auto result = agent.run("request", messages.back().content);
+        agent_sdk::AgentResult result;
+        if (onProgress) {
+            result = agent.runStream(
+                "request", messages.back().content,
+                [&onProgress](const agent_sdk::StreamChunk &chunk) {
+                    if (chunk.type == agent_sdk::StreamChunk::TOOL_CALL) {
+                        const auto toolName =
+                            chunk.data.value("tool_name", std::string{});
+                        const auto args = chunk.data.value(
+                            "arguments", nlohmann::json::object());
+                        onProgress(ChatProgressEvent{
+                            ChatProgressEvent::Kind::ToolCall, toolName,
+                            summarizeToolArgs(toolName, args), true});
+                    }
+                    else if (chunk.type ==
+                             agent_sdk::StreamChunk::TOOL_RESULT) {
+                        const auto toolName =
+                            chunk.data.value("tool_name", std::string{});
+                        const auto toolRes = chunk.data.value(
+                            "result", nlohmann::json::object());
+                        const bool ok = toolRes.is_object()
+                                            ? toolRes.value("ok", true)
+                                            : true;
+                        onProgress(ChatProgressEvent{
+                            ChatProgressEvent::Kind::ToolResult, toolName,
+                            summarizeToolResult(toolName, toolRes), ok});
+                    }
+                });
+        }
+        else {
+            result = agent.run("request", messages.back().content);
+        }
         if (!result.ok()) {
             return std::unexpected(result.error ? result.error->message
                                                 : "LLM request failed");
@@ -346,6 +569,21 @@ chat(HttpClient &http, const LlmConfig &config,
     }
 }
 
+LlmTokenStats llmTokenStats()
+{
+    std::lock_guard lock(g_llmStatsMutex);
+    ensureLlmStatsLoadedLocked();
+    return g_llmStats;
+}
+
+void resetLlmTokenStats()
+{
+    std::lock_guard lock(g_llmStatsMutex);
+    g_llmStats = {};
+    g_llmStatsLoaded = true;
+    saveLlmStatsLocked();
+}
+
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
            const std::string &context, const std::string &hotwords)
@@ -363,21 +601,16 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
         return value;
     };
     try {
-        const auto resolvedSystemPrompt = prompt(config.systemPrompt);
-        const auto resolvedUserPrompt = prompt(config.userPrompt);
-        std::cout << "[llm] Model: " << config.model << "\n[llm] Context: "
-                  << (context.empty() ? std::string("(empty)") : context)
-                  << "\n[llm] System prompt: " << resolvedSystemPrompt
-                  << "\n[llm] User prompt: " << resolvedUserPrompt << std::endl;
         nlohmann::json payload = {
             {"model", config.model},
             {"stream", false},
             {"temperature", 0.1},
             {"reasoning_effort", "low"},
-            {"messages",
-             nlohmann::json::array(
-                 {{{"role", "system"}, {"content", resolvedSystemPrompt}},
-                  {{"role", "user"}, {"content", resolvedUserPrompt}}})}};
+            {"messages", nlohmann::json::array(
+                             {{{"role", "system"},
+                               {"content", prompt(config.systemPrompt)}},
+                              {{"role", "user"},
+                               {"content", prompt(config.userPrompt)}}})}};
         if (config.managedLocalService) {
             payload["chat_template_kwargs"] = {{"enable_thinking", false}};
         }
@@ -391,6 +624,9 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
             request.headers["Authorization"] = "Bearer " + key;
         }
         const auto response = http.post(request);
+        logLlmExchangeAndAccumulate("polish", request.body,
+                                    static_cast<int>(response.status),
+                                    response.body, response.error);
         if (!response.error.empty() || response.status < 200 ||
             response.status >= 300)
         {
@@ -422,7 +658,6 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
             result = result.substr(1, result.size() - 2);
             trimWhitespace(result);
         }
-        std::cout << "[llm] Response: " << result << std::endl;
         LlmOutput output{std::move(result), std::nullopt};
         if (auto it = document.find("usage");
             it != document.end() && it->is_object())

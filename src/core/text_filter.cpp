@@ -322,6 +322,7 @@ std::expected<std::string, std::string> extractOcrWords(std::string_view text)
 std::string extractEnglishWords(std::string_view text)
 {
     std::string output;
+    std::unordered_set<std::string> seen;
     std::size_t begin = 0;
     const auto letter = [](unsigned char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
@@ -335,10 +336,20 @@ std::string extractEnglishWords(std::string_view text)
             ++end;
         }
         if (end - begin >= 3) {
-            if (!output.empty()) {
-                output.push_back(' ');
+            const auto word = text.substr(begin, end - begin);
+            std::string key(word.size(), '\0');
+            for (std::size_t i = 0; i < word.size(); ++i) {
+                const char c = word[i];
+                key[i] = (c >= 'A' && c <= 'Z')
+                             ? static_cast<char>(c - 'A' + 'a')
+                             : c;
             }
-            output.append(text.substr(begin, end - begin));
+            if (seen.insert(std::move(key)).second) {
+                if (!output.empty()) {
+                    output.push_back(' ');
+                }
+                output.append(word);
+            }
         }
         begin = end;
     }

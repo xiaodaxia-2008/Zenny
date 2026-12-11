@@ -59,7 +59,7 @@ void saveThemeIndex(const std::filesystem::path &prefsPath, int index)
     }
 }
 
-void applyTheme(int index, Rid sidebarBorder)
+void applyTheme(int index, Rid sidebarBorder, Rid headerBorder)
 {
     const auto &presets = themePresets();
     const int clamped =
@@ -67,19 +67,24 @@ void applyTheme(int index, Rid sidebarBorder)
     const auto &preset = presets[static_cast<size_t>(clamped)];
     Rlook_set(preset.look);
 
-    if (sidebarBorder != R_INVALID_ID) {
-        Rborder_set_corner_radius(sidebarBorder, 0.0f, 0.0f, 0.0f, 0.0f);
-        Rborder_set_material(sidebarBorder, preset.isGlass ? R_MATERIAL_GLASS
-                                                           : R_MATERIAL_SOLID);
-        float pr = 0.0f, pg = 0.0f, pb = 0.0f, pa = 1.0f;
-        Rtheme_get_color(R_COLOR_PANEL, &pr, &pg, &pb, &pa);
-        Rborder_set_background(sidebarBorder, pr, pg, pb,
-                               preset.isGlass ? 0.55f : 0.96f);
+    float pr = 0.0f, pg = 0.0f, pb = 0.0f, pa = 1.0f;
+    Rtheme_get_color(R_COLOR_PANEL, &pr, &pg, &pb, &pa);
+    float br = 0.0f, bg = 0.0f, bb = 0.0f, ba = 1.0f;
+    Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
 
-        float br = 0.0f, bg = 0.0f, bb = 0.0f, ba = 1.0f;
-        Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
-        Rborder_set_outline(sidebarBorder, 1.0f, br, bg, bb, ba * 0.65f);
-    }
+    const auto styleChrome = [&](Rid border) {
+        if (border == R_INVALID_ID) {
+            return;
+        }
+        Rborder_set_corner_radius(border, 8.0f, 8.0f, 8.0f, 8.0f);
+        Rborder_set_material(border, preset.isGlass ? R_MATERIAL_GLASS
+                                                    : R_MATERIAL_SOLID);
+        Rborder_set_background(border, pr, pg, pb,
+                               preset.isGlass ? 0.55f : 0.96f);
+        Rborder_set_outline(border, 1.0f, br, bg, bb, ba * 0.65f);
+    };
+    styleChrome(sidebarBorder);
+    styleChrome(headerBorder);
 }
 
 void styleThemeCard(Rid border)

@@ -110,7 +110,7 @@ target_include_directories(zenny_core PRIVATE "${MINIAUDIO_INCLUDE_DIRS}"
 target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
     OpenSSL::SSL OpenSSL::Crypto Boost::system sherpa-onnx-c-api leptonica
     Clipper2::Clipper2 unofficial::sqlite3::sqlite3 LibArchive::LibArchive
-    utf8proc::utf8proc)
+    utf8proc::utf8proc spdlog::spdlog)
 
 if(WIN32)
     set(ZENNY_CORE_PLATFORM windows)

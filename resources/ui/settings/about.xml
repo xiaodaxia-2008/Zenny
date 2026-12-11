@@ -1,0 +1,30 @@
+<VBox Spacing="8" Slot.Padding="0,0,0,0">
+  <Widget Name="SettingRow" Label="">
+    <HBox Spacing="12">
+      <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
+      <Children/>
+    </HBox>
+  </Widget>
+
+  <Border Name="aboutCard" Padding="18,16,18,16" CornerRadius="10">
+    <VBox Spacing="10">
+      <Label Text="@settings.about.section" TextSize="15"/>
+      <Separator/>
+      <SettingRow Label="@settings.about.name">
+        <Label Text="@settings.about.name_val" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.about.version">
+        <Label Name="aboutVersionLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.about.author">
+        <Label Text="ZenShawn (xiaodaxia)" Slot.VAlign="Center" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.about.homepage">
+        <Label Text="[https://github.com/xiaodaxia-2008/Zenny](https://github.com/xiaodaxia-2008/Zenny)" Markdown="true" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.about.framework">
+        <Label Name="aboutFrameworkLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>
+      </SettingRow>
+    </VBox>
+  </Border>
+</VBox>

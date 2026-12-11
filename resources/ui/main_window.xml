@@ -1,22 +1,34 @@
 <Window Title="Zenny" Width="1040" Height="700" CustomHeader="true">
   <VBox Spacing="0">
-    <HeaderBar/>
-    <HBox Spacing="0" Slot.Fill="1">
-      <Border Name="sidebarBorder" Width="210" Padding="14,18,14,16" CornerRadius="0">
+    <Border Name="headerBorder" Padding="0,0,0,0" CornerRadius="0">
+      <HeaderBar Name="mainHeaderBar"/>
+    </Border>
+    <HBox Spacing="8" Slot.Fill="1" Slot.Padding="8,8,8,8">
+      <Border Name="sidebarBorder" Width="210" Padding="14,18,14,16" CornerRadius="8">
         <VBox Spacing="6">
           <Label Text="Zenny" TextSize="20" Slot.Padding="6,0,6,0"/>
           <Label Name="brandSub" Text="@app.subtitle" TextSize="12" Slot.Padding="6,0,6,10"/>
           <Button Name="navChat" Style="Primary" OnClicked="nav.chat">
-            <Label Text="@nav.chat" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            <HBox Spacing="8" Slot.HAlign="Fill">
+              <Label Text="🤖" TextSize="14" Width="22" TextAlign="Center" Slot.VAlign="Center"/>
+              <Label Text="@nav.chat" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </HBox>
           </Button>
           <Button Name="navHistory" Style="Flat" OnClicked="nav.history">
-            <Label Text="@nav.history" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            <HBox Spacing="8" Slot.HAlign="Fill">
+              <Label Text="🕒" TextSize="14" Width="22" TextAlign="Center" Slot.VAlign="Center"/>
+              <Label Text="@nav.history" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </HBox>
           </Button>
           <Button Name="navLog" Style="Flat" OnClicked="nav.log">
-            <Label Text="@nav.log" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            <HBox Spacing="8" Slot.HAlign="Fill">
+              <Label Text="📝" TextSize="14" Width="22" TextAlign="Center" Slot.VAlign="Center"/>
+              <Label Text="@nav.log" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </HBox>
           </Button>
           <Button Name="navSettings" Style="Flat" OnClicked="nav.settings">
-            <HBox Spacing="6" Slot.Fill="1">
+            <HBox Spacing="8" Slot.HAlign="Fill">
+              <Label Text="⚙️" TextSize="14" Width="22" TextAlign="Center" Slot.VAlign="Center"/>
               <Label Text="@nav.settings" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
               <Label Name="navSettingsArrow" Text="▸" Slot.VAlign="Center"/>
             </HBox>
@@ -34,8 +46,11 @@
             <Button Name="navSettingsSpeech" Style="Flat" OnClicked="nav.settings.speech">
               <Label Text="@nav.settings.speech" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
             </Button>
-            <Button Name="navSettingsAi" Style="Flat" OnClicked="nav.settings.ai">
-              <Label Text="@nav.settings.ai" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            <Button Name="navSettingsAi" Style="Flat" OnClicked="nav.settings.llm">
+              <Label Text="@nav.settings.llm" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </Button>
+            <Button Name="navSettingsRegex" Style="Flat" OnClicked="nav.settings.regex">
+              <Label Text="@nav.settings.regex" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
             </Button>
             <Button Name="navSettingsAbout" Style="Flat" OnClicked="nav.settings.about">
               <Label Text="@nav.settings.about" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>

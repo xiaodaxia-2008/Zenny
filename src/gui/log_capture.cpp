@@ -1,9 +1,10 @@
 #include "log_capture.h"
 
 #include <Raven.h>
+#include <spdlog/sinks/base_sink.h>
+#include <spdlog/sinks/rotating_file_sink.h>
+#include <spdlog/spdlog.h>
 
-#include <chrono>
-#include <format>
 #include <iostream>
 #include <utility>
 
@@ -12,14 +13,51 @@ namespace zenny::gui
 namespace
 {
 constexpr size_t kMaxBufferedLines = 1000;
-constexpr std::uintmax_t kMaxLogBytes = 5ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxLogBytes = 5ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxLogFiles = 3;
+
+std::string pathToUtf8(const std::filesystem::path &path)
+{
+    const auto u8 = path.u8string();
+    return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
+}
+
+class GuiLogSink final : public spdlog::sinks::base_sink<std::mutex>
+{
+public:
+    explicit GuiLogSink(std::function<void(const std::string &)> onLine)
+        : m_onLine(std::move(onLine))
+    {
+    }
+
+protected:
+    void sink_it_(const spdlog::details::log_msg &msg) override
+    {
+        spdlog::memory_buf_t formatted;
+        formatter_->format(msg, formatted);
+        std::string line(formatted.data(), formatted.size());
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+            line.pop_back();
+        }
+        if (m_onLine && !line.empty()) {
+            m_onLine(line);
+        }
+    }
+
+    void flush_() override
+    {
+    }
+
+private:
+    std::function<void(const std::string &)> m_onLine;
+};
 } // namespace
 
 class LogCapture::TeeBuf final : public std::streambuf
 {
 public:
-    TeeBuf(std::streambuf *original, LogCapture &owner, const char *level)
-        : m_original(original), m_owner(owner), m_level(level)
+    TeeBuf(std::streambuf *original, bool isError)
+        : m_original(original), m_isError(isError)
     {
     }
 
@@ -59,26 +97,17 @@ protected:
 private:
     void flushLine()
     {
-        const auto now = std::chrono::floor<std::chrono::milliseconds>(
-            std::chrono::system_clock::now());
-        std::string timestamp;
-        try {
-            const auto local =
-                std::chrono::zoned_time{std::chrono::current_zone(), now};
-            timestamp = std::format("{:%Y-%m-%d %H:%M:%S}", local);
+        std::string line = std::exchange(m_currentLine, {});
+        if (m_isError) {
+            spdlog::error("{}", line);
         }
-        catch (...) {
-            timestamp = std::format("{:%Y-%m-%d %H:%M:%S}", now);
+        else {
+            spdlog::info("{}", line);
         }
-        const auto formatted =
-            std::format("[{}] [{}] {}", timestamp, m_level, m_currentLine);
-        m_currentLine.clear();
-        m_owner.appendLine(formatted);
     }
 
     std::streambuf *m_original = nullptr;
-    LogCapture &m_owner;
-    const char *m_level = "info";
+    bool m_isError = false;
     std::string m_currentLine;
 };
 
@@ -87,20 +116,29 @@ LogCapture::LogCapture(std::filesystem::path logPath)
 {
     std::error_code ec;
     std::filesystem::create_directories(m_logPath.parent_path(), ec);
-    if (std::filesystem::is_regular_file(m_logPath, ec) &&
-        std::filesystem::file_size(m_logPath, ec) >= kMaxLogBytes)
-    {
-        auto backup = m_logPath;
-        backup.replace_extension(".1.log");
-        std::filesystem::remove(backup, ec);
-        std::filesystem::rename(m_logPath, backup, ec);
+
+    std::vector<spdlog::sink_ptr> sinks;
+    try {
+        sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
+            pathToUtf8(m_logPath), kMaxLogBytes, kMaxLogFiles));
     }
-    m_file.open(m_logPath, std::ios::app);
+    catch (...) {
+    }
+    sinks.push_back(std::make_shared<GuiLogSink>(
+        [this](const std::string &line) { appendLine(line); }));
+
+    m_previousLogger = spdlog::default_logger();
+    m_logger =
+        std::make_shared<spdlog::logger>("zenny", sinks.begin(), sinks.end());
+    m_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%l] %v");
+    m_logger->set_level(spdlog::level::info);
+    m_logger->flush_on(spdlog::level::info);
+    spdlog::set_default_logger(m_logger);
 
     m_origCout = std::cout.rdbuf();
     m_origCerr = std::cerr.rdbuf();
-    m_coutTee = std::make_unique<TeeBuf>(m_origCout, *this, "info");
-    m_cerrTee = std::make_unique<TeeBuf>(m_origCerr, *this, "error");
+    m_coutTee = std::make_unique<TeeBuf>(m_origCout, false);
+    m_cerrTee = std::make_unique<TeeBuf>(m_origCerr, true);
     std::cout.rdbuf(m_coutTee.get());
     std::cerr.rdbuf(m_cerrTee.get());
 }
@@ -115,16 +153,18 @@ LogCapture::~LogCapture()
         std::cerr.flush();
         std::cerr.rdbuf(m_origCerr);
     }
+    if (m_logger) {
+        m_logger->flush();
+    }
+    if (m_previousLogger) {
+        spdlog::set_default_logger(m_previousLogger);
+    }
 }
 
 void LogCapture::appendLine(const std::string &line)
 {
     {
         std::lock_guard lock(m_mutex);
-        if (m_file.is_open()) {
-            m_file << line << '\n';
-            m_file.flush();
-        }
         m_lines.push_back(line);
         while (m_lines.size() > kMaxBufferedLines) {
             m_lines.pop_front();

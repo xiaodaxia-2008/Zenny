@@ -77,7 +77,7 @@ struct NavState
     Rid settingsButton = R_INVALID_ID;
     Rid settingsArrow = R_INVALID_ID;
     Rid settingsSubNav = R_INVALID_ID;
-    std::array<Rid, 6> settingsSubButtons{};
+    std::array<Rid, 7> settingsSubButtons{};
     int currentPage = 0;
     int activeSettingsCategory = 0;
     bool settingsExpanded = false;
@@ -218,8 +218,14 @@ int main()
     }
 
     Rid sidebarBorder = Rwidget_find(window, "sidebarBorder");
+    Rid headerBorder = Rwidget_find(window, "headerBorder");
+    if (Rid headerBar = Rwidget_find(window, "mainHeaderBar");
+        headerBar != R_INVALID_ID)
+    {
+        Rheader_bar_set_background(headerBar, R_FALSE);
+    }
     Rid brandSub = Rwidget_find(window, "brandSub");
-    zenny::gui::applyTheme(initialThemeIndex, sidebarBorder);
+    zenny::gui::applyTheme(initialThemeIndex, sidebarBorder, headerBorder);
     zenny::gui::styleMutedLabel(brandSub);
 
     NavState nav;
@@ -235,6 +241,7 @@ int main()
         Rwidget_find(window, "navSettingsKeywords"),
         Rwidget_find(window, "navSettingsSpeech"),
         Rwidget_find(window, "navSettingsAi"),
+        Rwidget_find(window, "navSettingsRegex"),
         Rwidget_find(window, "navSettingsAbout"),
     };
     nav.switcher = Rwidget_find(window, "mainSwitcher");
@@ -252,9 +259,15 @@ int main()
     settingsPage = std::make_unique<zenny::gui::SettingsPage>(
         configStore, [&] { chatPage->refreshModelStatus(); }, initialThemeIndex,
         [&](int themeIndex) {
-            zenny::gui::applyTheme(themeIndex, sidebarBorder);
+            zenny::gui::applyTheme(themeIndex, sidebarBorder, headerBorder);
             zenny::gui::saveThemeIndex(themePrefsPath, themeIndex);
             zenny::gui::styleMutedLabel(brandSub);
+            if (chatPage) {
+                chatPage->refreshTheme();
+            }
+            if (historyPage) {
+                historyPage->refreshTheme();
+            }
             if (logPage) {
                 logPage->refreshTheme();
             }
@@ -304,9 +317,10 @@ int main()
             static_cast<NavState *>(userData)->toggleOrOpenSettings();
         },
         &nav);
-    static constexpr std::array<const char *, 6> kSettingsNavActions = {
+    static constexpr std::array<const char *, 7> kSettingsNavActions = {
         "nav.settings.general", "nav.settings.hotkeys", "nav.settings.keywords",
-        "nav.settings.speech",  "nav.settings.ai",      "nav.settings.about",
+        "nav.settings.speech",  "nav.settings.llm",     "nav.settings.regex",
+        "nav.settings.about",
     };
     for (int i = 0; i < static_cast<int>(kSettingsNavActions.size()); ++i) {
         Raction_bind(

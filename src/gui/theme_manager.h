@@ -18,7 +18,8 @@ struct ThemePreset
 const std::vector<ThemePreset> &themePresets();
 int loadSavedThemeIndex(const std::filesystem::path &prefsPath);
 void saveThemeIndex(const std::filesystem::path &prefsPath, int index);
-void applyTheme(int index, Rid sidebarBorder = R_INVALID_ID);
+void applyTheme(int index, Rid sidebarBorder = R_INVALID_ID,
+                Rid headerBorder = R_INVALID_ID);
 
 void styleThemeCard(Rid border);
 void styleMutedLabel(Rid label);

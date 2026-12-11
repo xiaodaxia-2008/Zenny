@@ -1,0 +1,10 @@
+<VBox Spacing="8" Slot.Padding="0,0,0,0">
+  <Border Name="regexCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="1">
+    <VBox Spacing="10" Slot.Fill="1">
+      <Label Text="@settings.regex.section" TextSize="15"/>
+      <Separator/>
+      <Label Text="@settings.regex.hint" TextSize="12" Wrap="true"/>
+      <TextEditor Name="regexEditor" Wrap="true" MinHeight="100" Slot.Fill="1" Placeholder="[Cc]\s*加\s*加 => C++"/>
+    </VBox>
+  </Border>
+</VBox>

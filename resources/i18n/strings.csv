@@ -8,11 +8,12 @@ nav.settings.general,常规与外观,General & Theme
 nav.settings.hotkeys,模式与热键,Mode & Hotkeys
 nav.settings.keywords,控制与唤醒,Keywords & Wake
 nav.settings.speech,语音与热词,Speech & Hotwords
-nav.settings.ai,AI 与正则,AI & Regex
+nav.settings.llm,AI 配置,AI & LLM
+nav.settings.regex,正则替换,Regex Rules
 nav.settings.about,关于,About
 
 chat.title,智能设置助手,Smart Assistant
-chat.clear,清空对话,Clear
+chat.clear,新建对话,New Chat
 chat.placeholder,"输入消息（最多 100 字），Enter 发送","Type a message (max 100 chars), Enter to send"
 chat.send,发送,Send
 chat.sending,发送中...,Sending...
@@ -118,11 +119,13 @@ settings.llm.apikey,API 密钥,API Key
 settings.llm.apikey_ph,输入 API 密钥,Enter API Key
 settings.llm.system_prompt,系统提示词 (System Prompt),System Prompt
 settings.llm.user_prompt,用户提示词模板 (User Prompt),User Prompt Template
+settings.llm.token_stats,"Token 累计统计：请求 {0} 次 | 输入 {1} | 输出 {2} | 总计 {3}（缓存 {4}）","Token Usage: {0} reqs | Input {1} | Output {2} | Total {3} (Cached {4})"
+settings.llm.token_reset,重置统计,Reset Stats
 
 settings.speech.section,语音识别与合成 (ASR / TTS),Speech Recognition & Synthesis (ASR / TTS)
 settings.speech.asr_model,语音识别模型,ASR Model
-settings.speech.hotwords,热词列表（每行一个，提升专有名词识别率）,Hotwords (one per line for ASR & LLM)
-settings.speech.hotwords_ph,例如: Zenny\nSherpaONNX,e.g. Zenny\nSherpaONNX
+settings.speech.hotwords,热词列表（用空格分隔，提升专有名词识别率）,Hotwords (space-separated for ASR & LLM)
+settings.speech.hotwords_ph,例如: Zenny SherpaONNX,e.g. Zenny SherpaONNX
 settings.speech.tts_provider,语音合成引擎,TTS Engine
 settings.speech.tts_edge,Edge TTS (在线),Edge TTS (Online)
 settings.speech.tts_melo,MeloTTS (本地),MeloTTS (Local)

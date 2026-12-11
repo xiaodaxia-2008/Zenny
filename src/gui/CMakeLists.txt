@@ -21,6 +21,13 @@ set(ZENNY_EMBEDDED_ASSETS
     "ui/history_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/history_page.xml"
     "ui/log_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/log_page.xml"
     "ui/settings_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings_page.xml"
+    "ui/settings/general.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/general.xml"
+    "ui/settings/hotkeys.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/hotkeys.xml"
+    "ui/settings/keywords.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/keywords.xml"
+    "ui/settings/speech.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/speech.xml"
+    "ui/settings/llm.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/llm.xml"
+    "ui/settings/regex.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/regex.xml"
+    "ui/settings/about.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/about.xml"
     "i18n/strings.csv|${PROJECT_SOURCE_DIR}/resources/i18n/strings.csv"
 )
 set(ZENNY_EMBEDDED_DECLS "")

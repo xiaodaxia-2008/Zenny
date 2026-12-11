@@ -26,6 +26,7 @@ public:
     }
 
     void reload();
+    void refreshTheme();
 
 private:
     struct ItemContext
@@ -44,6 +45,7 @@ private:
     std::unique_ptr<core::RecognitionHistory> m_history;
 
     Rid m_root = R_INVALID_ID;
+    Rid m_headerBorder = R_INVALID_ID;
     Rid m_countLabel = R_INVALID_ID;
     Rid m_searchInput = R_INVALID_ID;
     Rid m_scrollBox = R_INVALID_ID;

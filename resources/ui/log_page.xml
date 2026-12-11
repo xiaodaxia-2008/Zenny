@@ -1,11 +1,16 @@
-<VBox Spacing="0">
-  <HBox Spacing="12" Slot.Padding="20,14,20,14">
-    <Label Text="@log.title" TextSize="18" Slot.VAlign="Center"/>
-    <Label Name="logPathLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
-    <Spacer Slot.Fill="1"/>
-    <Button Text="@log.copy" Style="Flat" OnClicked="log.copy"/>
-    <Button Text="@log.clear" Style="Flat" OnClicked="log.clear"/>
-  </HBox>
-  <Separator/>
+<VBox Spacing="8">
+  <Border Name="logHeaderBorder" Padding="16,10,16,10" CornerRadius="8">
+    <HBox Spacing="12">
+      <Label Text="@log.title" TextSize="18" Slot.VAlign="Center"/>
+      <Label Name="logPathLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
+      <Spacer Slot.Fill="1"/>
+      <Button Style="Flat" Tooltip="@log.copy" OnClicked="log.copy">
+        <Image Source="raven:copy" Width="16" Height="16" TintText="true"/>
+      </Button>
+      <Button Style="Flat" Tooltip="@log.clear" OnClicked="log.clear">
+        <Image Source="raven:delete" Width="16" Height="16" TintText="true"/>
+      </Button>
+    </HBox>
+  </Border>
   <TextEditor Name="logEditor" ReadOnly="true" LineNumbers="true" Wrap="true" Slot.Fill="1"/>
 </VBox>

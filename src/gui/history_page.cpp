@@ -2,6 +2,9 @@
 #include "theme_manager.h"
 #include "xml_loader.h"
 
+#include <chrono>
+#include <format>
+#include <sstream>
 #include <utility>
 
 namespace zenny::gui
@@ -9,6 +12,31 @@ namespace zenny::gui
 namespace
 {
 constexpr int kMaxHistoryEntries = 100;
+
+std::string formatLocalTime(const std::string &isoUtc)
+{
+    std::istringstream iss(isoUtc);
+    std::chrono::sys_seconds tp;
+    if (iss >> std::chrono::parse("%Y-%m-%dT%H:%M:%S", tp)) {
+        const auto local =
+            std::chrono::zoned_time{std::chrono::current_zone(), tp};
+        return std::format("{:%Y-%m-%d %H:%M:%S}", local);
+    }
+    return isoUtc;
+}
+
+Rid makeIconButton(const char *iconName, const char *tooltip)
+{
+    Rid btn = Rwidget_create(R_WIDGET_BUTTON);
+    Rbutton_set_style(btn, R_BUTTON_FLAT);
+    Rwidget_set_tooltip(btn, tooltip);
+    Rid img = Rwidget_create(R_WIDGET_IMAGE);
+    Rimage_set_texture(img, Ricon_get(iconName));
+    Rimage_set_tint_text(img, R_TRUE);
+    Rwidget_set_size(img, 15.0f, 15.0f);
+    Rwidget_add_child(btn, img);
+    return btn;
+}
 } // namespace
 
 HistoryPage::HistoryPage(std::filesystem::path historyPath)
@@ -24,6 +52,12 @@ HistoryPage::~HistoryPage()
     Raction_unbind("history.clear");
 }
 
+void HistoryPage::refreshTheme()
+{
+    styleThemeCard(m_headerBorder);
+    styleMutedLabel(m_countLabel);
+}
+
 void HistoryPage::buildUi()
 {
     m_root = loadXmlWidget("ui/history_page.xml");
@@ -32,11 +66,13 @@ void HistoryPage::buildUi()
         return;
     }
 
+    m_headerBorder = Rwidget_find(m_root, "historyHeaderBorder");
     m_countLabel = Rwidget_find(m_root, "historyCountLabel");
     m_searchInput = Rwidget_find(m_root, "historySearchInput");
     m_scrollBox = Rwidget_find(m_root, "historyScroll");
     m_listBox = Rwidget_find(m_root, "historyListBox");
 
+    styleThemeCard(m_headerBorder);
     styleMutedLabel(m_countLabel);
 
     Raction_bind(
@@ -120,7 +156,8 @@ void HistoryPage::renderEntries(const std::vector<core::HistoryEntry> &entries)
         Rid topRow = Rwidget_create(R_WIDGET_HBOX);
         Rpanel_set_spacing(topRow, 8.0f);
 
-        Rid timeLabel = Rlabel_create(entry.createdAt.c_str());
+        const std::string displayTime = formatLocalTime(entry.createdAt);
+        Rid timeLabel = Rlabel_create(displayTime.c_str());
         Rlabel_set_text_size(timeLabel, 11.0f);
         styleMutedLabel(timeLabel);
         Rslot_set_valign(timeLabel, R_VALIGN_CENTER);
@@ -130,8 +167,7 @@ void HistoryPage::renderEntries(const std::vector<core::HistoryEntry> &entries)
         Rwidget_add_child(topRow, rowSpacer);
         Rslot_set_fill(rowSpacer, 1.0f);
 
-        Rid copyBtn = Rbutton_create(Rtr("history.copy"));
-        Rbutton_set_style(copyBtn, R_BUTTON_FLAT);
+        Rid copyBtn = makeIconButton("copy", Rtr("history.copy"));
         Rbutton_set_clicked_callback(
             copyBtn,
             [](Rid, void *userData) {
@@ -141,8 +177,7 @@ void HistoryPage::renderEntries(const std::vector<core::HistoryEntry> &entries)
             rawCtx);
         Rwidget_add_child(topRow, copyBtn);
 
-        Rid delBtn = Rbutton_create(Rtr("history.delete"));
-        Rbutton_set_style(delBtn, R_BUTTON_FLAT);
+        Rid delBtn = makeIconButton("delete", Rtr("history.delete"));
         Rbutton_set_clicked_callback(
             delBtn,
             [](Rid, void *userData) {

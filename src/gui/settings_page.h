@@ -62,6 +62,7 @@ private:
     void onThemeSelected(int index);
     void onLanguageSelected(int index);
     void updateOpacityLabel(float value);
+    void updateTokenStatsLabel();
     void saveSettings();
 
     std::shared_ptr<core::ConfigStore> m_configStore;
@@ -96,6 +97,7 @@ private:
     Rid m_fetchTimer = R_INVALID_ID;
 
     Rid m_root = R_INVALID_ID;
+    Rid m_switcher = R_INVALID_ID;
     Rid m_statusLabel = R_INVALID_ID;
     Rid m_themeCombo = R_INVALID_ID;
     Rid m_languageCombo = R_INVALID_ID;
@@ -136,6 +138,7 @@ private:
     Rid m_apiKeyInput = R_INVALID_ID;
     Rid m_llmSystemPromptEditor = R_INVALID_ID;
     Rid m_llmUserPromptEditor = R_INVALID_ID;
+    Rid m_tokenStatsLabel = R_INVALID_ID;
 
     // Speech (ASR / TTS)
     Rid m_asrCombo = R_INVALID_ID;

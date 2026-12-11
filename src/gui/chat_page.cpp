@@ -12,6 +12,18 @@ namespace zenny::gui
 namespace
 {
 constexpr float kBubbleCornerRadius = 10.0f;
+
+std::string joinOutlineLines(const std::vector<std::string> &steps)
+{
+    std::string out;
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        if (i > 0) {
+            out += '\n';
+        }
+        out += steps[i];
+    }
+    return out;
+}
 } // namespace
 
 ChatPage::ChatPage(std::shared_ptr<core::ConfigStore> configStore,
@@ -110,6 +122,13 @@ ChatPage::~ChatPage()
     }
 }
 
+void ChatPage::refreshTheme()
+{
+    styleThemeCard(m_headerBorder);
+    styleThemeCard(m_contentBorder);
+    styleMutedLabel(m_modelLabel);
+}
+
 void ChatPage::buildUi()
 {
     m_root = loadXmlWidget("ui/chat_page.xml");
@@ -118,6 +137,8 @@ void ChatPage::buildUi()
         return;
     }
 
+    m_headerBorder = Rwidget_find(m_root, "chatHeaderBorder");
+    m_contentBorder = Rwidget_find(m_root, "chatContentBorder");
     m_modelLabel = Rwidget_find(m_root, "modelLabel");
     m_clearButton = Rwidget_find(m_root, "clearButton");
     m_scrollBox = Rwidget_find(m_root, "chatScroll");
@@ -125,6 +146,8 @@ void ChatPage::buildUi()
     m_input = Rwidget_find(m_root, "chatInput");
     m_sendButton = Rwidget_find(m_root, "sendButton");
 
+    styleThemeCard(m_headerBorder);
+    styleThemeCard(m_contentBorder);
     styleMutedLabel(m_modelLabel);
 
     Raction_bind(
@@ -188,7 +211,8 @@ void ChatPage::refreshModelStatus()
 }
 
 void ChatPage::appendMessageBubble(const std::string &role,
-                                   const std::string &text, bool isError)
+                                   const std::string &text, bool isError,
+                                   const std::string &outline)
 {
     Rid card = Rwidget_create(R_WIDGET_BORDER);
     Rborder_set_padding(card, 14.0f, 10.0f, 14.0f, 10.0f);
@@ -220,6 +244,18 @@ void ChatPage::appendMessageBubble(const std::string &role,
     Rlabel_set_text_size(roleLabel, 11.0f);
     styleMutedLabel(roleLabel);
     Rwidget_add_child(contentBox, roleLabel);
+
+    if (!outline.empty()) {
+        Rid outlineLabel = Rlabel_create(outline.c_str());
+        Rlabel_set_text_size(outlineLabel, 12.0f);
+        Rlabel_set_wrap(outlineLabel, R_TRUE);
+        styleMutedLabel(outlineLabel);
+        Rwidget_add_child(contentBox, outlineLabel);
+        Rslot_set_halign(outlineLabel, R_HALIGN_FILL);
+
+        Rid sep = Rwidget_create(R_WIDGET_SEPARATOR);
+        Rwidget_add_child(contentBox, sep);
+    }
 
     Rid bodyLabel = Rlabel_create(text.c_str());
     Rlabel_set_wrap(bodyLabel, R_TRUE);
@@ -273,67 +309,139 @@ void ChatPage::submitCurrentInput()
         m_worker.join();
     }
 
-    // Show thinking indicator
+    {
+        std::lock_guard lock(m_replyMutex);
+        m_progressSteps.clear();
+        m_progressDirty = false;
+    }
+
+    // Show thinking indicator + live tool-call outline
     m_thinkingCard = Rwidget_create(R_WIDGET_BORDER);
     Rborder_set_padding(m_thinkingCard, 14.0f, 10.0f, 14.0f, 10.0f);
     Rborder_set_corner_radius(m_thinkingCard, kBubbleCornerRadius,
                               kBubbleCornerRadius, kBubbleCornerRadius,
                               kBubbleCornerRadius);
     styleThemeCard(m_thinkingCard);
+    Rid thinkingBox = Rwidget_create(R_WIDGET_VBOX);
+    Rpanel_set_spacing(thinkingBox, 4.0f);
     Rid thinkingLabel = Rlabel_create(Rtr("chat.thinking"));
     styleMutedLabel(thinkingLabel);
-    Rwidget_add_child(m_thinkingCard, thinkingLabel);
+    Rwidget_add_child(thinkingBox, thinkingLabel);
+    m_thinkingOutlineLabel = Rlabel_create("");
+    Rlabel_set_text_size(m_thinkingOutlineLabel, 12.0f);
+    Rlabel_set_wrap(m_thinkingOutlineLabel, R_TRUE);
+    styleMutedLabel(m_thinkingOutlineLabel);
+    Rwidget_add_child(thinkingBox, m_thinkingOutlineLabel);
+    Rslot_set_halign(m_thinkingOutlineLabel, R_HALIGN_FILL);
+    Rwidget_add_child(m_thinkingCard, thinkingBox);
     Rwidget_add_child(m_messagesBox, m_thinkingCard);
-    Rslot_set_halign(m_thinkingCard, R_HALIGN_LEFT);
+    Rslot_set_halign(m_thinkingCard, R_HALIGN_FILL);
     Rscroll_box_scroll_to_end(m_scrollBox);
 
     setBusy(true);
     auto historyCopy = m_history;
 
-    m_worker = std::jthread(
-        [this, config, history = std::move(historyCopy)](std::stop_token) {
-            core::CprHttpClient http;
-            auto result = core::chat(http, config, history, m_api.get());
-
-            PendingReply reply;
-            if (result) {
-                reply.ok = true;
-                reply.configUpdated = result->configUpdated;
-                reply.text = std::move(result->text);
-            }
-            else {
-                reply.ok = false;
-                reply.error = std::move(result.error());
-            }
-
-            {
+    m_worker = std::jthread([this, config, history = std::move(historyCopy)](
+                                std::stop_token) {
+        core::CprHttpClient http;
+        auto result = core::chat(
+            http, config, history, m_api.get(),
+            [this](const core::ChatProgressEvent &ev) {
                 std::lock_guard lock(m_replyMutex);
-                m_pendingReply = std::move(reply);
-            }
-            Rwake_up();
-        });
+                if (ev.kind == core::ChatProgressEvent::Kind::ToolCall) {
+                    std::string line = "• ⏳ " + ev.toolName;
+                    if (!ev.detail.empty()) {
+                        line += " (" + ev.detail + ")";
+                    }
+                    m_progressSteps.push_back(std::move(line));
+                }
+                else {
+                    const std::string pendingPrefix = "• ⏳ " + ev.toolName;
+                    const std::string donePrefix =
+                        std::string(ev.ok ? "• ✓ " : "• ✗ ") + ev.toolName;
+                    bool updated = false;
+                    for (auto it = m_progressSteps.rbegin();
+                         it != m_progressSteps.rend(); ++it)
+                    {
+                        if (it->rfind(pendingPrefix, 0) == 0) {
+                            *it = donePrefix + it->substr(pendingPrefix.size());
+                            if (!ev.detail.empty()) {
+                                *it += " → " + ev.detail;
+                            }
+                            updated = true;
+                            break;
+                        }
+                    }
+                    if (!updated) {
+                        std::string line = donePrefix;
+                        if (!ev.detail.empty()) {
+                            line += " → " + ev.detail;
+                        }
+                        m_progressSteps.push_back(std::move(line));
+                    }
+                }
+                m_progressDirty = true;
+                Rwake_up();
+            });
+
+        PendingReply reply;
+        if (result) {
+            reply.ok = true;
+            reply.configUpdated = result->configUpdated;
+            reply.text = std::move(result->text);
+        }
+        else {
+            reply.ok = false;
+            reply.error = std::move(result.error());
+        }
+
+        {
+            std::lock_guard lock(m_replyMutex);
+            m_pendingReply = std::move(reply);
+        }
+        Rwake_up();
+    });
 }
 
 void ChatPage::pollPendingReplies()
 {
+    std::string liveOutline;
+    bool updateLiveOutline = false;
     std::optional<PendingReply> reply;
+    std::string finalOutline;
     {
         std::lock_guard lock(m_replyMutex);
-        if (!m_pendingReply) {
-            return;
+        if (m_progressDirty) {
+            liveOutline = joinOutlineLines(m_progressSteps);
+            m_progressDirty = false;
+            updateLiveOutline = true;
         }
-        reply = std::move(m_pendingReply);
-        m_pendingReply.reset();
+        if (m_pendingReply) {
+            reply = std::move(m_pendingReply);
+            m_pendingReply.reset();
+            finalOutline = joinOutlineLines(m_progressSteps);
+            m_progressSteps.clear();
+        }
+    }
+
+    if (updateLiveOutline && !reply && m_thinkingOutlineLabel != R_INVALID_ID) {
+        Rlabel_set_text(m_thinkingOutlineLabel, liveOutline.c_str());
+        Rscroll_box_scroll_to_end(m_scrollBox);
+    }
+
+    if (!reply) {
+        return;
     }
 
     if (m_thinkingCard != R_INVALID_ID) {
         Rwidget_destroy(m_thinkingCard);
         m_thinkingCard = R_INVALID_ID;
+        m_thinkingOutlineLabel = R_INVALID_ID;
     }
 
     if (reply->ok) {
         m_history.push_back(core::ChatMessage{"assistant", reply->text});
-        appendMessageBubble("assistant", reply->text);
+        appendMessageBubble("assistant", reply->text, false, finalOutline);
         if (reply->configUpdated) {
             refreshModelStatus();
             if (m_onConfigUpdated) {
@@ -344,7 +452,7 @@ void ChatPage::pollPendingReplies()
     else {
         const char *err = reply->error.c_str();
         appendMessageBubble("system", Rtr_format("chat.error.request", &err, 1),
-                            true);
+                            true, finalOutline);
     }
 
     setBusy(false);
@@ -359,6 +467,7 @@ void ChatPage::clearConversation()
     m_history.clear();
     if (m_thinkingCard != R_INVALID_ID) {
         m_thinkingCard = R_INVALID_ID;
+        m_thinkingOutlineLabel = R_INVALID_ID;
     }
     while (Rwidget_get_child_count(m_messagesBox) > 0) {
         Rwidget_destroy(Rwidget_get_child(m_messagesBox, 0));

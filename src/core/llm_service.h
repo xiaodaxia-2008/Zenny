@@ -2,6 +2,7 @@
 #include "application_api.h"
 #include "http_client.h"
 #include <expected>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -32,6 +33,18 @@ struct LlmOutput
     std::optional<LlmUsage> usage;
 };
 
+struct LlmTokenStats
+{
+    std::uint64_t requests = 0;
+    std::uint64_t promptTokens = 0;
+    std::uint64_t completionTokens = 0;
+    std::uint64_t totalTokens = 0;
+    std::uint64_t cacheHitTokens = 0;
+};
+
+LlmTokenStats llmTokenStats();
+void resetLlmTokenStats();
+
 struct ChatMessage
 {
     std::string role;
@@ -44,10 +57,26 @@ struct ChatResult
     bool configUpdated = false;
 };
 
+struct ChatProgressEvent
+{
+    enum class Kind
+    {
+        ToolCall,
+        ToolResult,
+    };
+
+    Kind kind = Kind::ToolCall;
+    std::string toolName;
+    std::string detail;
+    bool ok = true;
+};
+
+using ChatProgressCallback = std::function<void(const ChatProgressEvent &)>;
+
 std::expected<ChatResult, std::string>
 chat(HttpClient &http, const LlmConfig &config,
      const std::vector<ChatMessage> &messages,
-     const ApplicationApi *api = nullptr);
+     const ApplicationApi *api = nullptr, ChatProgressCallback onProgress = {});
 
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,

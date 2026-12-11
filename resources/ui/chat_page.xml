@@ -1,17 +1,24 @@
-<VBox Spacing="0">
-  <HBox Spacing="12" Slot.Padding="20,14,20,14">
-    <Label Text="@chat.title" TextSize="18" Slot.VAlign="Center"/>
-    <Label Name="modelLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
-    <Spacer Slot.Fill="1"/>
-    <Button Name="clearButton" Text="@chat.clear" Style="Flat" OnClicked="chat.clear"/>
-  </HBox>
-  <Separator/>
-  <ScrollBox Name="chatScroll" Slot.Fill="1">
-    <VBox Name="messagesBox" Spacing="12" Slot.Padding="20,16,20,16"/>
-  </ScrollBox>
-  <Separator/>
-  <HBox Spacing="10" Slot.Padding="20,14,20,14">
-    <TextInput Name="chatInput" Placeholder="@chat.placeholder" MaxLength="100" Slot.Fill="1" OnCommitted="chat.send"/>
-    <Button Name="sendButton" Text="@chat.send" Style="Primary" OnClicked="chat.send"/>
-  </HBox>
+<VBox Spacing="8">
+  <Border Name="chatHeaderBorder" Padding="16,10,16,10" CornerRadius="8">
+    <HBox Spacing="12">
+      <Label Text="@chat.title" TextSize="18" Slot.VAlign="Center"/>
+      <Label Name="modelLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
+      <Spacer Slot.Fill="1"/>
+      <Button Name="clearButton" Style="Flat" Tooltip="@chat.clear" OnClicked="chat.clear">
+        <Image Source="raven:add" Width="16" Height="16" TintText="true"/>
+      </Button>
+    </HBox>
+  </Border>
+  <Border Name="chatContentBorder" Padding="0,0,0,0" CornerRadius="8" Slot.Fill="1">
+    <VBox Spacing="0">
+      <ScrollBox Name="chatScroll" Slot.Fill="1">
+        <VBox Name="messagesBox" Spacing="12" Slot.Padding="20,16,20,16"/>
+      </ScrollBox>
+      <Separator/>
+      <HBox Spacing="10" Slot.Padding="20,14,20,14">
+        <TextInput Name="chatInput" Placeholder="@chat.placeholder" MaxLength="100" Slot.Fill="1" OnCommitted="chat.send"/>
+        <Button Name="sendButton" Text="@chat.send" Style="Primary" OnClicked="chat.send"/>
+      </HBox>
+    </VBox>
+  </Border>
 </VBox>

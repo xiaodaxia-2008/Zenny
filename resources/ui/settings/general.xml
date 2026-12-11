@@ -1,0 +1,41 @@
+<VBox Spacing="8" Slot.Padding="0,0,0,0">
+  <Widget Name="SettingRow" Label="">
+    <HBox Spacing="12">
+      <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
+      <Children/>
+    </HBox>
+  </Widget>
+
+  <Border Name="themeCard" Padding="18,16,18,16" CornerRadius="10">
+    <VBox Spacing="10">
+      <Label Text="@settings.theme.section" TextSize="15"/>
+      <Separator/>
+      <SettingRow Label="@settings.theme.style">
+        <ComboBox Name="themeCombo" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.theme.language">
+        <ComboBox Name="languageCombo" Slot.Fill="1"/>
+      </SettingRow>
+    </VBox>
+  </Border>
+
+  <Border Name="overlayCard" Padding="18,16,18,16" CornerRadius="10">
+    <VBox Spacing="10">
+      <Label Text="@settings.overlay.section" TextSize="15"/>
+      <Separator/>
+      <HBox Spacing="12">
+        <Label Text="@settings.overlay.opacity" Width="165" Slot.VAlign="Center"/>
+        <Slider Name="opacitySlider" Min="0.2" Max="1.0" Step="0.05" Slot.Fill="1"/>
+        <Label Name="opacityValueLabel" Text="80%" Width="48" Slot.VAlign="Center"/>
+      </HBox>
+      <SettingRow Label="@settings.overlay.paste_delay">
+        <TextInput Name="pasteDelayInput" Placeholder="200 (0-5000)" Slot.Fill="1"/>
+      </SettingRow>
+      <CheckBox Name="useClipboardCheck" Text="@settings.overlay.use_clipboard" Style="Switch"/>
+      <CheckBox Name="copyClipboardCheck" Text="@settings.overlay.copy_clipboard" Style="Switch"/>
+      <CheckBox Name="restoreClipboardCheck" Text="@settings.overlay.restore_clipboard" Style="Switch"/>
+      <CheckBox Name="ocrEnglishOnlyCheck" Text="@settings.overlay.ocr_english_only" Style="Switch"/>
+      <CheckBox Name="startMinimizedCheck" Text="@settings.overlay.start_minimized" Style="Switch"/>
+    </VBox>
+  </Border>
+</VBox>

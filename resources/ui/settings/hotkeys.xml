@@ -1,0 +1,54 @@
+<VBox Spacing="8" Slot.Padding="0,0,0,0">
+  <Widget Name="SettingRow" Label="">
+    <HBox Spacing="12">
+      <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
+      <Children/>
+    </HBox>
+  </Widget>
+
+  <Border Name="modeCard" Padding="18,16,18,16" CornerRadius="10">
+    <VBox Spacing="10">
+      <Label Text="@settings.mode.section" TextSize="15"/>
+      <Separator/>
+      <SettingRow Label="@settings.mode.work">
+        <ComboBox Name="modeCombo" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.mode.trigger_hotkey">
+        <HBox Spacing="8" Slot.Fill="1">
+          <TextInput Name="triggerHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.trigger_ph" Slot.Fill="1"/>
+          <Button Name="recordTriggerBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_trigger"/>
+        </HBox>
+      </SettingRow>
+      <SettingRow Label="@settings.mode.revision_hotkey">
+        <HBox Spacing="8" Slot.Fill="1">
+          <TextInput Name="revisionHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.revision_ph" Slot.Fill="1"/>
+          <Button Name="recordRevisionBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_revision"/>
+        </HBox>
+      </SettingRow>
+      <SettingRow Label="@settings.mode.switch_hotkey">
+        <HBox Spacing="8" Slot.Fill="1">
+          <TextInput Name="modeHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.switch_ph" Slot.Fill="1"/>
+          <Button Name="recordModeBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_mode"/>
+        </HBox>
+      </SettingRow>
+      <SettingRow Label="@settings.mode.stop_asr_hotkey">
+        <HBox Spacing="8" Slot.Fill="1">
+          <TextInput Name="stopAsrHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.stop_asr_ph" Slot.Fill="1"/>
+          <Button Name="recordStopAsrBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_stop_asr"/>
+        </HBox>
+      </SettingRow>
+      <SettingRow Label="@settings.mode.stop_llm_hotkey">
+        <HBox Spacing="8" Slot.Fill="1">
+          <TextInput Name="stopLlmHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.stop_llm_ph" Slot.Fill="1"/>
+          <Button Name="recordStopLlmBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_stop_llm"/>
+        </HBox>
+      </SettingRow>
+      <SettingRow Label="@settings.mode.stop_ocr_llm_hotkey">
+        <HBox Spacing="8" Slot.Fill="1">
+          <TextInput Name="stopOcrLlmHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.stop_ocr_llm_ph" Slot.Fill="1"/>
+          <Button Name="recordStopOcrLlmBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_stop_ocr_llm"/>
+        </HBox>
+      </SettingRow>
+    </VBox>
+  </Border>
+</VBox>

@@ -1,0 +1,38 @@
+<VBox Spacing="8" Slot.Padding="0,0,0,0">
+  <Widget Name="SettingRow" Label="">
+    <HBox Spacing="12">
+      <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
+      <Children/>
+    </HBox>
+  </Widget>
+
+  <Border Name="llmCard" Padding="18,14,18,14" CornerRadius="10" Slot.Fill="1">
+    <VBox Spacing="8" Slot.Fill="1">
+      <Label Text="@settings.llm.section" TextSize="15"/>
+      <Separator/>
+      <SettingRow Label="@settings.llm.provider">
+        <ComboBox Name="providerCombo" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.llm.endpoint">
+        <TextInput Name="endpointInput" Placeholder="https://api.deepseek.com/v1/chat/completions" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.llm.apikey">
+        <TextInput Name="apiKeyInput" Password="true" Placeholder="@settings.llm.apikey_ph" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.llm.model">
+        <HBox Spacing="8" Slot.Fill="1">
+          <ComboBox Name="modelCombo" Editable="true" Slot.Fill="1"/>
+          <Button Name="fetchModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_models"/>
+        </HBox>
+      </SettingRow>
+      <Label Text="@settings.llm.system_prompt" TextSize="13"/>
+      <TextEditor Name="llmSystemPromptEditor" Wrap="true" MinHeight="70" Slot.Fill="1"/>
+      <Label Text="@settings.llm.user_prompt" TextSize="13"/>
+      <TextEditor Name="llmUserPromptEditor" Wrap="true" MinHeight="70" Slot.Fill="1"/>
+      <HBox Spacing="12">
+        <Label Name="tokenStatsLabel" Text="" TextSize="12" Slot.VAlign="Center" Slot.Fill="1"/>
+        <Button Text="@settings.llm.token_reset" Style="Flat" OnClicked="settings.reset_token_stats"/>
+      </HBox>
+    </VBox>
+  </Border>
+</VBox>

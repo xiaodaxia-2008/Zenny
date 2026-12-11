@@ -36,6 +36,7 @@ public:
     void pollPendingReplies();
     void refreshModelStatus();
     void refreshLocale();
+    void refreshTheme();
 
 private:
     struct PendingReply
@@ -52,7 +53,8 @@ private:
     void submitCurrentInput();
     void clearConversation();
     void appendMessageBubble(const std::string &role, const std::string &text,
-                             bool isError = false);
+                             bool isError = false,
+                             const std::string &outline = {});
     void setBusy(bool busy);
 
     std::shared_ptr<core::ConfigStore> m_configStore;
@@ -61,11 +63,14 @@ private:
     std::unique_ptr<core::ApplicationApi> m_api;
 
     Rid m_root = R_INVALID_ID;
+    Rid m_headerBorder = R_INVALID_ID;
+    Rid m_contentBorder = R_INVALID_ID;
     Rid m_modelLabel = R_INVALID_ID;
     Rid m_clearButton = R_INVALID_ID;
     Rid m_scrollBox = R_INVALID_ID;
     Rid m_messagesBox = R_INVALID_ID;
     Rid m_thinkingCard = R_INVALID_ID;
+    Rid m_thinkingOutlineLabel = R_INVALID_ID;
     Rid m_input = R_INVALID_ID;
     Rid m_sendButton = R_INVALID_ID;
 
@@ -73,6 +78,8 @@ private:
     bool m_busy = false;
 
     std::mutex m_replyMutex;
+    std::vector<std::string> m_progressSteps;
+    bool m_progressDirty = false;
     std::optional<PendingReply> m_pendingReply;
     std::jthread m_worker;
 };

@@ -33,6 +33,7 @@ private:
 
     std::shared_ptr<LogCapture> m_logCapture;
     Rid m_root = R_INVALID_ID;
+    Rid m_headerBorder = R_INVALID_ID;
     Rid m_pathLabel = R_INVALID_ID;
     Rid m_editor = R_INVALID_ID;
 };

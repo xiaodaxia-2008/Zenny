@@ -27,8 +27,11 @@ void LogPage::buildFromXml()
         return;
     }
 
+    m_headerBorder = Rwidget_find(m_root, "logHeaderBorder");
     m_pathLabel = Rwidget_find(m_root, "logPathLabel");
     m_editor = Rwidget_find(m_root, "logEditor");
+
+    styleThemeCard(m_headerBorder);
 
     if (m_pathLabel != R_INVALID_ID && m_logCapture) {
         Rlabel_set_text(m_pathLabel, m_logCapture->logPath().string().c_str());
@@ -56,6 +59,10 @@ void LogPage::updateContent()
     }
     const std::string text = m_logCapture->snapshotText();
     Rtext_editor_set_text(m_editor, text.c_str());
+    const int lines = Rtext_editor_get_line_count(m_editor);
+    if (lines > 0) {
+        Rtext_editor_scroll_to_line(m_editor, lines - 1);
+    }
 }
 
 void LogPage::refreshIfDirty()
@@ -67,6 +74,7 @@ void LogPage::refreshIfDirty()
 
 void LogPage::refreshTheme()
 {
+    styleThemeCard(m_headerBorder);
     styleMutedLabel(m_pathLabel);
 }
 

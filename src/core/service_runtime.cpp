@@ -43,7 +43,9 @@
 #include <mutex>
 #include <optional>
 #include <semaphore>
+#include <spdlog/spdlog.h>
 #include <thread>
+#include <utf8proc.h>
 #include <vector>
 
 namespace beast = boost::beast;
@@ -96,7 +98,7 @@ int zenny::core::runService(const ServiceOptions &options,
                 resolvedConfigPath);
         }
         if (!storeOwner->load(error)) {
-            std::cerr << error << '\n';
+            spdlog::error("{}", error);
             return 1;
         }
     }
@@ -107,8 +109,8 @@ int zenny::core::runService(const ServiceOptions &options,
                 options.onConfigChanged();
             }
             catch (const std::exception &error) {
-                std::cerr << "configuration notification failed: "
-                          << error.what() << '\n';
+                spdlog::error("configuration notification failed: {}",
+                              error.what());
             }
         }
     };
@@ -224,16 +226,15 @@ int zenny::core::runService(const ServiceOptions &options,
             const auto saved =
                 (*history)->add(text, std::format("{:%FT%TZ}", now));
             if (!saved) {
-                std::cerr << "history: " << saved.error() << '\n';
+                spdlog::error("history: {}", saved.error());
             }
             if (options.onTranscription) {
                 try {
                     options.onTranscription(text);
                 }
                 catch (const std::exception &error) {
-                    std::cerr
-                        << "transcription notification failed: " << error.what()
-                        << '\n';
+                    spdlog::error("transcription notification failed: {}",
+                                  error.what());
                 }
             }
         };
@@ -748,11 +749,10 @@ int zenny::core::runService(const ServiceOptions &options,
                 std::string warning;
                 applyConfiguredRegex(text, warning);
                 if (auto kwMatch = matchVoiceControlKeyword(text, settings)) {
-                    std::cout << "[voice] Control keyword matched -> mode="
-                              << (kwMatch->mode ? *kwMatch->mode : "(default)")
-                              << ", pressEnter="
-                              << (kwMatch->pressEnter ? "true" : "false")
-                              << std::endl;
+                    spdlog::info("[voice] Control keyword matched -> mode={}, "
+                                 "pressEnter={}",
+                                 kwMatch->mode ? *kwMatch->mode : "(default)",
+                                 kwMatch->pressEnter);
                     text = std::move(kwMatch->strippedText);
                     if (!modeOverride && kwMatch->mode) {
                         modeOverride = kwMatch->mode;
@@ -760,6 +760,37 @@ int zenny::core::runService(const ServiceOptions &options,
                     if (pressEnterOut && kwMatch->pressEnter) {
                         *pressEnterOut = true;
                     }
+                }
+                const auto hasEffectiveSpeechText = [](std::string_view sv) {
+                    for (std::size_t i = 0; i < sv.size();) {
+                        utf8proc_int32_t cp = 0;
+                        const auto n = utf8proc_iterate(
+                            reinterpret_cast<const utf8proc_uint8_t *>(
+                                sv.data() + i),
+                            static_cast<utf8proc_ssize_t>(sv.size() - i), &cp);
+                        if (n <= 0) {
+                            break;
+                        }
+                        const auto cat = utf8proc_category(cp);
+                        const bool isIgnorable =
+                            (cat >= UTF8PROC_CATEGORY_ZS &&
+                             cat <= UTF8PROC_CATEGORY_ZP) ||
+                            (cat >= UTF8PROC_CATEGORY_CC &&
+                             cat <= UTF8PROC_CATEGORY_CO) ||
+                            (cat >= UTF8PROC_CATEGORY_PC &&
+                             cat <= UTF8PROC_CATEGORY_PO);
+                        if (!isIgnorable) {
+                            return true;
+                        }
+                        i += static_cast<std::size_t>(n);
+                    }
+                    return false;
+                };
+                if (!hasEffectiveSpeechText(text)) {
+                    std::lock_guard resultLock(resultMutex);
+                    lastText.clear();
+                    lastError = std::move(warning);
+                    return std::string{};
                 }
                 const auto mode =
                     modeOverride
@@ -774,25 +805,41 @@ int zenny::core::runService(const ServiceOptions &options,
                             onStage("Reading focused input context...");
                         }
                         try {
+                            const auto contextStart =
+                                std::chrono::steady_clock::now();
                             if (auto uiaText =
                                     zenny::core::readContextWindowText();
                                 uiaText && !uiaText->empty())
                             {
                                 context = std::move(*uiaText);
-                                std::cout << "[context] UIA extracted "
-                                          << context.size() << " bytes"
-                                          << std::endl;
+                                const auto elapsedMs =
+                                    std::chrono::duration_cast<
+                                        std::chrono::milliseconds>(
+                                        std::chrono::steady_clock::now() -
+                                        contextStart)
+                                        .count();
+                                spdlog::info(
+                                    "[context] UIA extracted {} bytes ({} ms)",
+                                    context.size(), elapsedMs);
                             }
                             else {
+                                const auto ocrStart =
+                                    std::chrono::steady_clock::now();
                                 auto image =
                                     zenny::core::captureContextWindow();
                                 if (!image) {
                                     throw std::runtime_error(image.error());
                                 }
                                 context = recognizeImage(*image).text;
-                                std::cout << "[context] OCR fallback extracted "
-                                          << context.size() << " bytes"
-                                          << std::endl;
+                                const auto elapsedMs =
+                                    std::chrono::duration_cast<
+                                        std::chrono::milliseconds>(
+                                        std::chrono::steady_clock::now() -
+                                        ocrStart)
+                                        .count();
+                                spdlog::info("[context] OCR fallback extracted "
+                                             "{} bytes ({} ms)",
+                                             context.size(), elapsedMs);
                             }
                             if (settings.value("ocrEnglishWordsOnly", false)) {
                                 context =
@@ -833,7 +880,7 @@ int zenny::core::runService(const ServiceOptions &options,
                         {
                             if (word.is_string()) {
                                 if (!hotwords.empty()) {
-                                    hotwords += '\n';
+                                    hotwords += ' ';
                                 }
                                 hotwords += word.get<std::string>();
                             }
@@ -1048,8 +1095,7 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             else {
                 auto registered = revisionHotkey->start(shortcut, [&] {
-                    std::cout << "[revision] Revising selected text..."
-                              << std::endl;
+                    spdlog::info("[revision] Revising selected text...");
                     showOverlay(
                         "✨",
                         overlayText("Correcting selected text with AI..."),
@@ -1062,17 +1108,15 @@ int zenny::core::runService(const ServiceOptions &options,
                     auto revised = zenny::core::reviseActiveSelection(
                         reviseSelection, outputOptions);
                     if (!revised) {
-                        std::cerr
-                            << "[revision] Revision failed: " << revised.error()
-                            << std::endl;
+                        spdlog::error("[revision] Revision failed: {}",
+                                      revised.error());
                         showOverlay("⚠", revised.error(), false);
                         hideOverlayAfter(2500);
                         std::lock_guard lock(resultMutex);
                         lastError = "revision: " + revised.error();
                     }
                     else {
-                        std::cout << "[revision] Selected text revised"
-                                  << std::endl;
+                        spdlog::info("[revision] Selected text revised");
                         showOverlay("✨", overlayText("Selected text revised"),
                                     false);
                         hideOverlayAfter(1500);
@@ -1083,7 +1127,7 @@ int zenny::core::runService(const ServiceOptions &options,
                 }
             }
             if (!error.empty()) {
-                std::cerr << "revision hotkey: " << error << '\n';
+                spdlog::error("revision hotkey: {}", error);
             }
             std::lock_guard lock(resultMutex);
             revisionHotkeyError = std::move(error);
@@ -1112,16 +1156,14 @@ int zenny::core::runService(const ServiceOptions &options,
                     auto mode = store.cycleActiveMode();
                     if (mode) {
                         notifyConfigChanged();
-                        std::cout << "[mode] Active mode: " << *mode
-                                  << std::endl;
+                        spdlog::info("[mode] Active mode: {}", *mode);
                         showOverlay(modeIcon(*mode), overlayModeText(*mode),
                                     false);
                         hideOverlayAfter(1500);
                     }
                     else {
-                        std::cerr
-                            << "[mode] Mode switch failed: " << mode.error()
-                            << std::endl;
+                        spdlog::error("[mode] Mode switch failed: {}",
+                                      mode.error());
                         std::lock_guard lock(resultMutex);
                         lastError = "mode switch: " + mode.error();
                     }
@@ -1145,14 +1187,14 @@ int zenny::core::runService(const ServiceOptions &options,
                                  : store.state().value("activeMode",
                                                        std::string("asr_only"));
                 const auto icon = modeIcon(mode);
-                std::cout << "[voice] Recording stopped (" << mode
-                          << "), recognizing..." << std::endl;
+                spdlog::info("[voice] Recording stopped ({}), recognizing...",
+                             mode);
                 showOverlay(icon, overlayText("Recognizing..."), true);
                 // Capture the tail of the final syllable before closing mic.
                 std::this_thread::sleep_for(std::chrono::milliseconds(150));
                 const auto error = finishRecording(
                     [&](std::string_view stage) {
-                        std::cout << "[voice] " << stage << std::endl;
+                        spdlog::info("[voice] {}", stage);
                         showOverlay(icon, overlayText(stage), true);
                     },
                     modeOverride, &pressEnter);
@@ -1166,8 +1208,7 @@ int zenny::core::runService(const ServiceOptions &options,
                         (void)zenny::core::replaceStreamedTextInActiveWindow(
                             previousStreamed, "", {});
                     }
-                    std::cerr << "[voice] Recognition failed: " << error
-                              << std::endl;
+                    spdlog::error("[voice] Recognition failed: {}", error);
                     showOverlay("⚠", error, false);
                     hideOverlayAfter(2500);
                     return;
@@ -1180,24 +1221,25 @@ int zenny::core::runService(const ServiceOptions &options,
                     warning = lastError;
                 }
                 if (!warning.empty()) {
-                    std::cerr << "[voice] Warning: " << warning << std::endl;
+                    spdlog::warn("[voice] Warning: {}", warning);
                 }
                 if (text.empty()) {
                     if (!options.insertText && !previousStreamed.empty()) {
                         (void)zenny::core::replaceStreamedTextInActiveWindow(
                             previousStreamed, "", {});
                     }
-                    std::cout << "[voice] No speech recognized" << std::endl;
+                    spdlog::info("[voice] No speech recognized");
                     if (voiceOverlay) {
                         voiceOverlay->hide();
                     }
                     return;
                 }
-                std::cout << "[voice] Recognized: " << text << std::endl;
+                spdlog::info("[voice] Recognized: {}", text);
                 if (!previousStreamed.empty()) {
-                    std::cout << "[voice] Replacing streamed text (prev=\""
-                              << previousStreamed << "\", final=\"" << text
-                              << "\")" << std::endl;
+                    spdlog::info(
+                        "[voice] Replacing streamed text (prev=\"{}\", "
+                        "final=\"{}\")",
+                        previousStreamed, text);
                 }
                 const auto delay = store.state().value("pasteDelayMs", 0);
                 if (delay > 0) {
@@ -1218,9 +1260,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                : zenny::core::outputTextToActiveWindow(
                                      text, outputOptions));
                 if (!inserted) {
-                    std::cerr
-                        << "[voice] Text input failed: " << inserted.error()
-                        << std::endl;
+                    spdlog::error("[voice] Text input failed: {}",
+                                  inserted.error());
                     showOverlay("⚠", inserted.error(), false);
                     hideOverlayAfter(2500);
                     std::lock_guard lock(resultMutex);
@@ -1230,8 +1271,7 @@ int zenny::core::runService(const ServiceOptions &options,
                     lastError += "text input: " + inserted.error();
                 }
                 else {
-                    std::cout << "[voice] Inserted text into active window"
-                              << std::endl;
+                    spdlog::info("[voice] Inserted text into active window");
                     if (pressEnter && !options.insertText) {
                         std::this_thread::sleep_for(
                             std::chrono::milliseconds(30));
@@ -1239,11 +1279,11 @@ int zenny::core::runService(const ServiceOptions &options,
                                 zenny::core::sendEnterKeyToActiveWindow();
                             !enterResult)
                         {
-                            std::cerr << "[voice] Enter key failed: "
-                                      << enterResult.error() << std::endl;
+                            spdlog::error("[voice] Enter key failed: {}",
+                                          enterResult.error());
                         }
                         else {
-                            std::cout << "[voice] Sent Enter key" << std::endl;
+                            spdlog::info("[voice] Sent Enter key");
                         }
                     }
                     if (voiceOverlay) {
@@ -1315,14 +1355,12 @@ int zenny::core::runService(const ServiceOptions &options,
                     });
                 !started)
             {
-                std::cerr << "[voice] Recording failed: " << started.error()
-                          << std::endl;
+                spdlog::error("[voice] Recording failed: {}", started.error());
                 showOverlay("⚠", started.error(), false);
                 hideOverlayAfter(2500);
             }
             else {
-                std::cout << "[voice] Recording started (" << mode << ")"
-                          << std::endl;
+                spdlog::info("[voice] Recording started ({})", mode);
                 showOverlay(icon, overlayText("Recording..."), true);
             }
         };
@@ -1365,19 +1403,17 @@ int zenny::core::runService(const ServiceOptions &options,
             if (auto started = wakeWordService.start(
                     modelDir, wakeWord, language,
                     [&](std::string_view detected) {
-                        std::cout << "[wake] Detected wake word: " << detected
-                                  << std::endl;
+                        spdlog::info("[wake] Detected wake word: {}", detected);
                         pendingWakeStart = true;
                     });
                 !started)
             {
-                std::cerr << "[wake] Failed to start wake word listener: "
-                          << started.error() << std::endl;
+                spdlog::error("[wake] Failed to start wake word listener: {}",
+                              started.error());
                 nextWakeRetry = now + std::chrono::seconds(2);
             }
             else {
-                std::cout << "[wake] Listening for wake word: " << wakeWord
-                          << std::endl;
+                spdlog::info("[wake] Listening for wake word: {}", wakeWord);
             }
         };
 
@@ -1422,7 +1458,7 @@ int zenny::core::runService(const ServiceOptions &options,
                 }
             }
             if (!error.empty()) {
-                std::cerr << "hotkey: " << error << '\n';
+                spdlog::error("hotkey: {}", error);
             }
             std::lock_guard resultLock(resultMutex);
             hotkeyError = std::move(error);
@@ -1474,7 +1510,7 @@ int zenny::core::runService(const ServiceOptions &options,
                     }
                 }
                 if (!error.empty()) {
-                    std::cerr << slot.label << ": " << error << '\n';
+                    spdlog::error("{}: {}", slot.label, error);
                 }
                 std::lock_guard resultLock(resultMutex);
                 slot.error = std::move(error);
@@ -1498,38 +1534,37 @@ int zenny::core::runService(const ServiceOptions &options,
         if (options.onListening) {
             options.onListening(actualPort);
         }
-        std::cout << "Zenny listening on http://" << allowedHost
-                  << " (config: " << configPath << ")\n";
+        spdlog::info("Zenny listening on http://{} (config: {})", allowedHost,
+                     configPath.string());
         if (!options.noHotkey) {
             const auto state = store.state();
             const auto formatShortcut = [&](const char *key) {
                 const auto value = state.value(key, std::string{});
                 return value.empty() ? std::string("(none)") : value;
             };
-            std::cout << "Hotkeys:\n"
-                      << "  trigger (start/stop): "
-                      << formatShortcut("triggerHotkey") << '\n'
-                      << "  stop (ASR only):      "
-                      << formatShortcut("stopAsrHotkey") << '\n'
-                      << "  stop (AI polish):     "
-                      << formatShortcut("stopLlmHotkey") << '\n'
-                      << "  stop (OCR + AI):      "
-                      << formatShortcut("stopOcrLlmHotkey") << '\n'
-                      << "  mode switch:          "
-                      << formatShortcut("modeSwitchHotkey") << '\n'
-                      << "  selection revision:   "
-                      << formatShortcut("revisionHotkey") << std::endl;
+            spdlog::info("Hotkeys:");
+            spdlog::info("  trigger (start/stop): {}",
+                         formatShortcut("triggerHotkey"));
+            spdlog::info("  stop (ASR only):      {}",
+                         formatShortcut("stopAsrHotkey"));
+            spdlog::info("  stop (AI polish):     {}",
+                         formatShortcut("stopLlmHotkey"));
+            spdlog::info("  stop (OCR + AI):      {}",
+                         formatShortcut("stopOcrLlmHotkey"));
+            spdlog::info("  mode switch:          {}",
+                         formatShortcut("modeSwitchHotkey"));
+            spdlog::info("  selection revision:   {}",
+                         formatShortcut("revisionHotkey"));
         }
         if (!options.transcribeAudio && !options.noHotkey) {
             asrWarmupThread = std::jthread([&] {
                 try {
                     std::lock_guard lock(asrMutex);
                     (void)ensureAsr();
-                    std::cout << "[asr] Model preloaded" << std::endl;
+                    spdlog::info("[asr] Model preloaded");
                 }
                 catch (const std::exception &e) {
-                    std::cerr << "[asr] Model preload skipped: " << e.what()
-                              << std::endl;
+                    spdlog::warn("[asr] Model preload skipped: {}", e.what());
                 }
             });
         }
@@ -1579,7 +1614,7 @@ int zenny::core::runService(const ServiceOptions &options,
                 continue;
             }
             if (acceptError) {
-                std::cerr << "accept failed: " << acceptError.message() << '\n';
+                spdlog::error("accept failed: {}", acceptError.message());
                 break;
             }
             if (!requestSlots.try_acquire()) {
@@ -2088,7 +2123,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                             continue;
                                         }
                                         if (!hotwords.empty()) {
-                                            hotwords += '\n';
+                                            hotwords += ' ';
                                         }
                                         hotwords += word.get<std::string>();
                                     }
@@ -3170,7 +3205,7 @@ int zenny::core::runService(const ServiceOptions &options,
                     catch (const IdleSocketClose &) {
                     }
                     catch (const std::exception &e) {
-                        std::cerr << "request failed: " << e.what() << '\n';
+                        spdlog::error("request failed: {}", e.what());
                     }
                     requestSlots.release();
                     finished->store(true);
@@ -3214,11 +3249,11 @@ int zenny::core::runService(const ServiceOptions &options,
         if (hostStreamActive && options.streamingRecognizer) {
             options.streamingRecognizer->cancel();
         }
-        std::cout << "ZennyCLI stopped\n";
+        spdlog::info("Zenny stopped");
         return 0;
     }
     catch (const std::exception &e) {
-        std::cerr << e.what() << '\n';
+        spdlog::error("{}", e.what());
         return 1;
     }
 }

@@ -3,8 +3,8 @@
 #include "embedded_resources.h"
 
 #include <Raven.h>
+#include <spdlog/spdlog.h>
 
-#include <iostream>
 #include <string_view>
 
 namespace zenny::gui
@@ -39,14 +39,13 @@ inline Rid loadXmlWidget(const char *virtualPath)
 {
     Rid doc = Rxml_document_load(virtualPath);
     if (doc == R_INVALID_ID) {
-        std::cerr << "[ui] Failed to load XML widget: " << virtualPath << '\n';
+        spdlog::error("[ui] Failed to load XML widget: {}", virtualPath);
         return R_INVALID_ID;
     }
     Rid widget = Rxml_document_create_widget(doc);
     Rxml_document_destroy(doc);
     if (widget == R_INVALID_ID) {
-        std::cerr << "[ui] Failed to instantiate XML widget: " << virtualPath
-                  << '\n';
+        spdlog::error("[ui] Failed to instantiate XML widget: {}", virtualPath);
     }
     return widget;
 }
@@ -55,14 +54,13 @@ inline Rid loadXmlWindow(const char *virtualPath)
 {
     Rid doc = Rxml_document_load(virtualPath);
     if (doc == R_INVALID_ID) {
-        std::cerr << "[ui] Failed to load XML window: " << virtualPath << '\n';
+        spdlog::error("[ui] Failed to load XML window: {}", virtualPath);
         return R_INVALID_ID;
     }
     Rid window = Rxml_document_create_window(doc);
     Rxml_document_destroy(doc);
     if (window == R_INVALID_ID) {
-        std::cerr << "[ui] Failed to instantiate XML window: " << virtualPath
-                  << '\n';
+        spdlog::error("[ui] Failed to instantiate XML window: {}", virtualPath);
     }
     return window;
 }

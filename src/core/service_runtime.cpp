@@ -64,6 +64,20 @@ public:
 struct IdleSocketClose
 {
 };
+
+// Keep the OCR/UIA context useful: an English-only context on a Chinese screen
+// extracts nothing, so fall back to the full terminology extractor.
+std::expected<std::string, std::string> filterContextText(std::string text,
+                                                          bool englishOnly)
+{
+    if (englishOnly) {
+        auto words = zenny::core::extractEnglishWords(text);
+        if (!words.empty()) {
+            return words;
+        }
+    }
+    return zenny::core::extractOcrWords(text);
+}
 } // namespace
 
 int zenny::core::runService(const ServiceOptions &options,
@@ -807,10 +821,13 @@ int zenny::core::runService(const ServiceOptions &options,
                         try {
                             const auto contextStart =
                                 std::chrono::steady_clock::now();
-                            if (auto uiaText =
-                                    zenny::core::readContextWindowText();
-                                uiaText && !uiaText->empty())
-                            {
+                            auto uiaText = zenny::core::readContextWindowText();
+                            const bool uiaAvailable =
+                                uiaText && !uiaText->empty();
+                            if (uiaAvailable) {
+                                // A UIA result is authoritative: OCR only runs
+                                // when UIA yields nothing, even if filtering
+                                // later leaves the context empty.
                                 context = std::move(*uiaText);
                                 const auto elapsedMs =
                                     std::chrono::duration_cast<
@@ -819,7 +836,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                         contextStart)
                                         .count();
                                 spdlog::info(
-                                    "[context] UIA extracted {} bytes ({} ms)",
+                                    "[context] UIA extracted {} bytes ({} ms), "
+                                    "OCR skipped",
                                     context.size(), elapsedMs);
                             }
                             else {
@@ -841,18 +859,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                              "{} bytes ({} ms)",
                                              context.size(), elapsedMs);
                             }
-                            if (settings.value("ocrEnglishWordsOnly", false)) {
-                                context =
-                                    zenny::core::extractEnglishWords(context);
+                            auto filtered = filterContextText(
+                                std::move(context),
+                                settings.value("ocrEnglishWordsOnly", false));
+                            if (!filtered) {
+                                throw std::runtime_error(filtered.error());
                             }
-                            else {
-                                auto filtered =
-                                    zenny::core::extractOcrWords(context);
-                                if (!filtered) {
-                                    throw std::runtime_error(filtered.error());
-                                }
-                                context = std::move(*filtered);
-                            }
+                            context = std::move(*filtered);
                         }
                         catch (const std::exception &error) {
                             warning =
@@ -2081,23 +2094,15 @@ int zenny::core::runService(const ServiceOptions &options,
                                     const auto document = store.document();
                                     const auto &settings =
                                         document.at("settings");
-                                    if (settings.value("ocrEnglishWordsOnly",
-                                                       false))
-                                    {
-                                        context =
-                                            zenny::core::extractEnglishWords(
-                                                context);
+                                    auto filtered = filterContextText(
+                                        std::move(context),
+                                        settings.value("ocrEnglishWordsOnly",
+                                                       false));
+                                    if (!filtered) {
+                                        throw std::runtime_error(
+                                            filtered.error());
                                     }
-                                    else {
-                                        auto filtered =
-                                            zenny::core::extractOcrWords(
-                                                context);
-                                        if (!filtered) {
-                                            throw std::runtime_error(
-                                                filtered.error());
-                                        }
-                                        context = std::move(*filtered);
-                                    }
+                                    context = std::move(*filtered);
                                     const auto &provider =
                                         document.at("llmPresets")
                                             .at(settings.at("llmProviderId")

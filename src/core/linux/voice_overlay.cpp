@@ -3,6 +3,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xresource.h>
 #include <X11/extensions/Xrandr.h>
+#include <X11/extensions/shape.h>
 #include <cairo/cairo-xcb.h>
 #include <pango/pangocairo.h>
 
@@ -18,6 +19,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 #include <xcb/xcb.h>
 
 namespace zenny::core
@@ -26,6 +28,7 @@ namespace
 {
 constexpr std::uint16_t kOverlayWidth = 340;
 constexpr std::uint16_t kOverlayHeight = 64;
+constexpr int kOverlayRadius = 14;
 constexpr std::uint16_t kBottomMargin = 32;
 
 class XcbVoiceOverlay final : public VoiceOverlay
@@ -228,6 +231,38 @@ private:
                                  XCB_CONFIG_WINDOW_WIDTH |
                                  XCB_CONFIG_WINDOW_HEIGHT,
                              geometry);
+        if (display) {
+            int eventBase = 0, errorBase = 0;
+            if (XShapeQueryExtension(display, &eventBase, &errorBase)) {
+                const int radius = std::min(
+                    {static_cast<int>(std::lround(kOverlayRadius * m_scale)),
+                     m_width / 2, m_height / 2});
+                std::vector<XRectangle> rows;
+                rows.reserve(m_height);
+                for (int y = 0; y < m_height; ++y) {
+                    const double distance = std::max(
+                        0.0, radius - std::min(y + 0.5, m_height - y - 0.5));
+                    const int inset =
+                        radius > 0
+                            ? static_cast<int>(std::ceil(
+                                  radius - std::sqrt(radius * radius -
+                                                     distance * distance)))
+                            : 0;
+                    rows.push_back(
+                        {static_cast<short>(inset), static_cast<short>(y),
+                         static_cast<unsigned short>(m_width - 2 * inset), 1});
+                }
+                // Ensure the window resize has reached the server before a
+                // separate Xlib connection changes its bounding shape.
+                const auto barrier = xcb_get_input_focus(m_connection);
+                std::free(
+                    xcb_get_input_focus_reply(m_connection, barrier, nullptr));
+                XShapeCombineRectangles(
+                    display, m_window, ShapeBounding, 0, 0, rows.data(),
+                    static_cast<int>(rows.size()), ShapeSet, YXBanded);
+                XSync(display, False);
+            }
+        }
         if (m_surface) {
             cairo_xcb_surface_set_size(m_surface, m_width, m_height);
         }

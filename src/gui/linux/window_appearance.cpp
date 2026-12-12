@@ -7,10 +7,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 namespace zenny::gui
 {
+void configureAppIdentity()
+{
+    setenv("RAVEN_APP_ID", "com.myshawn.zenny", 1);
+}
+
 void setNativeWindowIcon(Rid window, const unsigned char *pixels, int width,
                          int height)
 {
@@ -47,6 +53,20 @@ namespace
 {
 void updateShape(Rid window, int, int, void *)
 {
+    const float ravenRadius = Rwindow_is_maximized(window) ? 0.0f : 12.0f;
+    if (const Rid surface = Rwidget_find(window, "windowSurface");
+        surface != R_INVALID_ID)
+    {
+        Rborder_set_corner_radius(surface, ravenRadius, ravenRadius,
+                                  ravenRadius, ravenRadius);
+    }
+    if (const Rid header = Rwidget_find(window, "headerBorder");
+        header != R_INVALID_ID)
+    {
+        Rborder_set_corner_radius(header, ravenRadius, ravenRadius, 0.0f,
+                                  0.0f);
+    }
+
     RNativeWindow native{};
     if (!Rwindow_get_native_handle(window, &native) ||
         native.system != R_WINDOW_SYSTEM_X11 || !native.display)

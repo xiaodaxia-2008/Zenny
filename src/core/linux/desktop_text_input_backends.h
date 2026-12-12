@@ -13,6 +13,7 @@ std::expected<void, std::string> sendEnterWithAtspi();
 
 std::expected<void, std::string> outputTextWithX11(std::string_view text,
                                                    TextOutputOptions options);
+std::expected<void, std::string> copyTextWithX11(std::string_view text);
 std::expected<void, std::string>
 replaceStreamedTextWithX11(std::string_view previous, std::string_view next,
                            TextOutputOptions options);

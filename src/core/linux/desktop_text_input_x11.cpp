@@ -71,6 +71,18 @@ public:
         return result.get();
     }
 
+    Result copy(std::string text)
+    {
+        auto task = std::make_shared<std::packaged_task<Result()>>(
+            [this, text = std::move(text)] { return copyOnThread(text); });
+        auto result = task->get_future();
+        {
+            std::lock_guard lock(m_mutex);
+            m_tasks.push([task] { (*task)(); });
+        }
+        return result.get();
+    }
+
 private:
     void run()
     {
@@ -303,6 +315,20 @@ private:
         return {};
     }
 
+    Result copyOnThread(const std::string &text)
+    {
+        if (!m_display) {
+            return std::unexpected("Cannot open X11 display");
+        }
+        m_text = text;
+        XSetSelectionOwner(m_display, m_clipboard, m_window, CurrentTime);
+        XSync(m_display, False);
+        if (XGetSelectionOwner(m_display, m_clipboard) != m_window) {
+            return std::unexpected("Cannot own X11 clipboard");
+        }
+        return {};
+    }
+
     Display *m_display = nullptr;
     Window m_window = None;
     Atom m_clipboard = None, m_utf8 = None, m_targets = None, m_property = None;
@@ -323,6 +349,11 @@ Clipboard &clipboard()
 Result outputTextWithX11(std::string_view text, TextOutputOptions options)
 {
     return clipboard().output(std::string(text), options, 0);
+}
+
+Result copyTextWithX11(std::string_view text)
+{
+    return clipboard().copy(std::string(text));
 }
 
 Result replaceStreamedTextWithX11(std::string_view previous,

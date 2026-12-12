@@ -7,6 +7,7 @@
 #include <cairo/cairo-xcb.h>
 #include <gio/gio.h>
 #include <pango/pangocairo.h>
+#include <spdlog/spdlog.h>
 
 #include <algorithm>
 #include <atomic>
@@ -49,10 +50,19 @@ public:
     explicit WaylandNotificationOverlay(GDBusConnection *connection)
         : m_connection(connection)
     {
+        m_thread = std::thread([this] { runLoop(); });
     }
 
     ~WaylandNotificationOverlay() override
     {
+        {
+            std::lock_guard lock(m_mutex);
+            m_stop = true;
+        }
+        m_cv.notify_all();
+        if (m_thread.joinable()) {
+            m_thread.join();
+        }
         hide();
         g_object_unref(m_connection);
     }
@@ -61,27 +71,60 @@ public:
     {
         std::lock_guard lock(m_mutex);
         m_content = content;
-        notify(0);
+        m_hasHideDeadline = false;
+        // Plasma does not present a transient notification with a zero timeout
+        // as a popup. Keep it alive long enough for any recording and close it
+        // explicitly when the overlay is hidden.
+        notify(60 * 60 * 1000);
+        m_cv.notify_all();
     }
 
     void hideAfter(int milliseconds) override
     {
         std::lock_guard lock(m_mutex);
         if (milliseconds <= 0) {
+            m_hasHideDeadline = false;
             close();
         }
         else {
-            notify(milliseconds);
+            m_hideDeadline = std::chrono::steady_clock::now() +
+                             std::chrono::milliseconds(milliseconds);
+            m_hasHideDeadline = true;
         }
+        m_cv.notify_all();
     }
 
     void hide() override
     {
         std::lock_guard lock(m_mutex);
+        m_hasHideDeadline = false;
         close();
+        m_cv.notify_all();
     }
 
 private:
+    void runLoop()
+    {
+        std::unique_lock lock(m_mutex);
+        while (!m_stop) {
+            if (!m_hasHideDeadline) {
+                m_cv.wait(lock,
+                          [&] { return m_stop || m_hasHideDeadline; });
+                continue;
+            }
+            const auto deadline = m_hideDeadline;
+            if (m_cv.wait_until(lock, deadline, [&] {
+                    return m_stop || !m_hasHideDeadline ||
+                           m_hideDeadline != deadline;
+                }))
+            {
+                continue;
+            }
+            close();
+            m_hasHideDeadline = false;
+        }
+    }
+
     void notify(int timeout)
     {
         GVariantBuilder actions;
@@ -90,7 +133,11 @@ private:
         g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
         g_variant_builder_add(&hints, "{sv}", "transient",
                               g_variant_new_boolean(TRUE));
-        g_variant_builder_add(&hints, "{sv}", "urgency", g_variant_new_byte(0));
+        g_variant_builder_add(
+            &hints, "{sv}", "desktop-entry",
+            g_variant_new_string("com.myshawn.zenny"));
+        g_variant_builder_add(&hints, "{sv}", "urgency",
+                              g_variant_new_byte(m_content.busy ? 2 : 1));
         const std::string summary =
             m_content.title.empty() ? "Zenny" : "Zenny " + m_content.title;
         GError *error = nullptr;
@@ -107,6 +154,9 @@ private:
         if (reply) {
             g_variant_get(reply, "(u)", &m_id);
             g_variant_unref(reply);
+        }
+        else if (error && error->message) {
+            spdlog::error("[overlay] notification failed: {}", error->message);
         }
         g_clear_error(&error);
     }
@@ -131,8 +181,13 @@ private:
 
     GDBusConnection *m_connection;
     std::mutex m_mutex;
+    std::condition_variable m_cv;
     OverlayContent m_content;
     std::uint32_t m_id = 0;
+    std::chrono::steady_clock::time_point m_hideDeadline;
+    bool m_hasHideDeadline = false;
+    bool m_stop = false;
+    std::thread m_thread;
 };
 
 class XcbVoiceOverlay final : public VoiceOverlay

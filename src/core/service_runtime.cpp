@@ -937,6 +937,8 @@ int zenny::core::runService(const ServiceOptions &options,
             const char *configKey;
             const char *mode;
             const char *label;
+            const char *id;
+            const char *description;
             std::unique_ptr<zenny::core::DesktopHotkey> hotkey =
                 zenny::core::createDesktopHotkey();
             std::optional<std::string> activeShortcut;
@@ -944,9 +946,12 @@ int zenny::core::runService(const ServiceOptions &options,
         };
 
         std::array<StopHotkeySlot, 3> stopHotkeys{{
-            {"stopAsrHotkey", "asr_only", "stop ASR hotkey"},
-            {"stopLlmHotkey", "asr_llm", "stop LLM hotkey"},
-            {"stopOcrLlmHotkey", "asr_llm_ocr", "stop OCR+LLM hotkey"},
+            {"stopAsrHotkey", "asr_only", "stop ASR hotkey",
+             "zenny_stop_asr", "Stop recording: transcription only"},
+            {"stopLlmHotkey", "asr_llm", "stop LLM hotkey",
+             "zenny_stop_llm", "Stop recording: AI polish"},
+            {"stopOcrLlmHotkey", "asr_llm_ocr", "stop OCR+LLM hotkey",
+             "zenny_stop_ocr_llm", "Stop recording: OCR and AI polish"},
         }};
         auto modeHotkey = zenny::core::createDesktopHotkey();
         auto revisionHotkey = zenny::core::createDesktopHotkey();
@@ -1103,6 +1108,11 @@ int zenny::core::runService(const ServiceOptions &options,
                     error = "global hotkeys are not supported on this platform";
                 }
             }
+            else if (!shortcut.empty() && shortcut == store.triggerHotkey()) {
+                revisionHotkey->stop();
+                error = "selection revision hotkey conflicts with the voice "
+                        "trigger";
+            }
             else if (shortcut.empty()) {
                 revisionHotkey->stop();
             }
@@ -1134,7 +1144,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                     false);
                         hideOverlayAfter(1500);
                     }
-                });
+                }, "zenny_revision", "Revise selected text");
                 if (!registered) {
                     error = registered.error();
                 }
@@ -1180,7 +1190,7 @@ int zenny::core::runService(const ServiceOptions &options,
                         std::lock_guard lock(resultMutex);
                         lastError = "mode switch: " + mode.error();
                     }
-                });
+                }, "zenny_mode_switch", "Switch recognition mode");
                 if (!registered) {
                     error = registered.error();
                 }
@@ -1264,6 +1274,17 @@ int zenny::core::runService(const ServiceOptions &options,
                     settings.value("useClipboard", false),
                     settings.value("copyToClipboard", false),
                     settings.value("restoreClipboard", true)};
+                if (outputOptions.copyToClipboard &&
+                    options.copyTextToClipboard)
+                {
+                    try {
+                        options.copyTextToClipboard(text);
+                    }
+                    catch (const std::exception &error) {
+                        spdlog::error("[voice] Clipboard copy failed: {}",
+                                      error.what());
+                    }
+                }
                 auto inserted =
                     options.insertText
                         ? options.insertText(text)
@@ -1465,7 +1486,7 @@ int zenny::core::runService(const ServiceOptions &options,
                             return;
                         }
                         beginVoiceRecording();
-                    });
+                    }, "zenny_voice_toggle", "Start or stop voice input");
                 if (!registered) {
                     error = registered.error();
                 }
@@ -1517,7 +1538,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                 return;
                             }
                             completeRecordingAndOutput(mode);
-                        });
+                        }, slot.id, slot.description);
                     if (!registered) {
                         error = registered.error();
                     }
@@ -1533,6 +1554,11 @@ int zenny::core::runService(const ServiceOptions &options,
         refreshModeHotkey();
         refreshRevisionHotkey();
         refreshStopHotkeys();
+        if (hotkey) {
+            if (const auto committed = hotkey->commit(); !committed) {
+                spdlog::error("hotkeys: {}", committed.error());
+            }
+        }
         refreshWakeWord();
         std::atomic_bool trayExitRequested = false;
         auto systemTray = (options.noHotkey || options.disableSystemTray)
@@ -1586,6 +1612,11 @@ int zenny::core::runService(const ServiceOptions &options,
             refreshModeHotkey();
             refreshRevisionHotkey();
             refreshStopHotkeys();
+            if (hotkey) {
+                if (const auto committed = hotkey->commit(); !committed) {
+                    spdlog::error("hotkeys: {}", committed.error());
+                }
+            }
             if (pendingWakeStart.exchange(false) && !recording.recording()) {
                 beginVoiceRecording();
             }

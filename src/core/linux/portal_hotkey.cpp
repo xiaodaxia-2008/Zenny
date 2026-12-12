@@ -8,10 +8,14 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <future>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <thread>
+#include <vector>
 
 namespace zenny::core
 {
@@ -20,6 +24,23 @@ namespace
 constexpr char kPortalName[] = "org.freedesktop.portal.Desktop";
 constexpr char kPortalPath[] = "/org/freedesktop/portal/desktop";
 constexpr char kShortcutsInterface[] = "org.freedesktop.portal.GlobalShortcuts";
+constexpr char kRegistryInterface[] = "org.freedesktop.host.portal.Registry";
+
+void registerHostApplication(GDBusConnection *connection)
+{
+    GVariantBuilder options;
+    g_variant_builder_init(&options, G_VARIANT_TYPE("a{sv}"));
+    GError *error = nullptr;
+    GVariant *reply = g_dbus_connection_call_sync(
+        connection, kPortalName, kPortalPath, kRegistryInterface, "Register",
+        g_variant_new("(s@a{sv})", "com.myshawn.zenny",
+                      g_variant_builder_end(&options)),
+        G_VARIANT_TYPE("()"), G_DBUS_CALL_FLAGS_NONE, 1000, nullptr, &error);
+    if (reply) {
+        g_variant_unref(reply);
+    }
+    g_clear_error(&error);
+}
 
 std::string portalTrigger(const std::string &shortcut)
 {
@@ -128,49 +149,80 @@ void requestResponse(GDBusConnection *, const gchar *, const gchar *objectPath,
     state.done = true;
 }
 
-class PortalHotkey final : public DesktopHotkey
+struct PortalEntry
+{
+    std::string trigger;
+    std::string id;
+    std::string description;
+    std::function<void()> callback;
+};
+
+class PortalHotkeyManager
 {
 public:
-    ~PortalHotkey() override
+    ~PortalHotkeyManager()
     {
-        stop();
+        stopWorker();
     }
 
-    std::expected<void, std::string>
-    start(const std::string &shortcut, std::function<void()> callback) override
+    std::expected<void, std::string> registerHotkey(
+        const void *owner, std::string trigger, std::string id,
+        std::string description, std::function<void()> callback)
     {
-        stop();
-        const auto trigger = portalTrigger(shortcut);
-        if (trigger.empty() || !callback) {
-            return std::unexpected("unsupported Wayland global shortcut: " +
-                                   shortcut);
+        std::lock_guard lock(m_mutex);
+        if (id.empty()) {
+            id = shortcutId(trigger);
         }
-        std::promise<std::expected<void, std::string>> started;
-        auto ready = started.get_future();
-        m_running = true;
-        const auto id = shortcutId(trigger);
-        m_thread =
-            std::thread([this, trigger, id, callback = std::move(callback),
-                         started = std::move(started)]() mutable {
-                run(trigger, id, std::move(callback), std::move(started));
-            });
-        return ready.get();
+        for (const auto &[candidateOwner, entry] : m_entries) {
+            if (candidateOwner != owner && entry.id == id) {
+                return std::unexpected(
+                    "Wayland global shortcut is already registered");
+            }
+        }
+        m_entries[owner] = {
+            .trigger = std::move(trigger),
+            .id = std::move(id),
+            .description = std::move(description),
+            .callback = std::move(callback),
+        };
+        m_dirty = true;
+        return {};
     }
 
-    void stop() override
+    void unregisterHotkey(const void *owner)
     {
-        m_running = false;
-        if (m_thread.joinable()) {
-            m_thread.join();
+        std::lock_guard lock(m_mutex);
+        if (!m_entries.contains(owner)) {
+            return;
         }
+        m_entries.erase(owner);
+        m_dirty = true;
+    }
+
+    std::expected<void, std::string> commit()
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_dirty) {
+            return {};
+        }
+        m_dirty = false;
+        stopWorker();
+        return m_entries.empty() ? std::expected<void, std::string>{}
+                                 : startWorker();
     }
 
 private:
+    struct Command
+    {
+        std::vector<PortalEntry> entries;
+        std::promise<std::expected<void, std::string>> completed;
+    };
+
     static void activated(GDBusConnection *, const gchar *, const gchar *,
                           const gchar *, const gchar *, GVariant *parameters,
                           gpointer userData)
     {
-        auto &self = *static_cast<PortalHotkey *>(userData);
+        auto &self = *static_cast<PortalHotkeyManager *>(userData);
         const char *session = nullptr;
         const char *id = nullptr;
         std::uint64_t timestamp = 0;
@@ -180,10 +232,12 @@ private:
         if (options) {
             g_variant_unref(options);
         }
-        if (self.m_running && self.m_session == session &&
-            self.m_shortcutId == id && self.m_callback)
-        {
-            self.m_callback();
+        if (!self.m_running || self.m_session != session) {
+            return;
+        }
+        const auto callback = self.m_callbacks.find(id);
+        if (callback != self.m_callbacks.end() && callback->second) {
+            callback->second();
         }
     }
 
@@ -223,18 +277,146 @@ private:
         }
         g_dbus_connection_signal_unsubscribe(connection, subscription);
         if (!state.done) {
-            return std::unexpected("Wayland global shortcut request timed out");
+            return std::unexpected(std::string("Wayland ") + method +
+                                   " request timed out");
         }
-        if (state.response != 0) {
-            return std::unexpected(
-                state.response == 1 ? "Wayland global shortcut was denied"
-                                    : "Wayland global shortcut setup failed");
+        bool shortcutsWereBound = false;
+        if (state.response == 2 && std::string_view(method) == "BindShortcuts" &&
+            state.results)
+        {
+            GVariant *shortcuts = g_variant_lookup_value(
+                state.results, "shortcuts", G_VARIANT_TYPE("a(sa{sv})"));
+            shortcutsWereBound =
+                shortcuts && g_variant_n_children(shortcuts) > 0;
+            if (shortcuts) {
+                g_variant_unref(shortcuts);
+            }
+        }
+        if (state.response != 0 && !shortcutsWereBound) {
+            std::string message = std::string("Wayland ") + method;
+            message += state.response == 1 ? " was denied" : " failed";
+            message += " (response " + std::to_string(state.response) + ')';
+            if (state.results) {
+                gchar *printed = g_variant_print(state.results, TRUE);
+                if (printed) {
+                    message += ": ";
+                    message += printed;
+                    g_free(printed);
+                }
+            }
+            return std::unexpected(std::move(message));
         }
         return state;
     }
 
-    void run(const std::string &trigger, const std::string &shortcutId,
-             std::function<void()> callback,
+    std::expected<void, std::string> startWorker()
+    {
+        if (m_entries.empty()) {
+            return {};
+        }
+        auto entries = entrySnapshot();
+        std::promise<std::expected<void, std::string>> started;
+        auto ready = started.get_future();
+        m_running = true;
+        m_thread = std::thread(
+            [this, entries = std::move(entries),
+             started = std::move(started)]() mutable {
+                run(std::move(entries), std::move(started));
+            });
+        auto result = ready.get();
+        if (!result && m_thread.joinable()) {
+            m_thread.join();
+        }
+        return result;
+    }
+
+    std::vector<PortalEntry> entrySnapshot() const
+    {
+        std::vector<PortalEntry> entries;
+        entries.reserve(m_entries.size());
+        for (const auto &[owner, entry] : m_entries) {
+            entries.push_back(entry);
+        }
+        return entries;
+    }
+
+    std::expected<void, std::string> submitCommand(Command command)
+    {
+        auto completed = command.completed.get_future();
+        {
+            std::lock_guard lock(m_commandMutex);
+            m_commands.push_back(std::make_unique<Command>(std::move(command)));
+        }
+        m_commandCondition.notify_one();
+        return completed.get();
+    }
+
+    void stopWorker()
+    {
+        m_running = false;
+        m_commandCondition.notify_one();
+        if (m_thread.joinable()) {
+            m_thread.join();
+        }
+    }
+
+    std::expected<void, std::string>
+    bindEntries(GDBusConnection *connection,
+                const std::vector<PortalEntry> &entries)
+    {
+        GVariantBuilder shortcuts;
+        g_variant_builder_init(&shortcuts, G_VARIANT_TYPE("a(sa{sv})"));
+        for (const auto &entry : entries) {
+            GVariantBuilder properties;
+            g_variant_builder_init(&properties, G_VARIANT_TYPE("a{sv}"));
+            g_variant_builder_add(
+                &properties, "{sv}", "description",
+                g_variant_new_string(entry.description.empty()
+                                         ? "Activate Zenny voice input"
+                                         : entry.description.c_str()));
+            g_variant_builder_add(
+                &properties, "{sv}", "preferred_trigger",
+                g_variant_new_string(entry.trigger.c_str()));
+            g_variant_builder_add(&shortcuts, "(s@a{sv})", entry.id.c_str(),
+                                  g_variant_builder_end(&properties));
+        }
+        const auto number = ++m_sequence;
+        GVariantBuilder bindOptions;
+        g_variant_builder_init(&bindOptions, G_VARIANT_TYPE("a{sv}"));
+        const std::string bindToken = "zenny_bind_" + std::to_string(number);
+        g_variant_builder_add(&bindOptions, "{sv}", "handle_token",
+                              g_variant_new_string(bindToken.c_str()));
+        auto bound = callRequest(
+            connection, "BindShortcuts",
+            g_variant_new("(o@a(sa{sv})s@a{sv})", m_session.c_str(),
+                          g_variant_builder_end(&shortcuts), "",
+                          g_variant_builder_end(&bindOptions)));
+        if (!bound) {
+            return std::unexpected(bound.error());
+        }
+        return {};
+    }
+
+    void processCommands(GDBusConnection *connection)
+    {
+        std::deque<std::unique_ptr<Command>> commands;
+        {
+            std::lock_guard lock(m_commandMutex);
+            commands.swap(m_commands);
+        }
+        for (auto &command : commands) {
+            auto result = bindEntries(connection, command->entries);
+            if (result) {
+                m_callbacks.clear();
+                for (auto &entry : command->entries) {
+                    m_callbacks[entry.id] = std::move(entry.callback);
+                }
+            }
+            command->completed.set_value(std::move(result));
+        }
+    }
+
+    void run(std::vector<PortalEntry> entries,
              std::promise<std::expected<void, std::string>> started)
     {
         m_context = g_main_context_new();
@@ -251,9 +433,9 @@ private:
             finish(nullptr);
             return;
         }
+        registerHostApplication(connection);
 
-        static std::atomic_uint sequence{0};
-        const auto number = ++sequence;
+        const auto number = ++m_sequence;
         const std::string requestToken =
             "zenny_create_" + std::to_string(number);
         const std::string sessionToken =
@@ -273,9 +455,11 @@ private:
             return;
         }
         const char *session = nullptr;
-        if (!g_variant_lookup(created->results, "session_handle", "&o",
-                              &session) ||
-            !session)
+        if ((!g_variant_lookup(created->results, "session_handle", "&o",
+                               &session) &&
+             !g_variant_lookup(created->results, "session_handle", "&s",
+                               &session)) ||
+            !session || !g_variant_is_object_path(session))
         {
             started.set_value(std::unexpected(
                 "Wayland portal did not return a shortcut session"));
@@ -283,47 +467,38 @@ private:
             return;
         }
         m_session = session;
-        m_shortcutId = shortcutId;
 
-        GVariantBuilder properties;
-        g_variant_builder_init(&properties, G_VARIANT_TYPE("a{sv}"));
-        g_variant_builder_add(
-            &properties, "{sv}", "description",
-            g_variant_new_string("Activate Zenny voice input"));
-        g_variant_builder_add(&properties, "{sv}", "preferred_trigger",
-                              g_variant_new_string(trigger.c_str()));
-        GVariantBuilder shortcuts;
-        g_variant_builder_init(&shortcuts, G_VARIANT_TYPE("a(sa{sv})"));
-        g_variant_builder_add(&shortcuts, "(s@a{sv})", m_shortcutId.c_str(),
-                              g_variant_builder_end(&properties));
-        GVariantBuilder bindOptions;
-        g_variant_builder_init(&bindOptions, G_VARIANT_TYPE("a{sv}"));
-        const std::string bindToken = "zenny_bind_" + std::to_string(number);
-        g_variant_builder_add(&bindOptions, "{sv}", "handle_token",
-                              g_variant_new_string(bindToken.c_str()));
-        auto bound =
-            callRequest(connection, "BindShortcuts",
-                        g_variant_new("(o@a(sa{sv})s@a{sv})", m_session.c_str(),
-                                      g_variant_builder_end(&shortcuts), "",
-                                      g_variant_builder_end(&bindOptions)));
+        auto bound = bindEntries(connection, entries);
         if (!bound) {
             started.set_value(std::unexpected(bound.error()));
             finish(connection);
             return;
         }
 
-        m_callback = std::move(callback);
+        for (auto &entry : entries) {
+            m_callbacks[entry.id] = std::move(entry.callback);
+        }
         const auto subscription = g_dbus_connection_signal_subscribe(
             connection, kPortalName, kShortcutsInterface, "Activated",
             kPortalPath, nullptr, G_DBUS_SIGNAL_FLAGS_NONE, activated, this,
             nullptr);
         started.set_value({});
         while (m_running) {
+            processCommands(connection);
             g_main_context_iteration(m_context, FALSE);
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            std::unique_lock lock(m_commandMutex);
+            m_commandCondition.wait_for(
+                lock, std::chrono::milliseconds(10),
+                [this] { return !m_running || !m_commands.empty(); });
         }
         g_dbus_connection_signal_unsubscribe(connection, subscription);
-        if (!m_session.empty()) {
+        finish(connection);
+    }
+
+    void finish(GDBusConnection *connection)
+    {
+        m_callbacks.clear();
+        if (connection && !m_session.empty()) {
             GVariant *closed = g_dbus_connection_call_sync(
                 connection, kPortalName, m_session.c_str(),
                 "org.freedesktop.portal.Session", "Close", nullptr, nullptr,
@@ -332,14 +507,7 @@ private:
                 g_variant_unref(closed);
             }
         }
-        finish(connection);
-    }
-
-    void finish(GDBusConnection *connection)
-    {
-        m_callback = {};
         m_session.clear();
-        m_shortcutId.clear();
         if (connection) {
             g_object_unref(connection);
         }
@@ -353,13 +521,74 @@ private:
     std::thread m_thread;
     GMainContext *m_context = nullptr;
     std::string m_session;
-    std::string m_shortcutId;
-    std::function<void()> m_callback;
+    std::map<std::string, std::function<void()>> m_callbacks;
+    std::mutex m_mutex;
+    std::map<const void *, PortalEntry> m_entries;
+    bool m_dirty = false;
+    std::atomic_uint m_sequence{0};
+    std::mutex m_commandMutex;
+    std::condition_variable m_commandCondition;
+    std::deque<std::unique_ptr<Command>> m_commands;
+};
+
+PortalHotkeyManager &portalHotkeyManager()
+{
+    static PortalHotkeyManager manager;
+    return manager;
+}
+
+class PortalHotkey final : public DesktopHotkey
+{
+public:
+    ~PortalHotkey() override
+    {
+        stop();
+    }
+
+    std::expected<void, std::string>
+    start(const std::string &shortcut, std::function<void()> callback,
+          std::string id, std::string description) override
+    {
+        stop();
+        const auto trigger = portalTrigger(shortcut);
+        if (trigger.empty() || !callback) {
+            return std::unexpected("unsupported Wayland global shortcut: " +
+                                   shortcut);
+        }
+        auto registered = portalHotkeyManager().registerHotkey(
+            this, trigger, std::move(id), std::move(description),
+            std::move(callback));
+        m_registered = registered.has_value();
+        return registered;
+    }
+
+    std::expected<void, std::string> commit() override
+    {
+        return portalHotkeyManager().commit();
+    }
+
+    void stop() override
+    {
+        if (!m_registered) {
+            return;
+        }
+        portalHotkeyManager().unregisterHotkey(this);
+        m_registered = false;
+    }
+
+private:
+    bool m_registered = false;
 };
 } // namespace
 
 std::unique_ptr<DesktopHotkey> createPortalHotkey()
 {
     return std::make_unique<PortalHotkey>();
+}
+
+std::string portalShortcutId(const std::string &shortcut)
+{
+    const auto trigger = portalTrigger(shortcut);
+    return trigger.empty() ? std::string{} : shortcutId(trigger);
 }
 } // namespace zenny::core

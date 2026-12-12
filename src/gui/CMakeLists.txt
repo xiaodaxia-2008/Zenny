@@ -74,6 +74,7 @@ ${ZENNY_EMBEDDED_ENTRIES}}};
 
 add_executable(Zenny
     main.cpp
+    clipboard.cpp
     chat_page.cpp
     history_page.cpp
     log_capture.cpp
@@ -85,11 +86,20 @@ add_executable(Zenny
     window_appearance.cpp
 )
 if(WIN32)
-    target_sources(Zenny PRIVATE windows/window_appearance.cpp windows/single_instance.cpp)
+    target_sources(Zenny PRIVATE windows/clipboard.cpp windows/window_appearance.cpp windows/single_instance.cpp windows/window_activation.cpp)
 elseif(APPLE)
-    target_sources(Zenny PRIVATE macos/window_appearance.cpp macos/single_instance.cpp)
+    target_sources(Zenny PRIVATE macos/clipboard.cpp macos/window_appearance.cpp macos/single_instance.cpp macos/window_activation.cpp)
 elseif(UNIX)
-    target_sources(Zenny PRIVATE linux/window_appearance.cpp linux/single_instance.cpp)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
+    target_sources(Zenny PRIVATE
+        linux/clipboard.cpp
+        linux/window_appearance.cpp
+        linux/single_instance.cpp
+        linux/window_activation.cpp
+        linux/xdg-activation-v1-protocol.c
+    )
+    target_link_libraries(Zenny PRIVATE PkgConfig::WaylandClient)
 endif()
 if(WIN32)
     set_target_properties(Zenny PROPERTIES WIN32_EXECUTABLE TRUE)
@@ -107,8 +117,9 @@ install(TARGETS Zenny
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 if(UNIX AND NOT APPLE)
     install(FILES "${PROJECT_SOURCE_DIR}/resources/linux/zenny.desktop"
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT Runtime)
-    install(FILES "${PROJECT_SOURCE_DIR}/src/cli/icon.ico"
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/pixmaps
-        RENAME zenny.ico COMPONENT Runtime)
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+        RENAME com.myshawn.zenny.desktop COMPONENT Runtime)
+    install(FILES "${PROJECT_SOURCE_DIR}/resources/linux/com.myshawn.zenny.png"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
+        COMPONENT Runtime)
 endif()

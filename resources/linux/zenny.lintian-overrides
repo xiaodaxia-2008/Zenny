@@ -1,0 +1,8 @@
+# Zenny intentionally uses the project's vcpkg static dependency set so the
+# desktop application behaves consistently across supported Linux systems.
+zenny: embedded-library bzip2 [usr/bin/Zenny]
+zenny: embedded-library curl [usr/bin/Zenny]
+zenny: embedded-library libjpeg [usr/bin/Zenny]
+zenny: embedded-library openjpeg [usr/bin/Zenny]
+zenny: embedded-library tiff [usr/bin/Zenny]
+zenny: embedded-library zlib [usr/bin/Zenny]

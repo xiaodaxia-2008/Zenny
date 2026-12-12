@@ -1,9 +1,10 @@
-<Window Title="Zenny" Width="1040" Height="700" CustomHeader="true">
-  <VBox Spacing="0">
-    <Border Name="headerBorder" Padding="0,0,0,0" CornerRadius="0">
+<Window Title="Zenny" Width="1040" Height="700" CustomHeader="true" Transparent="true" ClearColor="#00000000">
+  <Border Name="windowSurface" Padding="0" CornerRadius="12" Clip="true">
+    <VBox Spacing="0">
+      <Border Name="headerBorder" Padding="0,0,0,0" CornerRadius="12,12,0,0">
       <HeaderBar Name="mainHeaderBar"/>
-    </Border>
-    <HBox Spacing="8" Slot.Fill="1" Slot.Padding="8,8,8,8">
+      </Border>
+      <HBox Spacing="8" Slot.Fill="1" Slot.Padding="8,8,8,8">
       <Border Name="sidebarBorder" Width="210" Padding="14,18,14,16" CornerRadius="8">
         <VBox Spacing="6">
           <Label Text="Zenny" TextSize="20" Slot.Padding="6,0,6,0"/>
@@ -60,6 +61,7 @@
         </VBox>
       </Border>
       <Switcher Name="mainSwitcher" Slot.Fill="1"/>
-    </HBox>
-  </VBox>
+      </HBox>
+    </VBox>
+  </Border>
 </Window>

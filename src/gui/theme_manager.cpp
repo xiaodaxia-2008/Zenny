@@ -59,7 +59,8 @@ void saveThemeIndex(const std::filesystem::path &prefsPath, int index)
     }
 }
 
-void applyTheme(int index, Rid sidebarBorder, Rid headerBorder)
+void applyTheme(int index, Rid sidebarBorder, Rid headerBorder,
+                Rid windowSurface)
 {
     const auto &presets = themePresets();
     const int clamped =
@@ -71,6 +72,13 @@ void applyTheme(int index, Rid sidebarBorder, Rid headerBorder)
     Rtheme_get_color(R_COLOR_PANEL, &pr, &pg, &pb, &pa);
     float br = 0.0f, bg = 0.0f, bb = 0.0f, ba = 1.0f;
     Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+
+    if (windowSurface != R_INVALID_ID) {
+        float wr = 0.0f, wg = 0.0f, wb = 0.0f, wa = 1.0f;
+        Rtheme_get_color(R_COLOR_WINDOW, &wr, &wg, &wb, &wa);
+        Rborder_set_material(windowSurface, R_MATERIAL_SOLID);
+        Rborder_set_background(windowSurface, wr, wg, wb, 1.0f);
+    }
 
     const auto styleChrome = [&](Rid border) {
         if (border == R_INVALID_ID) {

@@ -107,15 +107,23 @@ Accessible focusedEditable()
     {
         auto node = std::move(queue.front());
         queue.pop_front();
+        GError *error = nullptr;
+        const auto role = atspi_accessible_get_role(node.get(), &error);
+        g_clear_error(&error);
         if (hasState(node.get(), ATSPI_STATE_FOCUSED) &&
-            hasState(node.get(), ATSPI_STATE_EDITABLE))
+            hasState(node.get(), ATSPI_STATE_EDITABLE) &&
+            role != ATSPI_ROLE_PASSWORD_TEXT)
         {
-            GError *error = nullptr;
-            const auto role = atspi_accessible_get_role(node.get(), &error);
-            g_clear_error(&error);
-            if (role != ATSPI_ROLE_PASSWORD_TEXT) {
-                return node;
-            }
+            return node;
+        }
+        // Applications expose large hidden menu and tool-view subtrees. They
+        // can exhaust the traversal budget before the visible editor is
+        // reached (Kate is a common example). Application nodes themselves
+        // are not showing, so retain them while pruning other hidden subtrees.
+        if (visited > 1 && role != ATSPI_ROLE_APPLICATION &&
+            !hasState(node.get(), ATSPI_STATE_SHOWING))
+        {
+            continue;
         }
         const int count = std::min(childCount(node.get()), 300);
         for (int i = 0; i < count; ++i) {
@@ -192,11 +200,15 @@ std::expected<void, std::string> replaceRange(EditTarget &target, int start,
             errorMessage("Cannot replace the focused text", error));
     }
     std::string text(value);
+    if (!g_utf8_validate(text.c_str(), static_cast<gssize>(text.size()),
+                         nullptr))
+    {
+        return std::unexpected("Cannot insert invalid UTF-8 text");
+    }
     const auto characters = static_cast<int>(g_utf8_strlen(text.c_str(), -1));
-    const auto bytes = static_cast<int>(text.size());
     if (!text.empty() &&
         !atspi_editable_text_insert_text(target.editable.get(), start,
-                                         text.c_str(), bytes, &error))
+                                         text.c_str(), characters, &error))
     {
         return std::unexpected(
             errorMessage("Cannot insert text through AT-SPI", error));

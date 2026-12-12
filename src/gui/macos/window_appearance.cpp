@@ -2,6 +2,10 @@
 
 namespace zenny::gui
 {
+void configureAppIdentity()
+{
+}
+
 void setNativeWindowIcon(Rid, const unsigned char *, int, int)
 {
 }

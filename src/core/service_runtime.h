@@ -67,6 +67,10 @@ struct ServiceOptions
     std::function<std::unique_ptr<VoiceOverlay>()> createVoiceOverlay;
     std::function<std::expected<void, std::string>(std::string_view)>
         insertText;
+    // Called for hotkey recognition when copyToClipboard is enabled, before
+    // text insertion is attempted. Hosts that own a UI toolkit should marshal
+    // this callback to its UI thread.
+    std::function<void(std::string)> copyTextToClipboard;
     std::optional<ServiceRecordingReservation> recordingReservation;
     std::string version;
     std::function<void(unsigned short)> onListening;

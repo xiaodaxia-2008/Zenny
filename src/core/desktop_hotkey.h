@@ -14,7 +14,12 @@ class DesktopHotkey
 public:
     virtual ~DesktopHotkey() = default;
     virtual std::expected<void, std::string>
-    start(const std::string &shortcut, std::function<void()> callback) = 0;
+    start(const std::string &shortcut, std::function<void()> callback,
+          std::string id = {}, std::string description = {}) = 0;
+    virtual std::expected<void, std::string> commit()
+    {
+        return {};
+    }
     virtual void stop() = 0;
 };
 

@@ -16,6 +16,8 @@ struct TextOutputOptions
 
 std::expected<void, std::string> typeTextToActiveWindow(std::string_view utf8);
 std::expected<void, std::string>
+copyTextToDesktopClipboard(std::string_view utf8);
+std::expected<void, std::string>
 outputTextToActiveWindow(std::string_view utf8, TextOutputOptions options);
 std::expected<void, std::string>
 replaceStreamedTextInActiveWindow(std::string_view previousUtf8,

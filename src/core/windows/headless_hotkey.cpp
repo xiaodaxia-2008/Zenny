@@ -209,7 +209,8 @@ public:
     }
 
     std::expected<void, std::string>
-    start(const std::string &shortcut, std::function<void()> callback) override
+    start(const std::string &shortcut, std::function<void()> callback,
+          std::string, std::string) override
     {
         stop();
         std::string canonical = canonicalSingleKeyName(shortcut);

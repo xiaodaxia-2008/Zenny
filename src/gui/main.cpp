@@ -1,4 +1,5 @@
 #include "chat_page.h"
+#include "clipboard.h"
 #include "history_page.h"
 #include "log_capture.h"
 #include "log_page.h"
@@ -8,6 +9,7 @@
 #include "theme_manager.h"
 #include "tray_controller.h"
 #include "window_appearance.h"
+#include "window_activation.h"
 #include "xml_loader.h"
 
 #include "../core/app_data_dir.h"
@@ -25,6 +27,12 @@
 
 namespace
 {
+void copyClipboardTask(void *data)
+{
+    std::unique_ptr<std::string> text(static_cast<std::string *>(data));
+    zenny::gui::setClipboardText(*text);
+}
+
 std::filesystem::path detectAppRoot()
 {
     std::error_code ec;
@@ -198,6 +206,8 @@ int main()
     if (instance.state() == zenny::gui::SingleInstance::State::Error) {
         return 1;
     }
+    zenny::gui::configureAppIdentity();
+    Rapp_set_id("com.myshawn.zenny");
     RInitDesc desc{};
     desc.backend = R_BACKEND_DEFAULT;
     desc.app_name = "Zenny";
@@ -246,8 +256,9 @@ int main()
                                                         completed = result;
                                                     });
             onboarding.show();
-            while (!done && Rwait_frame(0.2)) {
-                if (instance.takeActivation()) {
+            while (!done && instance.sessionAlive() && Rwait_frame(0.2)) {
+                std::string activationToken;
+                if (instance.takeActivation(activationToken)) {
                     onboarding.show();
                 }
             }
@@ -265,31 +276,31 @@ int main()
     }
     Rwindow_set_min_size(window, 760, 520);
     zenny::gui::setAppWindowIcon(window);
-    zenny::gui::configureMainWindowShape(window);
     if (startMinimized) {
         Rwindow_hide(window);
     }
 
     zenny::gui::TrayController tray(window);
-    if (tray.isSupported()) {
-        Rwindow_set_close_callback(
-            window,
-            [](Rid w, void *) -> int {
-                Rwindow_hide(w);
-                return R_FALSE;
-            },
-            nullptr);
-    }
+    Rwindow_set_close_callback(
+        window,
+        [](Rid w, void *) -> int {
+            Rwindow_hide(w);
+            return R_FALSE;
+        },
+        nullptr);
 
     Rid sidebarBorder = Rwidget_find(window, "sidebarBorder");
     Rid headerBorder = Rwidget_find(window, "headerBorder");
+    Rid windowSurface = Rwidget_find(window, "windowSurface");
     if (Rid headerBar = Rwidget_find(window, "mainHeaderBar");
         headerBar != R_INVALID_ID)
     {
         Rheader_bar_set_background(headerBar, R_FALSE);
     }
     Rid brandSub = Rwidget_find(window, "brandSub");
-    zenny::gui::applyTheme(initialThemeIndex, sidebarBorder, headerBorder);
+    zenny::gui::applyTheme(initialThemeIndex, sidebarBorder, headerBorder,
+                           windowSurface);
+    zenny::gui::configureMainWindowShape(window);
     zenny::gui::styleMutedLabel(brandSub);
 
     NavState nav;
@@ -323,7 +334,9 @@ int main()
     settingsPage = std::make_unique<zenny::gui::SettingsPage>(
         configStore, [&] { chatPage->refreshModelStatus(); }, initialThemeIndex,
         [&](int themeIndex) {
-            zenny::gui::applyTheme(themeIndex, sidebarBorder, headerBorder);
+            zenny::gui::applyTheme(themeIndex, sidebarBorder, headerBorder,
+                                   windowSurface);
+            zenny::gui::configureMainWindowShape(window);
             zenny::gui::saveThemeIndex(themePrefsPath, themeIndex);
             zenny::gui::styleMutedLabel(brandSub);
             if (chatPage) {
@@ -381,6 +394,8 @@ int main()
             static_cast<NavState *>(userData)->toggleOrOpenSettings();
         },
         &nav);
+    Raction_bind(
+        "app.quit", [](Rid, const char *, void *) { Rquit(0); }, nullptr);
     static constexpr std::array<const char *, 7> kSettingsNavActions = {
         "nav.settings.general", "nav.settings.hotkeys", "nav.settings.keywords",
         "nav.settings.speech",  "nav.settings.llm",     "nav.settings.regex",
@@ -417,6 +432,9 @@ int main()
     serviceOptions.historyFile = historyPath;
     serviceOptions.version = ZENNY_GUI_VERSION;
     serviceOptions.disableSystemTray = true;
+    serviceOptions.copyTextToClipboard = [](std::string text) {
+        Rtask_post(copyClipboardTask, new std::string(std::move(text)));
+    };
     serviceOptions.resolveLanguage = [&]() -> std::string {
         std::lock_guard lock(activeLangMutex);
         return activeLang;
@@ -435,9 +453,12 @@ int main()
     (void)serviceStarted;
 
     while (Rwait_frame(0.2)) {
-        if (instance.takeActivation()) {
-            Rwindow_show(window);
-            Rwindow_focus(window);
+        if (!instance.sessionAlive()) {
+            break;
+        }
+        std::string activationToken;
+        if (instance.takeActivation(activationToken)) {
+            zenny::gui::activateWindow(window, activationToken);
         }
         chatPage->pollPendingReplies();
         logPage->refreshIfDirty();

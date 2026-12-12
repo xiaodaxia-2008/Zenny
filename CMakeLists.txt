@@ -9,7 +9,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
-project(Zenny VERSION 1.5.0 DESCRIPTION "Voice input method")
+project(Zenny VERSION 1.5.1 DESCRIPTION "Voice input method")
 
 option(ZENNY_BUILD_TESTS "Build tests" OFF)
 option(ZENNY_BUILD_CLI "Build headless CLI executable" OFF)
@@ -61,12 +61,38 @@ endif()
 include(InstallRequiredSystemLibraries)
 
 if(UNIX AND NOT APPLE)
+    configure_file(resources/linux/Zenny.1.in
+        "${CMAKE_BINARY_DIR}/Zenny.1" @ONLY)
+    configure_file(resources/linux/changelog.in
+        "${CMAKE_BINARY_DIR}/changelog" @ONLY)
+    execute_process(COMMAND gzip -9 -n -c "${CMAKE_BINARY_DIR}/Zenny.1"
+        OUTPUT_FILE "${CMAKE_BINARY_DIR}/Zenny.1.gz"
+        COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND gzip -9 -n -c "${CMAKE_BINARY_DIR}/changelog"
+        OUTPUT_FILE "${CMAKE_BINARY_DIR}/changelog.gz"
+        COMMAND_ERROR_IS_FATAL ANY)
+    install(FILES "${CMAKE_BINARY_DIR}/Zenny.1.gz"
+        DESTINATION ${CMAKE_INSTALL_MANDIR}/man1 COMPONENT Runtime)
+    install(FILES "${CMAKE_BINARY_DIR}/changelog.gz"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/zenny COMPONENT Runtime)
+    install(FILES resources/linux/copyright
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/zenny
+        RENAME copyright COMPONENT Runtime)
+    install(FILES resources/linux/zenny.lintian-overrides
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/lintian/overrides
+        RENAME zenny COMPONENT Runtime)
+
     set(CPACK_GENERATOR "DEB;TGZ")
     set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
     set(CPACK_DEBIAN_PACKAGE_NAME "zenny")
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "xiaodaxia <xiaozisheng2008@hotmail.com>")
     set(CPACK_DEBIAN_PACKAGE_SECTION "utils")
     set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
+    set(CPACK_DEBIAN_PACKAGE_DESCRIPTION
+        "Local speech recognition and voice input
+ Zenny provides offline speech recognition, global voice-input shortcuts,
+ OCR, text-to-speech, and optional AI-assisted text processing for Linux
+ desktops. It includes an OpenAI-compatible local HTTP service.")
     set(CPACK_DEBIAN_PACKAGE_HOMEPAGE
         "https://github.com/xiaodaxia-2008/Zenny")
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
@@ -75,6 +101,10 @@ if(UNIX AND NOT APPLE)
         "ffmpeg, libarchive13, libxtst6, at-spi2-core")
     set(CPACK_DEBIAN_PACKAGE_RECOMMENDS
         "xdg-desktop-portal, libwayland-client0, libxkbcommon0")
+    set(CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS
+        OWNER_READ OWNER_WRITE OWNER_EXECUTE
+        GROUP_READ GROUP_EXECUTE
+        WORLD_READ WORLD_EXECUTE)
 else()
     set(CPACK_GENERATOR "NSIS")
 endif()

@@ -35,6 +35,12 @@ std::expected<void, std::string> typeTextToActiveWindow(std::string_view text)
 }
 
 std::expected<void, std::string>
+copyTextToDesktopClipboard(std::string_view text)
+{
+    return copyTextWithX11(text);
+}
+
+std::expected<void, std::string>
 replaceStreamedTextInActiveWindow(std::string_view previousUtf8,
                                   std::string_view nextUtf8,
                                   TextOutputOptions options)

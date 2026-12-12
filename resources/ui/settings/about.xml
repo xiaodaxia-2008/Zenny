@@ -25,6 +25,9 @@
       <SettingRow Label="@settings.about.framework">
         <Label Name="aboutFrameworkLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>
       </SettingRow>
+      <HBox Slot.HAlign="Right">
+        <Button Text="@tray.quit" OnClicked="app.quit"/>
+      </HBox>
     </VBox>
   </Border>
 </VBox>

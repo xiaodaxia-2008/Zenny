@@ -11,6 +11,14 @@ replaceStreamedTextWithAtspi(std::string_view previous, std::string_view next,
                              TextOutputOptions options);
 std::expected<void, std::string> sendEnterWithAtspi();
 
+std::expected<void, std::string>
+outputTextWithWayland(std::string_view text, TextOutputOptions options);
+std::expected<void, std::string> copyTextWithWayland(std::string_view text);
+std::expected<void, std::string>
+replaceStreamedTextWithWayland(std::string_view previous, std::string_view next,
+                               TextOutputOptions options);
+std::expected<void, std::string> sendEnterWithWayland();
+
 std::expected<void, std::string> outputTextWithX11(std::string_view text,
                                                    TextOutputOptions options);
 std::expected<void, std::string> copyTextWithX11(std::string_view text);

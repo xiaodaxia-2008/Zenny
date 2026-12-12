@@ -98,9 +98,11 @@ if(UNIX AND NOT APPLE)
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     set(CPACK_DEBIAN_PACKAGE_DEPENDS
-        "ffmpeg, libarchive13, libxtst6, at-spi2-core")
+        "ffmpeg, libarchive13, libxtst6, at-spi2-core, wl-clipboard, ydotool")
     set(CPACK_DEBIAN_PACKAGE_RECOMMENDS
         "xdg-desktop-portal, libwayland-client0, libxkbcommon0")
+    set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+        "${PROJECT_SOURCE_DIR}/resources/linux/postinst")
     set(CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS
         OWNER_READ OWNER_WRITE OWNER_EXECUTE
         GROUP_READ GROUP_EXECUTE

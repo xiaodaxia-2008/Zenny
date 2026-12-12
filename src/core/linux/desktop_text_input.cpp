@@ -23,7 +23,17 @@ std::expected<void, std::string>
 outputTextToActiveWindow(std::string_view text, TextOutputOptions options)
 {
     if (waylandSession()) {
-        return outputTextWithAtspi(text, options);
+        // wl-copy + ydotool works in every native Wayland app; AT-SPI only
+        // works when the focused control exposes editable text.
+        auto wayland = outputTextWithWayland(text, options);
+        if (wayland) {
+            return wayland;
+        }
+        auto atspi = outputTextWithAtspi(text, options);
+        if (atspi) {
+            return atspi;
+        }
+        return std::unexpected(wayland.error() + "; " + atspi.error());
     }
     auto result = outputTextWithX11(text, options);
     return result ? std::move(result) : outputTextWithAtspi(text, options);
@@ -37,6 +47,15 @@ std::expected<void, std::string> typeTextToActiveWindow(std::string_view text)
 std::expected<void, std::string>
 copyTextToDesktopClipboard(std::string_view text)
 {
+    if (waylandSession()) {
+        auto wayland = copyTextWithWayland(text);
+        if (wayland) {
+            return wayland;
+        }
+        return copyTextWithX11(text).or_else([&](const std::string &) {
+            return wayland;
+        });
+    }
     return copyTextWithX11(text);
 }
 
@@ -46,7 +65,17 @@ replaceStreamedTextInActiveWindow(std::string_view previousUtf8,
                                   TextOutputOptions options)
 {
     if (waylandSession()) {
-        return replaceStreamedTextWithAtspi(previousUtf8, nextUtf8, options);
+        auto wayland =
+            replaceStreamedTextWithWayland(previousUtf8, nextUtf8, options);
+        if (wayland) {
+            return wayland;
+        }
+        auto atspi =
+            replaceStreamedTextWithAtspi(previousUtf8, nextUtf8, options);
+        if (atspi) {
+            return atspi;
+        }
+        return std::unexpected(wayland.error() + "; " + atspi.error());
     }
     auto result = replaceStreamedTextWithX11(previousUtf8, nextUtf8, options);
     return result
@@ -57,7 +86,15 @@ replaceStreamedTextInActiveWindow(std::string_view previousUtf8,
 std::expected<void, std::string> sendEnterKeyToActiveWindow()
 {
     if (waylandSession()) {
-        return sendEnterWithAtspi();
+        auto wayland = sendEnterWithWayland();
+        if (wayland) {
+            return wayland;
+        }
+        auto atspi = sendEnterWithAtspi();
+        if (atspi) {
+            return atspi;
+        }
+        return std::unexpected(wayland.error() + "; " + atspi.error());
     }
     auto result = sendEnterWithX11();
     return result ? std::move(result) : sendEnterWithAtspi();

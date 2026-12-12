@@ -1,0 +1,25 @@
+#!/bin/sh
+set -e
+
+# Zenny DEB postinst: Wayland paste needs the upstream ydotool user daemon
+# (socket over /dev/uinput). The daemon itself ships in the ydotool package;
+# here we only make sure the desktop user may open /dev/uinput and nudge the
+# user service to start. Never fail the install from this script.
+if [ "$1" = "configure" ]; then
+    TARGET_USER="${SUDO_USER:-}"
+    if [ -n "$TARGET_USER" ] && id "$TARGET_USER" >/dev/null 2>&1; then
+        if ! id -nG "$TARGET_USER" | tr ' ' '\n' | grep -qx input; then
+            adduser "$TARGET_USER" input 2>/dev/null || usermod -aG input "$TARGET_USER" || true
+            echo "Zenny: added $TARGET_USER to the 'input' group for ydotoold (Wayland paste). Please log out and back in." >&2
+        fi
+        TARGET_UID="$(id -u "$TARGET_USER")"
+        if [ -n "$TARGET_UID" ] && [ -d "/run/user/$TARGET_UID" ]; then
+            sudo -u "$TARGET_USER" XDG_RUNTIME_DIR="/run/user/$TARGET_UID" systemctl --user start ydotool 2>/dev/null || true
+        fi
+    else
+        echo "Zenny: Wayland paste needs the 'input' group: sudo usermod -aG input \$USER, relogin, then: systemctl --user enable --now ydotool" >&2
+    fi
+    udevadm trigger --subsystem-misc --action=add 2>/dev/null || true
+fi
+
+exit 0

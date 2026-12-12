@@ -1,9 +1,8 @@
 zenny (@PROJECT_VERSION@) unstable; urgency=medium
 
-  * Add actions to restore the built-in AI system and user prompts.
-  * Add an action to restore all configurable hotkeys.
-  * Change the default recording hotkey to Ctrl+Alt+Space.
-  * Leave selection revision and mode switching unbound by default.
-  * Fix rounded main-window corners after Wayland state synchronization.
+  * Add a Wayland text-input backend based on wl-copy and ydotool,
+  * falling back to AT-SPI when the daemon or tools are unavailable.
+  * Depend on wl-clipboard and ydotool; register the input group and
+  * start the ydotool user service from the DEB postinst script.
 
- -- xiaodaxia <xiaozisheng2008@hotmail.com>  Sat, 12 Dec 2026 14:55:00 +0800
+ -- xiaodaxia <xiaozisheng2008@hotmail.com>  Sat, 12 Dec 2026 21:44:00 +0800

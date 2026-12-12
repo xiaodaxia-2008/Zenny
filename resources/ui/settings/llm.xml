@@ -25,7 +25,10 @@
           <Button Name="fetchModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_models"/>
         </HBox>
       </SettingRow>
-      <Label Text="@settings.llm.system_prompt" TextSize="13"/>
+      <HBox Spacing="8">
+        <Label Text="@settings.llm.system_prompt" TextSize="13" Slot.Fill="1" Slot.VAlign="Center"/>
+        <Button Text="@settings.llm.prompt_reset" Style="Flat" OnClicked="settings.reset_llm_prompts"/>
+      </HBox>
       <TextEditor Name="llmSystemPromptEditor" Wrap="true" MinHeight="70" Slot.Fill="1"/>
       <Label Text="@settings.llm.user_prompt" TextSize="13"/>
       <TextEditor Name="llmUserPromptEditor" Wrap="true" MinHeight="70" Slot.Fill="1"/>

@@ -75,11 +75,11 @@ settings.mode.asr_only,仅语音识别 (ASR),ASR Only
 settings.mode.asr_llm,语音 + AI 润色 (ASR + LLM),ASR + AI Polish (LLM)
 settings.mode.asr_llm_ocr,语音 + 屏幕识别 + AI 润色 (ASR + OCR + LLM),ASR + Screen OCR + AI Polish
 settings.mode.trigger_hotkey,触发录音热键,Record Hotkey
-settings.mode.trigger_ph,例如: RightCtrl,e.g. RightCtrl
+settings.mode.trigger_ph,例如: Ctrl+Alt+Space,e.g. Ctrl+Alt+Space
 settings.mode.revision_hotkey,文本修订热键,Revision Hotkey
-settings.mode.revision_ph,例如: Ctrl+Alt+Space,e.g. Ctrl+Alt+Space
+settings.mode.revision_ph,留空表示不绑定,Leave empty if unused
 settings.mode.switch_hotkey,切换模式热键,Switch Mode Hotkey
-settings.mode.switch_ph,例如: Ctrl+Alt+M,e.g. Ctrl+Alt+M
+settings.mode.switch_ph,留空表示不绑定,Leave empty if unused
 settings.mode.stop_asr_hotkey,结束并仅识别热键,Stop (ASR Only) Hotkey
 settings.mode.stop_asr_ph,留空表示不单独绑定,Leave empty if unused
 settings.mode.stop_llm_hotkey,结束并 AI 润色热键,Stop (AI Polish) Hotkey
@@ -88,6 +88,8 @@ settings.mode.stop_ocr_llm_hotkey,结束并 OCR + AI 热键,Stop (OCR + AI) Hotk
 settings.mode.stop_ocr_llm_ph,例如: Ctrl+Alt+O,e.g. Ctrl+Alt+O
 settings.mode.record,录制,Record
 settings.mode.recording,请按键...,Press key...
+settings.mode.hotkeys_reset_button,恢复默认快捷键,Restore Default Hotkeys
+settings.mode.hotkeys_reset,已恢复默认快捷键，点击保存以应用,Default hotkeys restored; click Save to apply
 
 settings.keywords.section,语音控制关键词,Voice Control Keywords
 settings.keywords.enable,启用语音控制关键词（多个关键词可用逗号分隔）,Enable voice control keywords (separate multiple keywords with commas)
@@ -119,6 +121,8 @@ settings.llm.apikey,API 密钥,API Key
 settings.llm.apikey_ph,输入 API 密钥,Enter API Key
 settings.llm.system_prompt,系统提示词 (System Prompt),System Prompt
 settings.llm.user_prompt,用户提示词模板 (User Prompt),User Prompt Template
+settings.llm.prompt_reset,恢复默认提示词,Restore Default Prompts
+settings.llm.prompts_reset,已恢复默认提示词，点击保存以应用,Default prompts restored; click Save to apply
 settings.llm.token_stats,"Token 累计统计：请求 {0} 次 | 输入 {1} | 输出 {2} | 总计 {3}（缓存 {4}）","Token Usage: {0} reqs | Input {1} | Output {2} | Total {3} (Cached {4})"
 settings.llm.token_reset,重置统计,Reset Stats
 

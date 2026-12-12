@@ -222,6 +222,8 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.record_stop_ocr_llm");
     Raction_unbind("settings.fetch_models");
     Raction_unbind("settings.reset_token_stats");
+    Raction_unbind("settings.reset_llm_prompts");
+    Raction_unbind("settings.reset_hotkeys");
 }
 
 void SettingsPage::buildUi()
@@ -413,6 +415,18 @@ void SettingsPage::buildUi()
         [](Rid, const char *, void *userData) {
             core::resetLlmTokenStats();
             static_cast<SettingsPage *>(userData)->updateTokenStatsLabel();
+        },
+        this);
+    Raction_bind(
+        "settings.reset_llm_prompts",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->resetLlmPrompts();
+        },
+        this);
+    Raction_bind(
+        "settings.reset_hotkeys",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->resetHotkeys();
         },
         this);
     Raction_bind(
@@ -723,6 +737,48 @@ void SettingsPage::onProviderSelected(int index)
                          provider.value("endpoint", std::string{}).c_str());
     Rtext_input_set_text(m_apiKeyInput,
                          provider.value("apiKey", std::string{}).c_str());
+}
+
+void SettingsPage::resetLlmPrompts()
+{
+    if (!m_configStore || m_llmSystemPromptEditor == R_INVALID_ID ||
+        m_llmUserPromptEditor == R_INVALID_ID)
+    {
+        return;
+    }
+    const auto defaults = m_configStore->defaults();
+    const auto settings =
+        defaults.value("settings", nlohmann::json::object());
+    const auto systemPrompt =
+        settings.value("llmSystemPrompt", std::string{});
+    const auto userPrompt = settings.value("llmUserPrompt", std::string{});
+    Rtext_editor_set_text(m_llmSystemPromptEditor, systemPrompt.c_str());
+    Rtext_editor_set_text(m_llmUserPromptEditor, userPrompt.c_str());
+    Rlabel_set_text(m_statusLabel, Rtr("settings.llm.prompts_reset"));
+}
+
+void SettingsPage::resetHotkeys()
+{
+    if (!m_configStore) {
+        return;
+    }
+    stopHotkeyRecord();
+    const auto defaults = m_configStore->defaults();
+    const auto settings =
+        defaults.value("settings", nlohmann::json::object());
+    const auto applyDefault = [&](Rid input, const char *key) {
+        if (input != R_INVALID_ID) {
+            const auto value = settings.value(key, std::string{});
+            Rtext_input_set_text(input, value.c_str());
+        }
+    };
+    applyDefault(m_triggerHotkeyInput, "triggerHotkey");
+    applyDefault(m_revisionHotkeyInput, "revisionHotkey");
+    applyDefault(m_modeHotkeyInput, "modeSwitchHotkey");
+    applyDefault(m_stopAsrHotkeyInput, "stopAsrHotkey");
+    applyDefault(m_stopLlmHotkeyInput, "stopLlmHotkey");
+    applyDefault(m_stopOcrLlmHotkeyInput, "stopOcrLlmHotkey");
+    Rlabel_set_text(m_statusLabel, Rtr("settings.mode.hotkeys_reset"));
 }
 
 void SettingsPage::saveSettings()

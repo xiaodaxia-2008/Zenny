@@ -63,6 +63,8 @@ private:
     void onLanguageSelected(int index);
     void updateOpacityLabel(float value);
     void updateTokenStatsLabel();
+    void resetLlmPrompts();
+    void resetHotkeys();
     void saveSettings();
 
     std::shared_ptr<core::ConfigStore> m_configStore;

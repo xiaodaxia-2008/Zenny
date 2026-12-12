@@ -8,7 +8,10 @@
 
   <Border Name="modeCard" Padding="18,16,18,16" CornerRadius="10">
     <VBox Spacing="10">
-      <Label Text="@settings.mode.section" TextSize="15"/>
+      <HBox Spacing="8">
+        <Label Text="@settings.mode.section" TextSize="15" Slot.Fill="1" Slot.VAlign="Center"/>
+        <Button Text="@settings.mode.hotkeys_reset_button" Style="Flat" OnClicked="settings.reset_hotkeys"/>
+      </HBox>
       <Separator/>
       <SettingRow Label="@settings.mode.work">
         <ComboBox Name="modeCombo" Slot.Fill="1"/>

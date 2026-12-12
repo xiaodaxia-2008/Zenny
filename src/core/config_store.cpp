@@ -100,6 +100,12 @@ nlohmann::json ConfigStore::document() const
     return m_config;
 }
 
+nlohmann::json ConfigStore::defaults() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_defaults;
+}
+
 std::expected<void, std::string>
 ConfigStore::updateLlmProvider(const LlmProviderUpdate &update)
 {

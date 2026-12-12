@@ -26,6 +26,7 @@ public:
     bool load(std::string &error);
     bool save(std::string &error);
     nlohmann::json document() const;
+    nlohmann::json defaults() const;
     bool replaceDocument(nlohmann::json document, std::string &error);
     std::expected<nlohmann::json, std::string>
     mergeDocument(const nlohmann::json &baseline,

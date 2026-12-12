@@ -1,10 +1,9 @@
 zenny (@PROJECT_VERSION@) unstable; urgency=medium
 
-  * Add GNOME and Wayland global shortcut integration.
-  * Improve AT-SPI text insertion and clipboard fallback behavior.
-  * Add persistent recording notifications and rounded Linux windows.
-  * Keep the application running when its window is closed.
-  * Fix single-instance activation and login-session lifecycle handling.
-  * Install a standard Linux application icon.
+  * Add actions to restore the built-in AI system and user prompts.
+  * Add an action to restore all configurable hotkeys.
+  * Change the default recording hotkey to Ctrl+Alt+Space.
+  * Leave selection revision and mode switching unbound by default.
+  * Fix rounded main-window corners after Wayland state synchronization.
 
- -- xiaodaxia <xiaozisheng2008@hotmail.com>  Sat, 12 Dec 2026 12:45:00 +0800
+ -- xiaodaxia <xiaozisheng2008@hotmail.com>  Sat, 12 Dec 2026 14:55:00 +0800

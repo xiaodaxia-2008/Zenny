@@ -9,7 +9,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
-project(Zenny VERSION 1.5.1 DESCRIPTION "Voice input method")
+project(Zenny VERSION 1.6.0 DESCRIPTION "Voice input method")
 
 option(ZENNY_BUILD_TESTS "Build tests" OFF)
 option(ZENNY_BUILD_CLI "Build headless CLI executable" OFF)

@@ -452,9 +452,18 @@ int main()
     const auto serviceStarted = serviceRuntime.start(std::move(serviceOptions));
     (void)serviceStarted;
 
+    // Wayland reports the initial toplevel state after the window is first
+    // configured. Reapply the shape once that state has settled; otherwise
+    // an early maximized-state reading can leave a normal window square.
+    int mainWindowShapeSyncFrames = 2;
     while (Rwait_frame(0.2)) {
         if (!instance.sessionAlive()) {
             break;
+        }
+        if (mainWindowShapeSyncFrames > 0 &&
+            --mainWindowShapeSyncFrames == 0)
+        {
+            zenny::gui::configureMainWindowShape(window);
         }
         std::string activationToken;
         if (instance.takeActivation(activationToken)) {

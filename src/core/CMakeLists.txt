@@ -154,7 +154,7 @@ if(ZENNY_CORE_PLATFORM)
 endif()
 
 if(ZENNY_CORE_PLATFORM STREQUAL "linux")
-    target_sources(zenny_core PRIVATE linux/accessibility_text.cpp linux/desktop_hotkey.cpp linux/kde_hotkey.cpp linux/portal_hotkey.cpp)
+    target_sources(zenny_core PRIVATE linux/accessibility_text.cpp linux/desktop_hotkey.cpp linux/kde_hotkey.cpp linux/portal_hotkey.cpp linux/gnome_shortcuts.cpp)
 endif()
 
 if(NOT ZENNY_CORE_PLATFORM STREQUAL "linux")

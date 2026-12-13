@@ -40,6 +40,7 @@
 #include <future>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -1099,6 +1100,48 @@ int zenny::core::runService(const ServiceOptions &options,
                 return std::unexpected(error.what());
             }
         };
+        // GNOME keeps its own copy of global shortcut bindings in the same
+        // store that GNOME Settings reads. A hotkey saved in Zenny is pushed
+        // there once, when it changes: no background polling of the desktop
+        // state, the app side is simply mirrored into the desktop.
+        const std::array<std::pair<const char *, const char *>, 6>
+            desktopBindingKeys{{
+                {"zenny_voice_toggle", "triggerHotkey"},
+                {"zenny_mode_switch", "modeSwitchHotkey"},
+                {"zenny_revision", "revisionHotkey"},
+                {"zenny_stop_asr", "stopAsrHotkey"},
+                {"zenny_stop_llm", "stopLlmHotkey"},
+                {"zenny_stop_ocr_llm", "stopOcrLlmHotkey"},
+            }};
+        std::map<std::string, std::string> desktopSyncedBindings;
+        {
+            const auto state = store.state();
+            for (const auto &[id, configKey] : desktopBindingKeys) {
+                const auto value = state.value(configKey, std::string{});
+                if (!value.empty()) {
+                    desktopSyncedBindings.emplace(id, value);
+                }
+            }
+        }
+        const auto syncDesktopBinding = [&](const std::string &id,
+                                            const std::string &shortcut) {
+            if (options.noHotkey || !hotkey ||
+                !hotkey->syncsDesktopBindings())
+            {
+                return;
+            }
+            const auto synced = desktopSyncedBindings.find(id);
+            if (synced != desktopSyncedBindings.end() &&
+                synced->second == shortcut)
+            {
+                return;
+            }
+            desktopSyncedBindings[id] = shortcut;
+            if (hotkey->setDesktopBinding(id, shortcut)) {
+                spdlog::info("[hotkey] Synced {} = {} to desktop", id,
+                             shortcut);
+            }
+        };
         auto refreshRevisionHotkey = [&] {
             if (options.noHotkey) {
                 return;
@@ -1155,6 +1198,9 @@ int zenny::core::runService(const ServiceOptions &options,
                 if (!registered) {
                     error = registered.error();
                 }
+                else {
+                    syncDesktopBinding("zenny_revision", shortcut);
+                }
             }
             if (!error.empty()) {
                 spdlog::error("revision hotkey: {}", error);
@@ -1200,6 +1246,9 @@ int zenny::core::runService(const ServiceOptions &options,
                 }, "zenny_mode_switch", "Switch recognition mode");
                 if (!registered) {
                     error = registered.error();
+                }
+                else {
+                    syncDesktopBinding("zenny_mode_switch", shortcut);
                 }
             }
             std::lock_guard lock(resultMutex);
@@ -1497,6 +1546,9 @@ int zenny::core::runService(const ServiceOptions &options,
                 if (!registered) {
                     error = registered.error();
                 }
+                else {
+                    syncDesktopBinding("zenny_voice_toggle", shortcut);
+                }
             }
             if (!error.empty()) {
                 spdlog::error("hotkey: {}", error);
@@ -1548,6 +1600,9 @@ int zenny::core::runService(const ServiceOptions &options,
                         }, slot.id, slot.description);
                     if (!registered) {
                         error = registered.error();
+                    }
+                    else {
+                        syncDesktopBinding(slot.id, shortcut);
                     }
                 }
                 if (!error.empty()) {

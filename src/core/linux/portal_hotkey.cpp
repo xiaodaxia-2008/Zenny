@@ -1,4 +1,5 @@
 #include "desktop_hotkey_backends.h"
+#include "gnome_shortcuts.h"
 
 #include <gio/gio.h>
 
@@ -25,6 +26,7 @@ constexpr char kPortalName[] = "org.freedesktop.portal.Desktop";
 constexpr char kPortalPath[] = "/org/freedesktop/portal/desktop";
 constexpr char kShortcutsInterface[] = "org.freedesktop.portal.GlobalShortcuts";
 constexpr char kRegistryInterface[] = "org.freedesktop.host.portal.Registry";
+constexpr char kAppId[] = "com.myshawn.zenny";
 
 void registerHostApplication(GDBusConnection *connection)
 {
@@ -33,7 +35,7 @@ void registerHostApplication(GDBusConnection *connection)
     GError *error = nullptr;
     GVariant *reply = g_dbus_connection_call_sync(
         connection, kPortalName, kPortalPath, kRegistryInterface, "Register",
-        g_variant_new("(s@a{sv})", "com.myshawn.zenny",
+        g_variant_new("(s@a{sv})", kAppId,
                       g_variant_builder_end(&options)),
         G_VARIANT_TYPE("()"), G_DBUS_CALL_FLAGS_NONE, 1000, nullptr, &error);
     if (reply) {
@@ -211,7 +213,30 @@ public:
                                  : startWorker();
     }
 
+    // GNOME keeps its own copy of global shortcut bindings in the same store
+    // that GNOME Settings edits, so a hotkey saved in the app can be pushed
+    // there and the system settings show the same keys.
+    bool syncsDesktopBindings() const
+    {
+        static const bool supported = GnomeShortcutStore::available();
+        return supported;
+    }
+
+    bool setDesktopBinding(const std::string &id, const std::string &shortcut)
+    {
+        return syncsDesktopBindings() && store().update(id, shortcut);
+    }
+
 private:
+    GnomeShortcutStore &store()
+    {
+        std::lock_guard lock(m_storeMutex);
+        if (!m_store) {
+            m_store = std::make_unique<GnomeShortcutStore>(kAppId);
+        }
+        return *m_store;
+    }
+
     struct Command
     {
         std::vector<PortalEntry> entries;
@@ -529,6 +554,8 @@ private:
     std::mutex m_commandMutex;
     std::condition_variable m_commandCondition;
     std::deque<std::unique_ptr<Command>> m_commands;
+    std::mutex m_storeMutex;
+    std::unique_ptr<GnomeShortcutStore> m_store;
 };
 
 PortalHotkeyManager &portalHotkeyManager()
@@ -565,6 +592,18 @@ public:
     std::expected<void, std::string> commit() override
     {
         return portalHotkeyManager().commit();
+    }
+
+    bool syncsDesktopBindings() const override
+    {
+        return portalHotkeyManager().syncsDesktopBindings();
+    }
+
+    bool setDesktopBinding(std::string_view id,
+                           const std::string &shortcut) override
+    {
+        return portalHotkeyManager().setDesktopBinding(std::string(id),
+                                                       shortcut);
     }
 
     void stop() override

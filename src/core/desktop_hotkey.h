@@ -21,6 +21,22 @@ public:
         return {};
     }
     virtual void stop() = 0;
+
+    // True when the desktop keeps its own copy of global shortcut bindings
+    // that the user can also edit outside the app (GNOME's global shortcut
+    // store). Hotkeys saved in the app are then pushed to that store so the
+    // system settings show the same keys.
+    virtual bool syncsDesktopBindings() const
+    {
+        return false;
+    }
+    // Replaces the desktop binding of an existing shortcut id. Returns false
+    // when the desktop does not know the id or cannot represent the shortcut.
+    virtual bool setDesktopBinding(std::string_view /*id*/,
+                                   const std::string & /*shortcut*/)
+    {
+        return false;
+    }
 };
 
 std::unique_ptr<DesktopHotkey> createDesktopHotkey();

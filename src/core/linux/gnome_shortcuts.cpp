@@ -201,9 +201,12 @@ bool GnomeShortcutStore::update(const std::string &shortcutId,
     if (!m_settings) {
         return false;
     }
-    const auto accelerator = toAccelerator(shortcut);
-    if (!accelerator) {
-        return false;
+    std::optional<std::string> accelerator;
+    if (!shortcut.empty()) {
+        accelerator = toAccelerator(shortcut);
+        if (!accelerator) {
+            return false;
+        }
     }
     auto *shortcuts = g_settings_get_value(m_settings, "shortcuts");
     if (!shortcuts) {
@@ -218,6 +221,13 @@ bool GnomeShortcutStore::update(const std::string &shortcutId,
     GVariant *properties = nullptr;
     while (g_variant_iter_next(&iter, "(&s@a{sv})", &id, &properties)) {
         if (shortcutId == id) {
+            if (shortcut.empty()) {
+                // The hotkey was cleared in the app: drop the store entry so
+                // GNOME Settings stops listing a binding nothing uses.
+                g_variant_unref(properties);
+                found = true;
+                continue;
+            }
             GVariantDict dict;
             g_variant_dict_init(&dict, properties);
             const char *items[] = {accelerator->c_str(), nullptr};

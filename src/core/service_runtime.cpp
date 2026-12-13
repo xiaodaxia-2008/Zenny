@@ -1160,11 +1160,13 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             else if (!shortcut.empty() && shortcut == store.triggerHotkey()) {
                 revisionHotkey->stop();
+                syncDesktopBinding("zenny_revision", {});
                 error = "selection revision hotkey conflicts with the voice "
                         "trigger";
             }
             else if (shortcut.empty()) {
                 revisionHotkey->stop();
+                syncDesktopBinding("zenny_revision", {});
             }
             else {
                 auto registered = revisionHotkey->start(shortcut, [&] {
@@ -1226,6 +1228,7 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             else if (shortcut.empty()) {
                 modeHotkey->stop();
+                syncDesktopBinding("zenny_mode_switch", {});
             }
             else {
                 auto registered = modeHotkey->start(shortcut, [&] {
@@ -1524,6 +1527,7 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             else if (shortcut.empty()) {
                 hotkey->stop();
+                syncDesktopBinding("zenny_voice_toggle", {});
             }
             else {
                 const auto registered =
@@ -1579,6 +1583,7 @@ int zenny::core::runService(const ServiceOptions &options,
                     if (slot.hotkey) {
                         slot.hotkey->stop();
                     }
+                    syncDesktopBinding(slot.id, {});
                 }
                 else if (!slot.hotkey) {
                     if (!shortcut.empty()) {
@@ -1588,6 +1593,7 @@ int zenny::core::runService(const ServiceOptions &options,
                 }
                 else if (shortcut.empty()) {
                     slot.hotkey->stop();
+                    syncDesktopBinding(slot.id, {});
                 }
                 else {
                     const std::string mode = slot.mode;

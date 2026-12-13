@@ -1,4 +1,5 @@
 #include "../selection_revision.h"
+#include "desktop_text_input_backends.h"
 #include "selection_revision_backends.h"
 
 #include <X11/Xatom.h>
@@ -10,6 +11,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <thread>
 
 namespace zenny::core
@@ -134,6 +136,65 @@ std::string trim(std::string text)
     const auto end = std::find_if_not(text.rbegin(), text.rend(), blank).base();
     return begin < end ? std::string(begin, end) : std::string{};
 }
+
+// Revises the active selection without AT-SPI: the selection is copied with
+// Ctrl+C, read back from the clipboard, revised, and pasted back over the
+// selection with Ctrl+V. Works in apps that do not expose their text through
+// the accessibility tree (and in non-editable views, where pasting simply
+// cannot replace anything).
+std::expected<void, std::string> reviseSelectionWithClipboard(
+    const std::function<
+        std::expected<std::string, std::string>(std::string_view)> &revise,
+    TextOutputOptions options)
+{
+    if (!revise) {
+        return std::unexpected("No revision handler");
+    }
+    const bool restore =
+        options.restoreClipboard && !options.copyToClipboard;
+    std::optional<std::string> previous;
+    if (restore) {
+        previous = snapshotWaylandClipboardText();
+    }
+    if (const auto copied = sendCopyShortcutWithWayland(); !copied) {
+        return copied;
+    }
+    // Let the app take clipboard ownership before reading it back.
+    std::this_thread::sleep_for(150ms);
+    const auto selected = readWaylandClipboardText();
+    if (!selected) {
+        return std::unexpected(selected.error());
+    }
+    if (trim(*selected).empty()) {
+        return std::unexpected("No selected text was copied to the clipboard");
+    }
+    auto revised = revise(*selected);
+    if (!revised) {
+        return std::unexpected(revised.error());
+    }
+    const auto text = trim(std::move(*revised));
+    if (text.empty() || text == *selected) {
+        return {};
+    }
+    if (const auto copied = copyTextWithWayland(text); !copied) {
+        return copied;
+    }
+    std::this_thread::sleep_for(60ms);
+    // Paste replaces the still-active selection in editable targets.
+    if (const auto pasted = sendPasteShortcutWithWayland(); !pasted) {
+        return pasted;
+    }
+    std::this_thread::sleep_for(350ms);
+    if (restore) {
+        if (previous && !previous->empty()) {
+            (void)copyTextWithWayland(*previous);
+        }
+        else {
+            (void)clearWaylandClipboard();
+        }
+    }
+    return {};
+}
 } // namespace
 
 std::expected<void, std::string> reviseActiveSelection(
@@ -145,7 +206,13 @@ std::expected<void, std::string> reviseActiveSelection(
         return std::unexpected("No revision handler");
     }
     if (waylandSession()) {
-        return reviseSelectionWithAtspi(revise, options);
+        bool revisionStarted = false;
+        auto atspiResult =
+            reviseSelectionWithAtspi(revise, options, &revisionStarted);
+        if (atspiResult || revisionStarted) {
+            return atspiResult;
+        }
+        return reviseSelectionWithClipboard(revise, options);
     }
     bool revisionStarted = false;
     auto atspiResult =

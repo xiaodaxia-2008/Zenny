@@ -92,7 +92,13 @@ void applyTheme(int index, Rid sidebarBorder, Rid headerBorder,
         Rborder_set_outline(border, 1.0f, br, bg, bb, ba * 0.65f);
     };
     styleChrome(sidebarBorder);
-    styleChrome(headerBorder);
+    if (headerBorder != R_INVALID_ID) {
+        // The header keeps only the window title and the caption buttons: no
+        // card background, outline, or rounding of its own.
+        Rborder_set_material(headerBorder, R_MATERIAL_SOLID);
+        Rborder_set_background(headerBorder, 0.0f, 0.0f, 0.0f, 0.0f);
+        Rborder_set_outline(headerBorder, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
 }
 
 void styleThemeCard(Rid border)

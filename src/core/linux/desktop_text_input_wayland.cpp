@@ -242,6 +242,32 @@ Result clearClipboard()
     return {};
 }
 
+Result sendCopyShortcutViaYdotool()
+{
+    if (!hasExecutable("ydotool")) {
+        return std::unexpected(
+            "ydotool is not installed (sudo apt install ydotool)");
+    }
+    // evdev: 29 = Left Ctrl, 46 = C.
+    auto out = runYdotoolKey({"29:1", "46:1", "46:0", "29:0"});
+    if (out.timedOut) {
+        return std::unexpected("ydotool timed out sending Ctrl+C");
+    }
+    if (out.exitCode != 0) {
+        std::string message = "ydotool failed to send Ctrl+C";
+        if (!out.captured.empty()) {
+            message += ": " + out.captured;
+        }
+        if (socketError(out.captured)) {
+            message += " (is ydotoold running? systemctl --user start "
+                       "ydotool; user must be in the 'input' group, then "
+                       "re-login)";
+        }
+        return std::unexpected(std::move(message));
+    }
+    return {};
+}
+
 Result sendPasteShortcutViaYdotool()
 {
     if (!hasExecutable("ydotool")) {
@@ -361,6 +387,46 @@ Result outputViaWlCopyYdotool(std::string_view text, TextOutputOptions options,
 Result outputTextWithWayland(std::string_view text, TextOutputOptions options)
 {
     return outputViaWlCopyYdotool(text, options, 0);
+}
+
+std::optional<std::string> snapshotWaylandClipboardText()
+{
+    return snapshotClipboard();
+}
+
+std::expected<std::string, std::string> readWaylandClipboardText()
+{
+    if (!hasExecutable("wl-paste")) {
+        return std::unexpected(
+            "wl-paste is not installed (sudo apt install wl-clipboard)");
+    }
+    auto out =
+        runCommand({"wl-paste", "--type", "text/plain", "--no-newline"}, {},
+                   2000, true);
+    if (out.timedOut) {
+        return std::unexpected("wl-paste timed out");
+    }
+    if (out.exitCode != 0) {
+        // An empty clipboard exits non-zero; that simply means nothing was
+        // copied and the caller reports that no selection was captured.
+        return std::string{};
+    }
+    return out.captured;
+}
+
+std::expected<void, std::string> sendCopyShortcutWithWayland()
+{
+    return sendCopyShortcutViaYdotool();
+}
+
+std::expected<void, std::string> sendPasteShortcutWithWayland()
+{
+    return sendPasteShortcutViaYdotool();
+}
+
+std::expected<void, std::string> clearWaylandClipboard()
+{
+    return clearClipboard();
 }
 
 Result copyTextWithWayland(std::string_view text)

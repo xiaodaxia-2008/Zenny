@@ -18,8 +18,9 @@ public:
     GnomeShortcutStore(const GnomeShortcutStore &) = delete;
     GnomeShortcutStore &operator=(const GnomeShortcutStore &) = delete;
 
-    // Replaces the binding of an already known shortcut id. Unknown ids are
-    // left alone so first-time binding keeps going through the portal dialog.
+    // Replaces the binding of an already known shortcut id; an empty shortcut
+    // removes the id from the store. Unknown ids are left alone so first-time
+    // binding keeps going through the portal dialog.
     // The running portal session picks the change up when the app re-binds
     // its shortcuts from this store.
     bool update(const std::string &shortcutId, const std::string &shortcut);

@@ -30,8 +30,9 @@ public:
     {
         return false;
     }
-    // Replaces the desktop binding of an existing shortcut id. Returns false
-    // when the desktop does not know the id or cannot represent the shortcut.
+    // Replaces the desktop binding of an existing shortcut id; an empty
+    // shortcut removes it. Returns false when the desktop does not know the id
+    // or cannot represent the shortcut.
     virtual bool setDesktopBinding(std::string_view /*id*/,
                                    const std::string & /*shortcut*/)
     {

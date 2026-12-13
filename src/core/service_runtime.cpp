@@ -18,6 +18,7 @@
 #include "core/recording_service.h"
 #include "core/screen_capture.h"
 #include "core/selection_revision.h"
+#include "core/socket_cloexec.h"
 #include "core/speaker_embedding.h"
 #include "core/system_tray.h"
 #include "core/text_filter.h"
@@ -262,6 +263,12 @@ int zenny::core::runService(const ServiceOptions &options,
         tcp::acceptor acceptor(context);
         const tcp::endpoint endpoint(address, options.port);
         acceptor.open(endpoint.protocol());
+        // Keep the listening socket out of spawned helpers (wl-copy and
+        // friends daemonize and would otherwise hold the port after exit).
+        setCloseOnExec(acceptor.native_handle());
+        // Reuse the port while previous connections sit in TIME_WAIT; without
+        // this a quick restart can fail to bind with "address already in use".
+        acceptor.set_option(boost::asio::socket_base::reuse_address(true));
         acceptor.bind(endpoint);
         acceptor.listen();
         const auto actualPort = acceptor.local_endpoint().port();
@@ -1661,6 +1668,7 @@ int zenny::core::runService(const ServiceOptions &options,
                 spdlog::error("accept failed: {}", acceptError.message());
                 break;
             }
+            setCloseOnExec(socket.native_handle());
             if (!requestSlots.try_acquire()) {
                 beast::error_code ignored;
                 socket.shutdown(tcp::socket::shutdown_both, ignored);

@@ -144,6 +144,7 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/core_file_replace.cpp
         ${ZENNY_CORE_PLATFORM}/executable_path.cpp
         ${ZENNY_CORE_PLATFORM}/audio_process.cpp
+        ${ZENNY_CORE_PLATFORM}/socket_cloexec.cpp
         ${ZENNY_CORE_PLATFORM}/selection_revision.cpp
         ${ZENNY_CORE_PLATFORM}/headless_hotkey.cpp
         ${ZENNY_CORE_PLATFORM}/system_tray.cpp

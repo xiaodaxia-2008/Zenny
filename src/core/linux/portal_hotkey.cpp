@@ -208,7 +208,15 @@ public:
             return {};
         }
         m_dirty = false;
-        stopWorker();
+        const bool hadSession = stopWorker();
+        if (hadSession) {
+            // The desktop releases the closed session's accelerators
+            // asynchronously. Binding the fresh session immediately can race
+            // that release and Mutter then refuses the grabs of keys that did
+            // not change, leaving them dead until the next restart. Give the
+            // desktop a moment to finish the release first.
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        }
         return m_entries.empty() ? std::expected<void, std::string>{}
                                  : startWorker();
     }
@@ -376,13 +384,15 @@ private:
         return completed.get();
     }
 
-    void stopWorker()
+    bool stopWorker()
     {
+        const bool hadSession = !m_session.empty();
         m_running = false;
         m_commandCondition.notify_one();
         if (m_thread.joinable()) {
             m_thread.join();
         }
+        return hadSession;
     }
 
     std::expected<void, std::string>

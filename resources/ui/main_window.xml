@@ -1,7 +1,7 @@
 <Window Title="Zenny" Width="1040" Height="700" CustomHeader="true" Transparent="true" ClearColor="#00000000">
-  <Border Name="windowSurface" Padding="0" CornerRadius="12" Clip="true">
+  <Border Name="windowSurface" Padding="0" CornerRadius="0" Clip="true">
     <VBox Spacing="0">
-      <Border Name="headerBorder" Padding="0,0,0,0" CornerRadius="12,12,0,0">
+      <Border Name="headerBorder" Padding="0,0,0,0" CornerRadius="0">
       <HeaderBar Name="mainHeaderBar"/>
       </Border>
       <HBox Spacing="8" Slot.Fill="1" Slot.Padding="8,8,8,8">

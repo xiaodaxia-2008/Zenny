@@ -31,14 +31,6 @@ cmake_install.cmake
 compile_commands.json
 install_manifest.txt
 
-# Qt generated files
-*.qrc.depends
-*.qmlc
-*.jsc
-moc_*.cpp
-qrc_*.cpp
-ui_*.h
-
 # IDE and editor files
 .vs/
 .vscode/

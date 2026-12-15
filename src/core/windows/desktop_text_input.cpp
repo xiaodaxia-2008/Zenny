@@ -258,25 +258,42 @@ std::expected<void, std::string> typeTextToActiveWindow(std::string_view utf8)
     if (context) {
         ImmSetOpenStatus(context, FALSE);
     }
+    // The whole text goes in a few SendInput calls instead of one per
+    // character: the events keep their order in the input stream, and no
+    // artificial delay is added between them.
+    constexpr std::size_t kBatchUnits = 1024;
+    std::vector<INPUT> inputs;
+    inputs.reserve(kBatchUnits * 2);
     DWORD failure = 0;
     bool failed = false;
-    for (const wchar_t unit : text) {
-        if (!unit) {
+    for (std::size_t start = 0; start < text.size() && !failed;
+         start += kBatchUnits)
+    {
+        const std::size_t remaining = text.size() - start;
+        const std::size_t count =
+            remaining < kBatchUnits ? remaining : kBatchUnits;
+        inputs.clear();
+        for (std::size_t i = start; i < start + count; ++i) {
+            const wchar_t unit = text[i];
+            if (!unit) {
+                continue;
+            }
+            INPUT down{};
+            down.type = INPUT_KEYBOARD;
+            down.ki.wScan = static_cast<WORD>(unit);
+            down.ki.dwFlags = KEYEVENTF_UNICODE;
+            INPUT up = down;
+            up.ki.dwFlags |= KEYEVENTF_KEYUP;
+            inputs.push_back(down);
+            inputs.push_back(up);
+        }
+        if (inputs.empty()) {
             continue;
         }
-        INPUT inputs[2]{};
-        inputs[0].type = INPUT_KEYBOARD;
-        inputs[0].ki.wScan = static_cast<WORD>(unit);
-        inputs[0].ki.dwFlags = KEYEVENTF_UNICODE;
-        inputs[1] = inputs[0];
-        inputs[1].ki.dwFlags |= KEYEVENTF_KEYUP;
-        if (SendInput(2, inputs, sizeof(INPUT)) != 2) {
+        const auto requested = static_cast<UINT>(inputs.size());
+        if (SendInput(requested, inputs.data(), sizeof(INPUT)) != requested) {
             failed = true;
             failure = GetLastError();
-            break;
-        }
-        if (unit < 0xD800 || unit > 0xDBFF) {
-            Sleep(unit < 0x80 ? 15 : 3);
         }
     }
     if (context) {
@@ -363,17 +380,29 @@ std::expected<void, std::string> sendBackspaces(std::size_t count)
     if (!waitForModifiers()) {
         return std::unexpected("shortcut modifiers remain pressed");
     }
-    for (std::size_t i = 0; i < count; ++i) {
-        INPUT keys[2]{};
-        keys[0].type = keys[1].type = INPUT_KEYBOARD;
-        keys[0].ki.wVk = keys[1].ki.wVk = VK_BACK;
-        keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
-        if (SendInput(2, keys, sizeof(INPUT)) != 2) {
+    // The deletions go in batches, as the text does: each pair of events is
+    // one key press the target window handles in order.
+    constexpr std::size_t kBatchPresses = 1024;
+    std::vector<INPUT> inputs;
+    inputs.reserve(kBatchPresses * 2);
+    for (std::size_t start = 0; start < count; start += kBatchPresses) {
+        const std::size_t remaining = count - start;
+        const std::size_t batch =
+            remaining < kBatchPresses ? remaining : kBatchPresses;
+        inputs.clear();
+        for (std::size_t i = 0; i < batch; ++i) {
+            INPUT down{};
+            down.type = INPUT_KEYBOARD;
+            down.ki.wVk = VK_BACK;
+            INPUT up = down;
+            up.ki.dwFlags = KEYEVENTF_KEYUP;
+            inputs.push_back(down);
+            inputs.push_back(up);
+        }
+        const auto requested = static_cast<UINT>(inputs.size());
+        if (SendInput(requested, inputs.data(), sizeof(INPUT)) != requested) {
             return std::unexpected("backspace input failed: " +
                                    std::to_string(GetLastError()));
-        }
-        if (i + 1 < count) {
-            Sleep(2);
         }
     }
     // Give the target window time to process deletions before inserting text.

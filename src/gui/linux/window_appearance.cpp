@@ -148,4 +148,11 @@ void configureMainWindowShape(Rid window)
         watchTimer = Rtimer_create(0.25, R_TRUE, watchShapeState, &watch);
     }
 }
+
+int systemPrefersDark()
+{
+    // X11 and Wayland report no global dark mode: it is a setting of the
+    // toolkit's theme, which Raven does not read.
+    return -1;
+}
 } // namespace zenny::gui

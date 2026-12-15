@@ -219,8 +219,12 @@ int main()
     Rlocale_load_csv("i18n/strings.csv");
 
     const auto themePrefsPath = zenny::core::appDataDir() / "gui_theme.txt";
-    const int initialThemeIndex =
+    const int savedThemeIndex =
         zenny::gui::loadSavedThemeIndex(themePrefsPath);
+    // With no saved choice (or a Liquid Glass one), the Liquid Glass variant
+    // matches the dark or light mode of the system.
+    const int initialThemeIndex = zenny::gui::resolveStartupTheme(
+        savedThemeIndex, zenny::gui::systemPrefersDark());
     zenny::gui::applyTheme(initialThemeIndex);
 
     const auto root = detectAppRoot();

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 namespace zenny::gui
 {
@@ -32,7 +33,7 @@ int loadSavedThemeIndex(const std::filesystem::path &prefsPath)
 {
     std::ifstream in(prefsPath);
     if (!in.is_open()) {
-        return 0; // Default to Raven Glass Dark
+        return -1;
     }
     std::string id;
     std::getline(in, id);
@@ -42,7 +43,29 @@ int loadSavedThemeIndex(const std::filesystem::path &prefsPath)
             return i;
         }
     }
-    return 0;
+    return -1;
+}
+
+int resolveStartupTheme(int savedIndex, int systemDark)
+{
+    const auto &presets = themePresets();
+    const bool valid = savedIndex >= 0 &&
+                       savedIndex < static_cast<int>(presets.size());
+    // No choice yet, or the Liquid Glass family: its dark or light variant
+    // follows the system mode when the platform tells it.
+    const bool liquidGlass =
+        !valid || std::string_view(presets[static_cast<size_t>(savedIndex)].id)
+                       .starts_with("liquid_glass");
+    if (liquidGlass && systemDark >= 0) {
+        const std::string_view wanted =
+            systemDark ? "liquid_glass_dark" : "liquid_glass_light";
+        for (int i = 0; i < static_cast<int>(presets.size()); ++i) {
+            if (wanted == presets[static_cast<size_t>(i)].id) {
+                return i;
+            }
+        }
+    }
+    return valid ? savedIndex : 0; // Default to Raven Glass Dark
 }
 
 void saveThemeIndex(const std::filesystem::path &prefsPath, int index)

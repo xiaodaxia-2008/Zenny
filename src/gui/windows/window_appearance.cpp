@@ -39,4 +39,19 @@ void configureMainWindowShape(Rid window)
     (void)DwmSetWindowAttribute(reinterpret_cast<HWND>(native.window),
                                 kBorderColorAttribute, &color, sizeof(color));
 }
+
+int systemPrefersDark()
+{
+    // The personalization setting apps follow: 1 is light, 0 is dark.
+    DWORD light = 1;
+    DWORD size = sizeof(light);
+    const LSTATUS status = RegGetValueW(
+        HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
+    if (status != ERROR_SUCCESS) {
+        return -1;
+    }
+    return light == 0 ? 1 : 0;
+}
 } // namespace zenny::gui

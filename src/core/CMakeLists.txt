@@ -2,7 +2,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 find_package(utf8proc CONFIG REQUIRED)
 find_package(cpr CONFIG REQUIRED)
 find_package(OpenSSL REQUIRED)
-find_package(Boost REQUIRED COMPONENTS system)
+find_package(Boost REQUIRED COMPONENTS process system)
 find_package(Leptonica CONFIG REQUIRED)
 find_package(LibArchive REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
@@ -97,10 +97,14 @@ add_library(zenny_core STATIC
     tts_service.cpp
     wake_word_service.cpp
     speaker_embedding.cpp
-    miniaudio_capture.cpp)
+    miniaudio_capture.cpp
+    executable_path.cpp
+    audio_process.cpp)
 set_source_files_properties(llm_service.cpp
     PROPERTIES COMPILE_DEFINITIONS NOMINMAX)
 
+target_compile_definitions(zenny_core PRIVATE
+    ZENNY_CORE_VERSION="${PROJECT_VERSION}")
 target_include_directories(zenny_core PUBLIC "${ZENNY_SRC_DIR}")
 target_include_directories(zenny_core PRIVATE "${MINIAUDIO_INCLUDE_DIRS}"
     "${CMAKE_CURRENT_BINARY_DIR}/generated"
@@ -108,7 +112,7 @@ target_include_directories(zenny_core PRIVATE "${MINIAUDIO_INCLUDE_DIRS}"
     "${agent_sdk_cpp_SOURCE_DIR}"
     "${CMAKE_BINARY_DIR}/third_parties/agent-sdk-cpp/include")
 target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
-    OpenSSL::SSL OpenSSL::Crypto Boost::system sherpa-onnx-c-api leptonica
+    OpenSSL::SSL OpenSSL::Crypto Boost::process Boost::system sherpa-onnx-c-api leptonica
     Clipper2::Clipper2 unofficial::sqlite3::sqlite3 LibArchive::LibArchive
     utf8proc::utf8proc spdlog::spdlog)
 
@@ -142,8 +146,6 @@ if(ZENNY_CORE_PLATFORM)
     target_sources(zenny_core PRIVATE
         ${ZENNY_CORE_PLATFORM}/app_data_dir.cpp
         ${ZENNY_CORE_PLATFORM}/core_file_replace.cpp
-        ${ZENNY_CORE_PLATFORM}/executable_path.cpp
-        ${ZENNY_CORE_PLATFORM}/audio_process.cpp
         ${ZENNY_CORE_PLATFORM}/socket_cloexec.cpp
         ${ZENNY_CORE_PLATFORM}/selection_revision.cpp
         ${ZENNY_CORE_PLATFORM}/headless_hotkey.cpp

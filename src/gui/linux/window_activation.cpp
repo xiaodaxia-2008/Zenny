@@ -22,9 +22,9 @@ void registryGlobal(void *data, wl_registry *registry, uint32_t name,
 {
     auto &state = *static_cast<ActivationRegistry *>(data);
     if (std::strcmp(interface, xdg_activation_v1_interface.name) == 0) {
-        state.activation = static_cast<xdg_activation_v1 *>(wl_registry_bind(
-            registry, name, &xdg_activation_v1_interface,
-            std::min(version, 1U)));
+        state.activation = static_cast<xdg_activation_v1 *>(
+            wl_registry_bind(registry, name, &xdg_activation_v1_interface,
+                             std::min(version, 1U)));
     }
 }
 
@@ -71,5 +71,10 @@ void activateWindow(Rid window, std::string_view token)
         xdg_activation_v1_destroy(state.activation);
     }
     wl_registry_destroy(registry);
+}
+
+void allowActivationForwarding()
+{
+    // The activation token carries the right to the front: nothing to grant.
 }
 } // namespace zenny::gui

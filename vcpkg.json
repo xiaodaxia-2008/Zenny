@@ -10,6 +10,8 @@
     "boost-pfr",
     "boost-asio",
     "boost-beast",
+    "boost-dll",
+    "boost-process",
     "boost-system",
     "cli11",
     "utf8proc",

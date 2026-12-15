@@ -10,10 +10,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <nlohmann/json.hpp>
+#include <random>
 #include <spdlog/spdlog.h>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
@@ -407,6 +410,36 @@ std::string summarizeToolResult(const std::string &toolName,
     }
     return {};
 }
+
+// One per run: OpenCode routes a conversation and its prompt cache by it.
+const std::string &clientSessionId()
+{
+    static const std::string id = [] {
+        std::random_device random;
+        constexpr char kHex[] = "0123456789abcdef";
+        std::string value{"ses_"};
+        for (int i = 0; i < 16; ++i) {
+            const unsigned int byte = random() & 0xFFu;
+            value += kHex[byte >> 4];
+            value += kHex[byte & 0xF];
+        }
+        return value;
+    }();
+    return id;
+}
+
+// What the providers ask of clients beyond the protocol: a name of our own,
+// and for OpenCode a stable session with every request
+// (https://opencode.ai/docs/console/go/).
+std::map<std::string, std::string> providerHeaders(const std::string &endpoint)
+{
+    std::map<std::string, std::string> headers;
+    headers["User-Agent"] = "Zenny/" ZENNY_CORE_VERSION;
+    if (endpoint.find("opencode.ai") != std::string::npos) {
+        headers["x-opencode-session"] = clientSessionId();
+    }
+    return headers;
+}
 } // namespace
 
 std::expected<ChatResult, std::string>
@@ -444,6 +477,7 @@ chat(HttpClient &http, const LlmConfig &config,
     try {
         agent_sdk::AgentOptions options;
         options.base_url = config.endpoint;
+        options.extra_headers = providerHeaders(config.endpoint);
         options.http.read_timeout = std::chrono::seconds(60);
         if (config.managedLocalService) {
             options.extra_body["chat_template_kwargs"] = {
@@ -700,6 +734,9 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
         request.body = payload.dump();
         request.timeout = std::chrono::seconds(60);
         request.headers["Content-Type"] = "application/json";
+        for (const auto &[name, value] : providerHeaders(config.endpoint)) {
+            request.headers[name] = value;
+        }
         const auto &key = config.apiKey;
         if (!key.empty()) {
             request.headers["Authorization"] = "Bearer " + key;

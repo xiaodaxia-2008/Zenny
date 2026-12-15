@@ -83,19 +83,20 @@ add_executable(Zenny
     tray_controller.cpp
     theme_manager.cpp
     onboarding_dialog.cpp
+    single_instance.cpp
     window_appearance.cpp
 )
 if(WIN32)
-    target_sources(Zenny PRIVATE windows/clipboard.cpp windows/window_appearance.cpp windows/single_instance.cpp windows/window_activation.cpp)
+    target_sources(Zenny PRIVATE windows/clipboard.cpp windows/window_appearance.cpp windows/session_alive.cpp windows/window_activation.cpp)
 elseif(APPLE)
-    target_sources(Zenny PRIVATE macos/clipboard.cpp macos/window_appearance.cpp macos/single_instance.cpp macos/window_activation.cpp)
+    target_sources(Zenny PRIVATE macos/clipboard.cpp macos/window_appearance.cpp macos/session_alive.cpp macos/window_activation.cpp)
 elseif(UNIX)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
     target_sources(Zenny PRIVATE
         linux/clipboard.cpp
         linux/window_appearance.cpp
-        linux/single_instance.cpp
+        linux/session_alive.cpp
         linux/window_activation.cpp
         linux/xdg-activation-v1-protocol.c
     )

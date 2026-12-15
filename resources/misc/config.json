@@ -260,14 +260,14 @@
     "opencode-go": {
       "id": "opencode-go",
       "name": "OpenCode Go",
-      "endpoint": "https://opencode.ai/zen/go/v1/chat/completions",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1/chat/completions",
       "currentModel": "",
       "models": {}
     },
     "opencode-zen": {
       "id": "opencode-zen",
       "name": "OpenCode Zen",
-      "endpoint": "https://opencode.ai/zen/v1/chat/completions",
+      "endpoint": "https://opencode.ai/inference/openai/v1/chat/completions",
       "currentModel": "",
       "models": {}
     },

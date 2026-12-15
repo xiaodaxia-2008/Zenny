@@ -5,6 +5,7 @@
 #include <fstream>
 #include <optional>
 #include <set>
+#include <utility>
 
 namespace zenny::core
 {
@@ -52,6 +53,38 @@ std::expected<OptionalJson, std::string> mergeValue(const OptionalJson &base,
     }
     return std::unexpected("configuration conflict at " + path);
 }
+
+// Endpoints that moved: the old addresses still answer, the new ones are the
+// ones to use (https://opencode.ai/docs/console/harnesses/).
+constexpr std::pair<const char *, const char *> kMovedEndpoints[] = {
+    {"https://opencode.ai/zen/go/v1/chat/completions",
+     "https://opencode.ai/inference/go/openai/v1/chat/completions"},
+    {"https://opencode.ai/zen/v1/chat/completions",
+     "https://opencode.ai/inference/openai/v1/chat/completions"},
+};
+
+// Saved settings keep the address they were written with: follow the move.
+void migrateMovedEndpoints(nlohmann::json &config)
+{
+    const auto providers = config.find("llmPresets");
+    if (providers == config.end() || !providers->is_object()) {
+        return;
+    }
+    for (auto &provider : providers->items()) {
+        if (!provider.value().is_object()) {
+            continue;
+        }
+        const auto endpoint = provider.value().find("endpoint");
+        if (endpoint == provider.value().end() || !endpoint->is_string()) {
+            continue;
+        }
+        for (const auto &[from, to] : kMovedEndpoints) {
+            if (endpoint->get<std::string>() == from) {
+                *endpoint = to;
+            }
+        }
+    }
+}
 } // namespace
 
 ConfigStore::ConfigStore(std::filesystem::path defaultsPath,
@@ -86,6 +119,7 @@ bool ConfigStore::load(std::string &error)
             user >> value;
             m_config.merge_patch(value);
         }
+        migrateMovedEndpoints(m_config);
         return true;
     }
     catch (const std::exception &e) {

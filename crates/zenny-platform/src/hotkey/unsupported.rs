@@ -10,6 +10,9 @@ impl HotkeyListener {
     ) -> Result<Self, String> {
         Err("global hotkeys are not supported on this platform yet".to_owned())
     }
+
+    /// No-op: this platform has no hotkey implementation yet.
+    pub fn simulate_press(&self) {}
 }
 
 /// Parses a shortcut string.

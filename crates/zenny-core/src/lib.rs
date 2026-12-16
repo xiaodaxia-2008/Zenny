@@ -5,6 +5,7 @@
 //! side by side while the existing black-box tests keep passing.
 
 pub mod archive;
+pub mod asr;
 pub mod audio;
 pub mod cancel;
 pub mod config;

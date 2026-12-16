@@ -5,6 +5,7 @@
 //! startup path shared by the CLI and, later, the desktop shell:
 //! configuration resolution, history database, listener and shutdown.
 
+pub mod asr_cache;
 pub mod history;
 mod router;
 
@@ -16,6 +17,7 @@ use serde_json::Value;
 use zenny_platform::app_data_dir;
 
 use crate::config::{ConfigStore, DEFAULT_CONFIG_JSON};
+use asr_cache::AsrCache;
 use history::RecognitionHistory;
 use router::{ServiceState, build_router};
 
@@ -104,6 +106,7 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
     let state = ServiceState::new(
         store,
         Arc::new(Mutex::new(history)),
+        Arc::new(AsrCache::default()),
         Arc::new(options),
         port,
     );
@@ -125,6 +128,25 @@ fn resolve_config_path(options: &ServiceOptions) -> PathBuf {
             app_data_dir().join("config.json")
         }
     })
+}
+
+/// Model directory: the configured models root, falling back to the per-user
+/// data directory when the model was downloaded there.
+pub(crate) fn resolve_model_dir(options: &ServiceOptions, name: &str) -> PathBuf {
+    let primary = options
+        .models_dir
+        .clone()
+        .unwrap_or_else(|| options.root.join("models"))
+        .join(name);
+    if primary.is_dir() {
+        primary
+    } else {
+        options
+            .fallback_models_dir
+            .clone()
+            .unwrap_or_else(|| app_data_dir().join("models"))
+            .join(name)
+    }
 }
 
 fn open_store(options: &ServiceOptions, config_path: &Path) -> Result<ConfigStore, String> {

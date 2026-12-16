@@ -10,8 +10,12 @@
 //! `/api/diarize`, `/v1/audio/*`, `/v1/ocr` and model installation. They answer
 //! `404 not found` until their phase lands.
 
+//! Not ported yet (they need OCR, recording or the Melo TTS engine):
+//! `/api/recording*`, `/api/ocr*`, `/api/ocr/context`, `/api/diarize`,
+//! `/v1/ocr`, `/v1/images/ocr` and the multipart `/v1/audio/transcriptions`.
+//! They answer `404 not found` until their phase lands.
+
 use std::net::IpAddr;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -25,7 +29,9 @@ use serde_json::{Value, json};
 use zenny_platform::app_data_dir;
 
 use super::ServiceOptions;
+use super::asr_cache::AsrCache;
 use super::history::RecognitionHistory;
+use super::resolve_model_dir;
 use crate::config::{ConfigStore, LlmProviderUpdate};
 use crate::llm::{ChatMessage, LlmClient, LlmConfig};
 use crate::model_installer::{ModelInstallRequest, ModelInstaller};
@@ -37,6 +43,7 @@ pub(super) struct ServiceState {
     history: Arc<Mutex<RecognitionHistory>>,
     llm: LlmClient,
     installer: ModelInstaller,
+    asr: Arc<AsrCache>,
     options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
     allowed_host: String,
@@ -48,6 +55,7 @@ impl ServiceState {
     pub(super) fn new(
         store: Arc<ConfigStore>,
         history: Arc<Mutex<RecognitionHistory>>,
+        asr: Arc<AsrCache>,
         options: Arc<ServiceOptions>,
         port: u16,
     ) -> Self {
@@ -64,6 +72,7 @@ impl ServiceState {
             history,
             llm: LlmClient::new(),
             installer: ModelInstaller::default(),
+            asr,
             options,
             allowed_host: host,
             allowed_localhost: format!("localhost:{port}"),
@@ -95,6 +104,7 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/api/chat", post(chat))
         .route("/api/polish", post(polish))
         .route("/api/speech", post(speech))
+        .route("/api/transcribe", post(transcribe))
         .route("/v1/audio/speech", post(openai_speech))
         .route("/api/config", get(app_state).post(config_post))
         .route("/api/config/reset", post(config_reset))
@@ -253,7 +263,7 @@ async fn options(State(state): State<ServiceState>) -> Response {
     if let Some(presets) = document.get("asrPresets").and_then(Value::as_object) {
         for (id, preset) in presets {
             let directory = resolve_model_dir(
-                &state,
+                &state.options,
                 preset
                     .get("modelDirName")
                     .and_then(Value::as_str)
@@ -919,6 +929,54 @@ fn filter_context_text(text: &str, english_only: bool) -> String {
     text.to_owned()
 }
 
+// --- ASR ------------------------------------------------------------------
+
+async fn transcribe(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let content_type = header_text(&headers, header::CONTENT_TYPE);
+    if !content_type.starts_with("audio/")
+        && content_type != "application/octet-stream"
+        && content_type != "video/mp4"
+    {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "an audio content type is required"}),
+        );
+    }
+    let worker = state.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        let text = worker
+            .asr
+            .transcribe_audio(&worker.store, &worker.options, &body)?;
+        if !text.is_empty() {
+            let history = worker
+                .history
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _ = history.add(
+                &text,
+                &crate::time::format_utc(std::time::SystemTime::now()),
+            );
+        }
+        Ok::<String, String>(text)
+    })
+    .await;
+    match outcome {
+        Ok(Ok(text)) => json_response(StatusCode::OK, json!({"success": true, "text": text})),
+        Ok(Err(error)) => json_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"success": false, "message": error}),
+        ),
+        Err(error) => json_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"success": false, "message": error.to_string()}),
+        ),
+    }
+}
+
 // --- TTS ------------------------------------------------------------------
 
 async fn speech(State(state): State<ServiceState>, headers: HeaderMap, body: Bytes) -> Response {
@@ -1087,25 +1145,6 @@ fn binary_response(content_type: &'static str, body: Vec<u8>) -> Response {
 
 // --- shared helpers -------------------------------------------------------
 
-fn resolve_model_dir(state: &ServiceState, name: &str) -> PathBuf {
-    let primary = state
-        .options
-        .models_dir
-        .clone()
-        .unwrap_or_else(|| state.options.root.join("models"))
-        .join(name);
-    if primary.is_dir() {
-        primary
-    } else {
-        state
-            .options
-            .fallback_models_dir
-            .clone()
-            .unwrap_or_else(|| app_data_dir().join("models"))
-            .join(name)
-    }
-}
-
 fn is_json_content_type(headers: &HeaderMap) -> bool {
     let Some(value) = headers
         .get(header::CONTENT_TYPE)
@@ -1183,6 +1222,7 @@ mod tests {
     use super::{ServiceState, build_router};
     use crate::config::ConfigStore;
     use crate::service::ServiceOptions;
+    use crate::service::asr_cache::AsrCache;
     use crate::service::history::RecognitionHistory;
 
     struct Reply {
@@ -1199,6 +1239,7 @@ mod tests {
         let state = ServiceState::new(
             std::sync::Arc::new(store),
             std::sync::Arc::new(std::sync::Mutex::new(history)),
+            std::sync::Arc::new(AsrCache::default()),
             std::sync::Arc::new(options),
             8767,
         );
@@ -1632,6 +1673,49 @@ mod tests {
         .await;
         assert_eq!(unknown.status, axum::http::StatusCode::BAD_REQUEST);
         assert_eq!(unknown.body["message"], "unknown ASR provider");
+    }
+
+    #[tokio::test]
+    async fn transcribe_requires_an_audio_content_type() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let reply = call(&router, axum::http::Method::POST, "/api/transcribe", None).await;
+        assert_eq!(reply.status, axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(reply.body["message"], "an audio content type is required");
+    }
+
+    #[tokio::test]
+    async fn transcribe_reports_a_missing_model() {
+        let models = TempDir::new().unwrap();
+        let options = ServiceOptions {
+            fallback_models_dir: Some(models.path().join("models")),
+            ..Default::default()
+        };
+        let (state, _dir) = state_with(
+            serde_json::json!({
+                "settings": {"asrProviderId": "asr"},
+                "asrPresets": {"asr": {
+                    "type": "SenseVoice",
+                    "modelDirName": "missing-model",
+                    "files": {"senseVoiceModelFile": "model.onnx", "tokensFile": "tokens.txt"}
+                }}
+            }),
+            options,
+        );
+        let router = build_router(state);
+        let wav = crate::audio::encode_pcm16_wav(&[0u8; 320], 16_000, 1).unwrap();
+        let request = Request::builder()
+            .method(axum::http::Method::POST)
+            .uri("/api/transcribe")
+            .header("host", "127.0.0.1:8767")
+            .header("content-type", "audio/wav")
+            .body(Body::from(wav))
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::SERVICE_UNAVAILABLE
+        );
     }
 
     #[tokio::test]

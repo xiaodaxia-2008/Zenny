@@ -5251,6 +5251,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+ "tempfile",
  "zenny-core",
  "zenny-platform",
 ]

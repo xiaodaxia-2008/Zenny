@@ -6,53 +6,434 @@
     <title>Zenny</title>
     <style>
       :root {
-        color-scheme: light dark;
+        color-scheme: dark;
         font-family: "Segoe UI", system-ui, sans-serif;
+        --panel: #2d2d30;
+        --border: #52525a;
+        --muted: #9a9aa3;
+        --accent: #6ea8fe;
+      }
+      * {
+        box-sizing: border-box;
       }
       body {
         margin: 0;
-        padding: 2rem;
         background: #1e1e20;
         color: #e8e8ec;
       }
-      h1 {
-        font-size: 1.4rem;
-        margin: 0 0 0.5rem;
+      header {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.75rem 1.25rem;
+        border-bottom: 1px solid var(--border);
       }
-      .meta {
-        color: #9a9aa3;
-        font-size: 0.85rem;
-        margin-bottom: 1.5rem;
+      header h1 {
+        font-size: 1.05rem;
+        margin: 0;
+        font-weight: 600;
       }
-      pre {
-        background: #2d2d30;
-        border: 1px solid #52525a;
+      .tabs {
+        display: flex;
+        gap: 0.25rem;
+      }
+      .tabs button {
+        background: transparent;
+        border: 1px solid transparent;
+        color: var(--muted);
+        padding: 0.4rem 0.9rem;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 0.9rem;
+      }
+      .tabs button.active {
+        color: #fff;
+        background: var(--panel);
+        border-color: var(--border);
+      }
+      main {
+        padding: 1.25rem;
+        max-width: 900px;
+      }
+      section {
+        display: none;
+      }
+      section.active {
+        display: block;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 0.9rem 1.1rem;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      input,
+      select,
+      textarea {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: #e8e8ec;
+        padding: 0.45rem 0.6rem;
+        font: inherit;
+        font-size: 0.86rem;
+      }
+      textarea {
+        min-height: 5rem;
+        resize: vertical;
+      }
+      .wide {
+        grid-column: 1 / -1;
+      }
+      .check {
+        flex-direction: row;
+        align-items: center;
+        gap: 0.5rem;
+        color: #e8e8ec;
+        font-size: 0.86rem;
+      }
+      .check input {
+        width: auto;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-top: 1.1rem;
+      }
+      button.primary {
+        background: var(--accent);
+        border: none;
+        color: #10131a;
+        font-weight: 600;
+        padding: 0.5rem 1.1rem;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      button.ghost {
+        background: transparent;
+        border: 1px solid var(--border);
+        color: #e8e8ec;
+        padding: 0.45rem 0.9rem;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      button.danger {
+        color: #ff8a8a;
+        border-color: #6b3a3a;
+      }
+      .status {
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      .status.error {
+        color: #ff8a8a;
+      }
+      .history {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin-top: 1rem;
+      }
+      .entry {
+        display: flex;
+        gap: 0.75rem;
+        align-items: flex-start;
+        justify-content: space-between;
+        background: var(--panel);
+        border: 1px solid var(--border);
         border-radius: 10px;
-        padding: 1rem;
-        overflow: auto;
-        font-size: 0.8rem;
-        line-height: 1.4;
+        padding: 0.7rem 0.85rem;
+      }
+      .entry .text {
+        white-space: pre-wrap;
+        word-break: break-word;
+        font-size: 0.88rem;
+      }
+      .entry .meta {
+        color: var(--muted);
+        font-size: 0.72rem;
+        margin-top: 0.25rem;
+      }
+      .entry button {
+        background: transparent;
+        border: none;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 0.9rem;
+      }
+      .search {
+        display: flex;
+        gap: 0.5rem;
+        margin-top: 0.5rem;
+      }
+      .search input {
+        flex: 1;
+      }
+      .empty {
+        color: var(--muted);
+        font-size: 0.85rem;
+        padding: 1rem 0;
       }
     </style>
   </head>
   <body>
-    <h1>Zenny</h1>
-    <div class="meta" id="meta">loading…</div>
-    <pre id="state">–</pre>
+    <header>
+      <h1>Zenny</h1>
+      <nav class="tabs">
+        <button id="tab-settings" class="active" type="button">Settings</button>
+        <button id="tab-history" type="button">History</button>
+      </nav>
+    </header>
+    <main>
+      <section id="page-settings" class="active">
+        <form id="settings-form">
+          <div class="grid">
+            <label>Theme
+              <select name="theme">
+                <option value="system">system</option>
+                <option value="light">light</option>
+                <option value="dark">dark</option>
+              </select>
+            </label>
+            <label>Language
+              <select name="language">
+                <option value="system">system</option>
+                <option value="zh">zh</option>
+                <option value="en">en</option>
+              </select>
+            </label>
+            <label>Mode
+              <select name="activeMode">
+                <option value="asr_only">asr_only</option>
+                <option value="asr_llm">asr_llm</option>
+                <option value="asr_llm_ocr">asr_llm_ocr</option>
+              </select>
+            </label>
+            <label>Trigger hotkey
+              <input name="triggerHotkey" type="text" placeholder="Ctrl+Alt+Space" />
+            </label>
+            <label>Revision hotkey
+              <input name="revisionHotkey" type="text" />
+            </label>
+            <label>Paste delay (ms)
+              <input name="pasteDelayMs" type="number" min="0" max="5000" />
+            </label>
+            <label>Overlay opacity
+              <input name="overlayOpacity" type="number" min="0.1" max="1" step="0.05" />
+            </label>
+            <label>TTS provider
+              <select name="ttsProvider">
+                <option value="edge">edge</option>
+                <option value="melo">melo</option>
+              </select>
+            </label>
+            <label>Edge voice
+              <input name="ttsEdgeVoice" type="text" />
+            </label>
+            <label>LLM provider id
+              <input name="llmProviderId" type="text" />
+            </label>
+            <label class="check"><input name="useClipboard" type="checkbox" /> Paste through clipboard</label>
+            <label class="check"><input name="copyToClipboard" type="checkbox" /> Keep text in clipboard</label>
+            <label class="check"><input name="restoreClipboard" type="checkbox" /> Restore clipboard</label>
+            <label class="check"><input name="startMinimized" type="checkbox" /> Start minimized</label>
+            <label class="check"><input name="ocrEnglishWordsOnly" type="checkbox" /> OCR English words only</label>
+            <label class="check"><input name="wakeWordEnabled" type="checkbox" /> Wake word enabled</label>
+            <label class="wide">Hotwords (one per line)
+              <textarea name="hotwords"></textarea>
+            </label>
+            <label class="wide">LLM system prompt
+              <textarea name="llmSystemPrompt"></textarea>
+            </label>
+            <label class="wide">LLM user prompt
+              <textarea name="llmUserPrompt"></textarea>
+            </label>
+          </div>
+          <div class="actions">
+            <button class="primary" type="submit">Save</button>
+            <button class="ghost" id="reload-settings" type="button">Reload</button>
+            <span class="status" id="settings-status"></span>
+          </div>
+        </form>
+      </section>
+      <section id="page-history">
+        <div class="search">
+          <input id="history-query" type="search" placeholder="Search history…" />
+          <button class="ghost" id="history-search" type="button">Search</button>
+          <button class="ghost danger" id="history-clear" type="button">Clear all</button>
+        </div>
+        <div class="history" id="history-list"></div>
+        <div class="empty" id="history-empty" hidden>No entries.</div>
+        <div class="status" id="history-status"></div>
+      </section>
+    </main>
     <script>
-      const { invoke } = window.__TAURI__.core;
-      (async () => {
-        try {
-          document.getElementById("meta").textContent = await invoke("app_data_directory");
-          document.getElementById("state").textContent = JSON.stringify(
-            await invoke("app_state"),
-            null,
-            2,
-          );
-        } catch (error) {
-          document.getElementById("state").textContent = String(error);
+      const invoke = window.__TAURI__.core.invoke;
+
+      const textFields = [
+        "triggerHotkey", "revisionHotkey", "ttsEdgeVoice", "llmProviderId",
+        "llmSystemPrompt", "llmUserPrompt",
+      ];
+      const numberFields = ["pasteDelayMs", "overlayOpacity"];
+      const selectFields = ["theme", "language", "activeMode", "ttsProvider"];
+      const checkFields = [
+        "useClipboard", "copyToClipboard", "restoreClipboard", "startMinimized",
+        "ocrEnglishWordsOnly", "wakeWordEnabled",
+      ];
+      const form = document.getElementById("settings-form");
+      const settingsStatus = document.getElementById("settings-status");
+
+      function setStatus(element, message, error = false) {
+        element.textContent = message;
+        element.classList.toggle("error", error);
+      }
+
+      function fillSettings(state) {
+        for (const name of textFields) {
+          form.elements[name].value = state[name] ?? "";
         }
-      })();
+        for (const name of numberFields) {
+          form.elements[name].value = state[name] ?? "";
+        }
+        for (const name of selectFields) {
+          form.elements[name].value = state[name] ?? "";
+        }
+        for (const name of checkFields) {
+          form.elements[name].checked = Boolean(state[name]);
+        }
+        form.elements.hotwords.value = (state.hotwords ?? []).join("\n");
+      }
+
+      async function reloadSettings() {
+        try {
+          fillSettings(await invoke("app_state"));
+          setStatus(settingsStatus, "");
+        } catch (error) {
+          setStatus(settingsStatus, String(error), true);
+        }
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const patch = {};
+        for (const name of textFields) {
+          patch[name] = form.elements[name].value;
+        }
+        for (const name of numberFields) {
+          const value = Number(form.elements[name].value);
+          if (Number.isFinite(value)) {
+            patch[name] = value;
+          }
+        }
+        for (const name of selectFields) {
+          patch[name] = form.elements[name].value;
+        }
+        for (const name of checkFields) {
+          patch[name] = form.elements[name].checked;
+        }
+        patch.hotwords = form.elements.hotwords.value
+          .split("\n")
+          .map((word) => word.trim())
+          .filter(Boolean);
+        try {
+          const state = await invoke("update_settings", { patch });
+          fillSettings(state);
+          setStatus(settingsStatus, "Saved.");
+        } catch (error) {
+          setStatus(settingsStatus, String(error), true);
+        }
+      });
+
+      document.getElementById("reload-settings").addEventListener("click", reloadSettings);
+
+      const historyList = document.getElementById("history-list");
+      const historyEmpty = document.getElementById("history-empty");
+      const historyStatus = document.getElementById("history-status");
+      const historyQuery = document.getElementById("history-query");
+
+      function renderHistory(entries) {
+        historyList.replaceChildren();
+        historyEmpty.hidden = entries.length > 0;
+        for (const entry of entries) {
+          const row = document.createElement("div");
+          row.className = "entry";
+          const body = document.createElement("div");
+          const text = document.createElement("div");
+          text.className = "text";
+          text.textContent = entry.text;
+          const meta = document.createElement("div");
+          meta.className = "meta";
+          meta.textContent = `#${entry.id} · ${entry.createdAt}`;
+          body.append(text, meta);
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.title = "Delete entry";
+          remove.textContent = "✕";
+          remove.addEventListener("click", async () => {
+            try {
+              await invoke("delete_history_entry", { id: entry.id });
+              await loadHistory();
+            } catch (error) {
+              setStatus(historyStatus, String(error), true);
+            }
+          });
+          row.append(body, remove);
+          historyList.append(row);
+        }
+      }
+
+      async function loadHistory() {
+        try {
+          const entries = await invoke("history_entries", {
+            query: historyQuery.value,
+            offset: 0,
+            limit: 100,
+          });
+          renderHistory(entries);
+          setStatus(historyStatus, `${entries.length} entries`);
+        } catch (error) {
+          setStatus(historyStatus, String(error), true);
+        }
+      }
+
+      document.getElementById("history-search").addEventListener("click", loadHistory);
+      historyQuery.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          loadHistory();
+        }
+      });
+      document.getElementById("history-clear").addEventListener("click", async () => {
+        if (!window.confirm("Clear the whole recognition history?")) {
+          return;
+        }
+        try {
+          await invoke("clear_history");
+          await loadHistory();
+        } catch (error) {
+          setStatus(historyStatus, String(error), true);
+        }
+      });
+
+      function selectTab(name) {
+        for (const tab of ["settings", "history"]) {
+          document.getElementById(`tab-${tab}`).classList.toggle("active", tab === name);
+          document.getElementById(`page-${tab}`).classList.toggle("active", tab === name);
+        }
+        if (name === "history") {
+          loadHistory();
+        }
+      }
+      document.getElementById("tab-settings").addEventListener("click", () => selectTab("settings"));
+      document.getElementById("tab-history").addEventListener("click", () => selectTab("history"));
+
+      reloadSettings();
     </script>
   </body>
 </html>

@@ -1,31 +1,133 @@
 //! Tauri v2 desktop shell for Zenny.
 //!
-//! Phase 4 skeleton: single-instance handling, a tray icon and a main window
-//! whose frontend reads the application state from `zenny-core` through the
-//! `app_state` command. The settings/history/chat pages and the AI screen
-//! assistant grow on top of this.
+//! Settings and history pages backed by the shared configuration store and the
+//! SQLite recognition history from `zenny-core`, plus the tray/single-instance
+//! skeleton.
 
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+use tauri::Manager;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::Manager;
+use zenny_core::config::ConfigStore;
+use zenny_core::service::history::RecognitionHistory;
 
-/// Returns the public application state, read through the shared config store.
-#[tauri::command]
-fn app_state() -> Result<serde_json::Value, String> {
-    let defaults: serde_json::Value = serde_json::from_str(zenny_core::config::DEFAULT_CONFIG_JSON)
+fn data_dir() -> PathBuf {
+    zenny_platform::app_data_dir()
+}
+
+fn config_path() -> PathBuf {
+    data_dir().join("config.json")
+}
+
+fn history_path() -> PathBuf {
+    data_dir().join("history.db")
+}
+
+/// Opens the shared configuration store at `path`.
+fn open_store_at(path: &Path) -> Result<ConfigStore, String> {
+    let defaults: Value = serde_json::from_str(zenny_core::config::DEFAULT_CONFIG_JSON)
         .map_err(|error| error.to_string())?;
-    let store = zenny_core::config::ConfigStore::from_defaults(
-        defaults,
-        zenny_platform::app_data_dir().join("config.json"),
-    );
+    let store = ConfigStore::from_defaults(defaults, path);
     store.load().map_err(|error| error.to_string())?;
+    Ok(store)
+}
+
+fn open_store() -> Result<ConfigStore, String> {
+    open_store_at(&config_path())
+}
+
+/// Returns the public application state.
+#[tauri::command]
+fn app_state() -> Result<Value, String> {
+    serde_json::to_value(open_store()?.state()).map_err(|error| error.to_string())
+}
+
+/// Validates and applies a settings patch, returning the new state.
+#[tauri::command]
+fn update_settings(patch: Value) -> Result<Value, String> {
+    update_settings_impl(&config_path(), patch)
+}
+
+fn update_settings_impl(path: &Path, patch: Value) -> Result<Value, String> {
+    let store = open_store_at(path)?;
+    store.apply_patch(&patch).map_err(|error| error.to_string())?;
     serde_json::to_value(store.state()).map_err(|error| error.to_string())
+}
+
+/// Searches the recognition history, newest first.
+#[tauri::command]
+fn history_entries(
+    query: Option<String>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+) -> Result<Vec<Value>, String> {
+    history_entries_at(
+        &history_path(),
+        query.as_deref().unwrap_or_default(),
+        offset.unwrap_or(0),
+        limit.unwrap_or(50),
+    )
+}
+
+/// Deletes one history entry.
+#[tauri::command]
+fn delete_history_entry(id: i64) -> Result<(), String> {
+    delete_history_entry_impl(&history_path(), id)
+}
+
+fn delete_history_entry_impl(path: &Path, id: i64) -> Result<(), String> {
+    modify_history_at(path, |history| history.remove(id))
+}
+
+/// Clears the whole history.
+#[tauri::command]
+fn clear_history() -> Result<(), String> {
+    clear_history_impl(&history_path())
+}
+
+fn clear_history_impl(path: &Path) -> Result<(), String> {
+    modify_history_at(path, |history| history.clear())
 }
 
 /// The per-user data directory (config, history, models).
 #[tauri::command]
 fn app_data_directory() -> String {
-    zenny_platform::app_data_dir().display().to_string()
+    data_dir().display().to_string()
+}
+
+fn history_entries_at(
+    path: &Path,
+    query: &str,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<Value>, String> {
+    if offset < 0 || !(1..=1000).contains(&limit) {
+        return Err("history offset must be nonnegative and limit must be 1..1000".to_owned());
+    }
+    let history = RecognitionHistory::open(path).map_err(|error| error.to_string())?;
+    let entries = history
+        .search(query, offset, limit)
+        .map_err(|error| error.to_string())?;
+    Ok(entries
+        .into_iter()
+        .map(|entry| {
+            serde_json::json!({
+                "id": entry.id,
+                "text": entry.text,
+                "createdAt": entry.created_at,
+            })
+        })
+        .collect())
+}
+
+fn modify_history_at(
+    path: &Path,
+    change: impl FnOnce(&RecognitionHistory) -> Result<(), zenny_core::service::history::HistoryError>,
+) -> Result<(), String> {
+    let history = RecognitionHistory::open(path).map_err(|error| error.to_string())?;
+    change(&history).map_err(|error| error.to_string())
 }
 
 fn focus_main_window(app: &tauri::AppHandle) {
@@ -37,16 +139,26 @@ fn focus_main_window(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
-    tauri::Builder::default()        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
         }))
-        .invoke_handler(tauri::generate_handler![app_state, app_data_directory])
+        .invoke_handler(tauri::generate_handler![
+            app_state,
+            update_settings,
+            history_entries,
+            delete_history_entry,
+            clear_history,
+            app_data_directory
+        ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
             TrayIconBuilder::with_id("zenny-tray")
-                .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?)
+                .icon(tauri::image::Image::from_bytes(include_bytes!(
+                    "../icons/tray.png"
+                ))?)
                 .tooltip("Zenny")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
@@ -74,13 +186,46 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{app_data_directory, app_state};
+    use serde_json::json;
+    use tempfile::TempDir;
+    use zenny_core::service::history::RecognitionHistory;
+
+    use super::{
+        app_data_directory, delete_history_entry_impl, clear_history_impl, history_entries_at,
+        open_store_at, update_settings_impl,
+    };
 
     #[test]
-    fn reads_the_application_state_through_zenny_core() {
-        let state = app_state().expect("configuration loads");
-        assert!(state.is_object());
-        assert!(state.get("triggerHotkey").is_some());
+    fn updates_and_persists_settings() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.json");
+        let state = update_settings_impl(&path, json!({"theme": "dark"})).unwrap();
+        assert_eq!(state["theme"], "dark");
+        let reread = open_store_at(&path).unwrap();
+        assert_eq!(reread.state().theme.as_deref(), Some("dark"));
+        assert!(update_settings_impl(&path, json!({"theme": "blue"})).is_err());
+    }
+
+    #[test]
+    fn lists_searches_and_deletes_history() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("history.db");
+        {
+            let history = RecognitionHistory::open(&path).unwrap();
+            history.add("hello world", "2025-01-01T00:00:00Z").unwrap();
+            history.add("second entry", "2025-01-02T00:00:00Z").unwrap();
+        }
+        let rows = history_entries_at(&path, "", 0, 50).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["text"], "second entry");
+        let searched = history_entries_at(&path, "HELLO", 0, 50).unwrap();
+        assert_eq!(searched.len(), 1);
+        let id = searched[0]["id"].as_i64().unwrap();
+        delete_history_entry_impl(&path, id).unwrap();
+        assert_eq!(history_entries_at(&path, "", 0, 50).unwrap().len(), 1);
+        clear_history_impl(&path).unwrap();
+        assert!(history_entries_at(&path, "", 0, 50).unwrap().is_empty());
+        assert!(history_entries_at(&path, "", 0, 0).is_err());
     }
 
     #[test]

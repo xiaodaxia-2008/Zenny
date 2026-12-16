@@ -34,7 +34,6 @@ public:
     nlohmann::json state() const;
     std::string triggerHotkey() const;
     bool applyPatch(const nlohmann::json &patch, std::string &error);
-    std::expected<std::string, std::string> cycleActiveMode();
     std::expected<void, std::string>
     updateLlmProvider(const LlmProviderUpdate &update);
     bool reset(std::string &error);

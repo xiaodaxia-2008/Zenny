@@ -78,14 +78,6 @@ settings.mode.trigger_hotkey,触发录音热键,Record Hotkey
 settings.mode.trigger_ph,例如: Ctrl+Alt+Space,e.g. Ctrl+Alt+Space
 settings.mode.revision_hotkey,文本修订热键,Revision Hotkey
 settings.mode.revision_ph,留空表示不绑定,Leave empty if unused
-settings.mode.switch_hotkey,切换模式热键,Switch Mode Hotkey
-settings.mode.switch_ph,留空表示不绑定,Leave empty if unused
-settings.mode.stop_asr_hotkey,结束并仅识别热键,Stop (ASR Only) Hotkey
-settings.mode.stop_asr_ph,留空表示不单独绑定,Leave empty if unused
-settings.mode.stop_llm_hotkey,结束并 AI 润色热键,Stop (AI Polish) Hotkey
-settings.mode.stop_llm_ph,例如: Ctrl+Alt+P,e.g. Ctrl+Alt+P
-settings.mode.stop_ocr_llm_hotkey,结束并 OCR + AI 热键,Stop (OCR + AI) Hotkey
-settings.mode.stop_ocr_llm_ph,例如: Ctrl+Alt+O,e.g. Ctrl+Alt+O
 settings.mode.record,录制,Record
 settings.mode.recording,请按键...,Press key...
 settings.mode.hotkeys_reset_button,恢复默认快捷键,Restore Default Hotkeys

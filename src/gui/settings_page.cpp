@@ -216,10 +216,6 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.download_wake");
     Raction_unbind("settings.record_trigger");
     Raction_unbind("settings.record_revision");
-    Raction_unbind("settings.record_mode");
-    Raction_unbind("settings.record_stop_asr");
-    Raction_unbind("settings.record_stop_llm");
-    Raction_unbind("settings.record_stop_ocr_llm");
     Raction_unbind("settings.fetch_models");
     Raction_unbind("settings.reset_token_stats");
     Raction_unbind("settings.reset_llm_prompts");
@@ -291,14 +287,6 @@ void SettingsPage::buildUi()
     m_recordTriggerBtn = Rwidget_find(m_root, "recordTriggerBtn");
     m_revisionHotkeyInput = Rwidget_find(m_root, "revisionHotkeyInput");
     m_recordRevisionBtn = Rwidget_find(m_root, "recordRevisionBtn");
-    m_modeHotkeyInput = Rwidget_find(m_root, "modeHotkeyInput");
-    m_recordModeBtn = Rwidget_find(m_root, "recordModeBtn");
-    m_stopAsrHotkeyInput = Rwidget_find(m_root, "stopAsrHotkeyInput");
-    m_recordStopAsrBtn = Rwidget_find(m_root, "recordStopAsrBtn");
-    m_stopLlmHotkeyInput = Rwidget_find(m_root, "stopLlmHotkeyInput");
-    m_recordStopLlmBtn = Rwidget_find(m_root, "recordStopLlmBtn");
-    m_stopOcrLlmHotkeyInput = Rwidget_find(m_root, "stopOcrLlmHotkeyInput");
-    m_recordStopOcrLlmBtn = Rwidget_find(m_root, "recordStopOcrLlmBtn");
 
     m_keywordsEnabledCheck = Rwidget_find(m_root, "keywordsEnabledCheck");
     m_stopAsrKeywordInput = Rwidget_find(m_root, "stopAsrKeywordInput");
@@ -446,38 +434,6 @@ void SettingsPage::buildUi()
         },
         this);
     Raction_bind(
-        "settings.record_mode",
-        [](Rid, const char *, void *userData) {
-            auto *self = static_cast<SettingsPage *>(userData);
-            self->startHotkeyRecord(self->m_modeHotkeyInput,
-                                    self->m_recordModeBtn);
-        },
-        this);
-    Raction_bind(
-        "settings.record_stop_asr",
-        [](Rid, const char *, void *userData) {
-            auto *self = static_cast<SettingsPage *>(userData);
-            self->startHotkeyRecord(self->m_stopAsrHotkeyInput,
-                                    self->m_recordStopAsrBtn);
-        },
-        this);
-    Raction_bind(
-        "settings.record_stop_llm",
-        [](Rid, const char *, void *userData) {
-            auto *self = static_cast<SettingsPage *>(userData);
-            self->startHotkeyRecord(self->m_stopLlmHotkeyInput,
-                                    self->m_recordStopLlmBtn);
-        },
-        this);
-    Raction_bind(
-        "settings.record_stop_ocr_llm",
-        [](Rid, const char *, void *userData) {
-            auto *self = static_cast<SettingsPage *>(userData);
-            self->startHotkeyRecord(self->m_stopOcrLlmHotkeyInput,
-                                    self->m_recordStopOcrLlmBtn);
-        },
-        this);
-    Raction_bind(
         "settings.fetch_models",
         [](Rid, const char *, void *userData) {
             static_cast<SettingsPage *>(userData)->fetchModels();
@@ -530,18 +486,6 @@ void SettingsPage::loadFromStore()
     Rtext_input_set_text(
         m_revisionHotkeyInput,
         settings.value("revisionHotkey", std::string{}).c_str());
-    Rtext_input_set_text(
-        m_modeHotkeyInput,
-        settings.value("modeSwitchHotkey", std::string{}).c_str());
-    Rtext_input_set_text(
-        m_stopAsrHotkeyInput,
-        settings.value("stopAsrHotkey", std::string{}).c_str());
-    Rtext_input_set_text(
-        m_stopLlmHotkeyInput,
-        settings.value("stopLlmHotkey", std::string{}).c_str());
-    Rtext_input_set_text(
-        m_stopOcrLlmHotkeyInput,
-        settings.value("stopOcrLlmHotkey", std::string{}).c_str());
 
     Rcheckbox_set_checked(
         m_keywordsEnabledCheck,
@@ -747,10 +691,8 @@ void SettingsPage::resetLlmPrompts()
         return;
     }
     const auto defaults = m_configStore->defaults();
-    const auto settings =
-        defaults.value("settings", nlohmann::json::object());
-    const auto systemPrompt =
-        settings.value("llmSystemPrompt", std::string{});
+    const auto settings = defaults.value("settings", nlohmann::json::object());
+    const auto systemPrompt = settings.value("llmSystemPrompt", std::string{});
     const auto userPrompt = settings.value("llmUserPrompt", std::string{});
     Rtext_editor_set_text(m_llmSystemPromptEditor, systemPrompt.c_str());
     Rtext_editor_set_text(m_llmUserPromptEditor, userPrompt.c_str());
@@ -764,8 +706,7 @@ void SettingsPage::resetHotkeys()
     }
     stopHotkeyRecord();
     const auto defaults = m_configStore->defaults();
-    const auto settings =
-        defaults.value("settings", nlohmann::json::object());
+    const auto settings = defaults.value("settings", nlohmann::json::object());
     const auto applyDefault = [&](Rid input, const char *key) {
         if (input != R_INVALID_ID) {
             const auto value = settings.value(key, std::string{});
@@ -774,10 +715,6 @@ void SettingsPage::resetHotkeys()
     };
     applyDefault(m_triggerHotkeyInput, "triggerHotkey");
     applyDefault(m_revisionHotkeyInput, "revisionHotkey");
-    applyDefault(m_modeHotkeyInput, "modeSwitchHotkey");
-    applyDefault(m_stopAsrHotkeyInput, "stopAsrHotkey");
-    applyDefault(m_stopLlmHotkeyInput, "stopLlmHotkey");
-    applyDefault(m_stopOcrLlmHotkeyInput, "stopOcrLlmHotkey");
     Rlabel_set_text(m_statusLabel, Rtr("settings.mode.hotkeys_reset"));
 }
 
@@ -811,18 +748,6 @@ void SettingsPage::saveSettings()
         {"revisionHotkey", Rtext_input_get_text(m_revisionHotkeyInput)
                                ? Rtext_input_get_text(m_revisionHotkeyInput)
                                : ""},
-        {"modeSwitchHotkey", Rtext_input_get_text(m_modeHotkeyInput)
-                                 ? Rtext_input_get_text(m_modeHotkeyInput)
-                                 : ""},
-        {"stopAsrHotkey", Rtext_input_get_text(m_stopAsrHotkeyInput)
-                              ? Rtext_input_get_text(m_stopAsrHotkeyInput)
-                              : ""},
-        {"stopLlmHotkey", Rtext_input_get_text(m_stopLlmHotkeyInput)
-                              ? Rtext_input_get_text(m_stopLlmHotkeyInput)
-                              : ""},
-        {"stopOcrLlmHotkey", Rtext_input_get_text(m_stopOcrLlmHotkeyInput)
-                                 ? Rtext_input_get_text(m_stopOcrLlmHotkeyInput)
-                                 : ""},
         {"voiceControlKeywordsEnabled",
          Rcheckbox_is_checked(m_keywordsEnabledCheck) == R_TRUE},
         {"voiceStopAsrKeyword",

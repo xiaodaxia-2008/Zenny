@@ -110,14 +110,6 @@ private:
     Rid m_recordTriggerBtn = R_INVALID_ID;
     Rid m_revisionHotkeyInput = R_INVALID_ID;
     Rid m_recordRevisionBtn = R_INVALID_ID;
-    Rid m_modeHotkeyInput = R_INVALID_ID;
-    Rid m_recordModeBtn = R_INVALID_ID;
-    Rid m_stopAsrHotkeyInput = R_INVALID_ID;
-    Rid m_recordStopAsrBtn = R_INVALID_ID;
-    Rid m_stopLlmHotkeyInput = R_INVALID_ID;
-    Rid m_recordStopLlmBtn = R_INVALID_ID;
-    Rid m_stopOcrLlmHotkeyInput = R_INVALID_ID;
-    Rid m_recordStopOcrLlmBtn = R_INVALID_ID;
 
     // Voice control keywords
     Rid m_keywordsEnabledCheck = R_INVALID_ID;

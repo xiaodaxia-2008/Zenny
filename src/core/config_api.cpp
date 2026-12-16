@@ -34,11 +34,7 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("theme", settings.theme);
     assign("activeMode", settings.activeMode);
     assign("triggerHotkey", settings.triggerHotkey);
-    assign("modeSwitchHotkey", settings.modeSwitchHotkey);
     assign("revisionHotkey", settings.revisionHotkey);
-    assign("stopAsrHotkey", settings.stopAsrHotkey);
-    assign("stopLlmHotkey", settings.stopLlmHotkey);
-    assign("stopOcrLlmHotkey", settings.stopOcrLlmHotkey);
     assign("voiceControlKeywordsEnabled", settings.voiceControlKeywordsEnabled);
     assign("voiceStopAsrKeyword", settings.voiceStopAsrKeyword);
     assign("voiceStopLlmKeyword", settings.voiceStopLlmKeyword);
@@ -183,9 +179,7 @@ validateConfigPatch(const nlohmann::json &patch)
                 return fail("wakeWordLanguage must be 'zh' or 'en'");
             }
         }
-        else if (key == "triggerHotkey" || key == "modeSwitchHotkey" ||
-                 key == "revisionHotkey" || key == "stopAsrHotkey" ||
-                 key == "stopLlmHotkey" || key == "stopOcrLlmHotkey" ||
+        else if (key == "triggerHotkey" || key == "revisionHotkey" ||
                  key == "voiceStopAsrKeyword" || key == "voiceStopLlmKeyword" ||
                  key == "voiceStopOcrLlmKeyword" || key == "voiceSendKeyword" ||
                  key == "wakeWord" || key == "wakeWordModelDirName" ||

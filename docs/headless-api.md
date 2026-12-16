@@ -62,14 +62,15 @@ The selected processing mode can add LLM polishing and OCR context. The
 result is available through `/api/recording`; on Windows a hotkey-triggered
 result is also typed into the focused application. API-triggered recordings
 return text without typing it. Use `--no-hotkey` to disable registration.
-The configured mode-switch shortcut cycles between recognition, LLM polishing,
-and OCR-context polishing; the new mode is persisted in the configuration.
+The selected processing mode is configured in the application settings.
 On Windows, `revisionHotkey` revises the selected text of the focused control:
-the service copies the selection, sends it to the configured LLM provider with
-the current polishing prompts, and pastes the result back only after confirming
-that the same window, control, and selection are still present. Controls that do
-not answer the copy shortcut cannot be revised. `/api/recording`
-reports registration failures for both shortcuts as `hotkey_error` and
+the service copies the selection and gathers window context from the platform
+accessibility tree, falling back to OCR when accessibility yields no text. The
+selection and context are sent to the configured LLM provider with the current
+polishing prompts, and the result is pasted back only after confirming that the
+same window, control, and selection are still present. Controls that do not
+answer the copy shortcut cannot be revised. `/api/recording` reports
+registration failures for both shortcuts as `hotkey_error` and
 `revision_hotkey_error`.
 Windows recording output honors `useClipboard`, `copyToClipboard`, and
 `restoreClipboard`. If clipboard restoration is requested and the current
@@ -127,8 +128,8 @@ All responses are JSON and use `Cache-Control: no-store`.
 
 Configuration updates accept `Content-Type: application/json` (optional
 parameters such as `charset=utf-8` are allowed). The exposed fields are
-`language`, `theme`, `activeMode`, `triggerHotkey`, `modeSwitchHotkey`,
-`revisionHotkey`, `asrProviderId`, `hotwords`, `useClipboard`, `copyToClipboard`, `restoreClipboard`,
+`language`, `theme`, `activeMode`, `triggerHotkey`, `revisionHotkey`,
+`asrProviderId`, `hotwords`, `useClipboard`, `copyToClipboard`, `restoreClipboard`,
 `startMinimized`, `pasteDelayMs`, `overlayOpacity`, `ttsProvider`,
 `ttsEdgeVoice`, `ocrEnglishWordsOnly`, `llmProviderId`, `llmSystemPrompt`, and
 `llmUserPrompt`. API keys, provider

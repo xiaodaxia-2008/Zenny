@@ -660,7 +660,8 @@ fn app_data_directory() -> String {
     data_dir().display().to_string()
 }
 
-/// Sends the conversation to the configured LLM provider.
+/// Sends the conversation to the configured LLM provider, letting the model
+/// call the application tools.
 #[tauri::command]
 async fn chat(messages: Vec<Value>) -> Result<Value, String> {
     let store = open_store()?;
@@ -680,11 +681,48 @@ async fn chat(messages: Vec<Value>) -> Result<Value, String> {
             content: content.to_owned(),
         });
     }
-    let reply = LlmClient::new().chat(&config, &parsed).await?;
+    let history = history_path();
+    let reply = LlmClient::new()
+        .chat_with_tools(&config, &parsed, |name, arguments| {
+            execute_tool(name, arguments, &store, &history)
+        })
+        .await?;
     Ok(serde_json::json!({
         "text": reply.text,
         "configUpdated": reply.config_updated,
     }))
+}
+
+/// Executes one assistant tool call against the configuration and history.
+fn execute_tool(name: &str, arguments: &Value, store: &ConfigStore, history: &Path) -> Value {
+    match name {
+        "get_app_state" => serde_json::json!({"ok": true, "state": store.state()}),
+        "search_history" => {
+            let query = arguments
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let offset = arguments.get("offset").and_then(Value::as_i64).unwrap_or(0);
+            let limit = arguments.get("limit").and_then(Value::as_i64).unwrap_or(50);
+            match history_entries_at(history, query, offset, limit) {
+                Ok(entries) => serde_json::json!({
+                    "ok": true,
+                    "history": {
+                        "entries": entries,
+                        "count": entries.len(),
+                        "query": query,
+                        "offset": offset,
+                    },
+                }),
+                Err(error) => serde_json::json!({"ok": false, "error": error}),
+            }
+        }
+        "update_config" => match store.apply_patch(arguments) {
+            Ok(()) => serde_json::json!({"ok": true, "state": store.state()}),
+            Err(error) => serde_json::json!({"ok": false, "error": error.to_string()}),
+        },
+        other => serde_json::json!({"ok": false, "error": format!("unknown tool: {other}")}),
+    }
 }
 
 /// Captures the context window text (once per conversation) and streams an
@@ -934,7 +972,7 @@ mod tests {
     use super::{
         DesktopState, MAX_LOG_BYTES, app_data_directory, assistant_prompt,
         chat_messages_from_value, clear_history_impl, delete_history_entry_impl,
-        diagnostics_value, history_entries_at, install_model, install_status_value,
+        diagnostics_value, execute_tool, history_entries_at, install_model, install_status_value,
         llm_config_from_document, llm_providers_value_at, log_files_at, log_tail_at,
         model_options_value, onboarding_state_at, complete_onboarding_at, open_store_at,
         recording_status_value, select_llm_provider_at, service_status_value, start_service,
@@ -1216,6 +1254,48 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn executes_the_assistant_tools() {
+        let dir = TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        let history = dir.path().join("history.db");
+        {
+            let store = open_store_at(&config).unwrap();
+            let _ = store;
+            let entries = RecognitionHistory::open(&history).unwrap();
+            entries.add("hello world", "2025-01-01T00:00:00Z").unwrap();
+        }
+        let store = open_store_at(&config).unwrap();
+        let state = execute_tool("get_app_state", &serde_json::json!({}), &store, &history);
+        assert_eq!(state["ok"], true);
+        assert!(state["state"].is_object());
+        let found = execute_tool(
+            "search_history",
+            &serde_json::json!({"query": "HELLO"}),
+            &store,
+            &history,
+        );
+        assert_eq!(found["ok"], true);
+        assert_eq!(found["history"]["count"], 1);
+        let updated = execute_tool(
+            "update_config",
+            &serde_json::json!({"theme": "dark"}),
+            &store,
+            &history,
+        );
+        assert_eq!(updated["ok"], true);
+        assert_eq!(updated["state"]["theme"], "dark");
+        let rejected = execute_tool(
+            "update_config",
+            &serde_json::json!({"theme": "blue"}),
+            &store,
+            &history,
+        );
+        assert_eq!(rejected["ok"], false);
+        let unknown = execute_tool("nope", &serde_json::json!({}), &store, &history);
+        assert_eq!(unknown["ok"], false);
     }
 
     #[test]

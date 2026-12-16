@@ -19,6 +19,20 @@ pub struct HotkeyListener {
 impl HotkeyListener {
     /// Parses and grabs `shortcut`, invoking `callback` on every press.
     pub fn register(shortcut: &str, callback: impl Fn() + Send + 'static) -> Result<Self, String> {
+        let backend = select_backend(
+            std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+            std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+            std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
+        );
+        // The portal backends are not ported yet. Under a Wayland session with
+        // XWayland we can still grab keys on the X server; without it there is
+        // no shortcut mechanism at all.
+        if backend != HotkeyBackend::X11 && std::env::var_os("DISPLAY").is_none() {
+            return Err(
+                "global shortcuts on Wayland need the desktop portal backend, which is not ported yet"
+                    .to_owned(),
+            );
+        }
         let (modifiers, key) = parse_shortcut(shortcut)?;
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
@@ -256,9 +270,127 @@ fn read_auth(display_number: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
     }
     Err("no X authority entry found".to_owned())
 }
+/// Which Linux global-shortcut mechanism a session needs, mirroring
+/// `createDesktopHotkey` in `src/core/linux/desktop_hotkey.cpp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeyBackend {
+    X11,
+    Portal,
+    KdePortal,
+}
+
+/// Picks the backend from the session environment: a Wayland session uses the
+/// desktop portal (KDE's own variant on KDE), everything else X11.
+pub fn select_backend(
+    session_type: Option<&str>,
+    wayland_display: Option<&str>,
+    current_desktop: Option<&str>,
+) -> HotkeyBackend {
+    let wayland = session_type == Some("wayland")
+        || wayland_display.is_some_and(|display| !display.is_empty());
+    if !wayland {
+        return HotkeyBackend::X11;
+    }
+    if current_desktop.is_some_and(|desktop| desktop.to_ascii_uppercase().contains("KDE")) {
+        HotkeyBackend::KdePortal
+    } else {
+        HotkeyBackend::Portal
+    }
+}
+
+/// Converts a shortcut (`Ctrl+Alt+Space`) to the portal's trigger format
+/// (`CTRL+ALT+space`), like `portalTrigger` in `portal_hotkey.cpp`. Returns an
+/// empty string when a part is empty.
+pub fn portal_trigger(shortcut: &str) -> String {
+    let mut result = String::new();
+    for part in shortcut.split('+') {
+        let part: String = part.chars().filter(|character| !character.is_whitespace()).collect();
+        let upper = part.to_ascii_uppercase();
+        let mapped = match upper.as_str() {
+            "CTRL" | "CONTROL" => "CTRL".to_owned(),
+            "ALT" => "ALT".to_owned(),
+            "SHIFT" => "SHIFT".to_owned(),
+            "WIN" | "META" | "SUPER" => "LOGO".to_owned(),
+            "SPACE" | "空格" => "space".to_owned(),
+            "ENTER" | "RETURN" | "回车" => "Return".to_owned(),
+            "ESC" | "ESCAPE" | "退出" => "Escape".to_owned(),
+            "BACKSPACE" | "退格" => "BackSpace".to_owned(),
+            _ if part.len() == 1 => part.to_ascii_lowercase(),
+            _ => part.clone(),
+        };
+        if mapped.is_empty() {
+            return String::new();
+        }
+        if !result.is_empty() {
+            result.push('+');
+        }
+        result.push_str(&mapped);
+    }
+    result
+}
+
+/// Stable portal shortcut id (`zenny_ctrl_alt_space`) for a trigger, like
+/// `shortcutId` in `portal_hotkey.cpp`.
+pub fn shortcut_id(trigger: &str) -> String {
+    let mut id = String::from("zenny_");
+    for byte in trigger.bytes() {
+        if byte.is_ascii_alphanumeric() {
+            id.push((byte as char).to_ascii_lowercase());
+        } else if !id.ends_with('_') {
+            id.push('_');
+        }
+    }
+    id
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_shortcut;
+    use super::{HotkeyBackend, parse_shortcut, portal_trigger, select_backend, shortcut_id};
+
+    #[test]
+    fn selects_the_backend_like_the_cpp_version() {
+        assert_eq!(select_backend(None, None, None), HotkeyBackend::X11);
+        assert_eq!(
+            select_backend(Some("x11"), None, Some("GNOME")),
+            HotkeyBackend::X11
+        );
+        assert_eq!(
+            select_backend(Some("wayland"), None, Some("GNOME")),
+            HotkeyBackend::Portal
+        );
+        assert_eq!(
+            select_backend(None, Some("wayland-0"), Some("KDE")),
+            HotkeyBackend::KdePortal
+        );
+        assert_eq!(
+            select_backend(Some("wayland"), None, Some("ubuntu:GNOME")),
+            HotkeyBackend::Portal
+        );
+        // An empty WAYLAND_DISPLAY is not a Wayland session.
+        assert_eq!(
+            select_backend(None, Some(""), Some("KDE")),
+            HotkeyBackend::X11
+        );
+    }
+
+    #[test]
+    fn converts_shortcuts_to_portal_triggers() {
+        assert_eq!(portal_trigger("Ctrl+Alt+Space"), "CTRL+ALT+space");
+        assert_eq!(portal_trigger("Control+Shift+A"), "CTRL+SHIFT+a");
+        assert_eq!(portal_trigger("Super+Meta+Enter"), "LOGO+LOGO+Return");
+        assert_eq!(portal_trigger("Ctrl+空格"), "CTRL+space");
+        assert_eq!(portal_trigger("Alt+Esc"), "ALT+Escape");
+        assert_eq!(portal_trigger("Ctrl+Backspace"), "CTRL+BackSpace");
+        assert_eq!(portal_trigger("Ctrl++A"), "");
+        assert_eq!(portal_trigger(""), "");
+    }
+
+    #[test]
+    fn builds_stable_portal_ids() {
+        assert_eq!(shortcut_id("CTRL+ALT+space"), "zenny_ctrl_alt_space");
+        assert_eq!(shortcut_id("LOGO+Return"), "zenny_logo_return");
+        assert_eq!(shortcut_id("CTRL--A"), "zenny_ctrl_a");
+    }
 
     #[test]
     fn parses_and_rejects_shortcuts() {

@@ -10,10 +10,10 @@
 //! `/api/diarize`, `/v1/audio/*`, `/v1/ocr` and model installation. They answer
 //! `404 not found` until their phase lands.
 
-//! Not ported yet (they need OCR, recording or the Melo TTS engine):
-//! `/api/recording*`, `/api/ocr*`, `/api/ocr/context`, `/api/diarize`,
-//! `/v1/ocr`, `/v1/images/ocr` and the multipart `/v1/audio/transcriptions`.
-//! They answer `404 not found` until their phase lands.
+//! Not ported yet (they need OCR, the Melo TTS engine or the platform layer):
+//! `/api/ocr*`, `/api/ocr/context`, `/api/diarize`, `/v1/ocr`,
+//! `/v1/images/ocr`, the `/api/transcribe/stream/*` endpoints and text
+//! insertion/hotkeys. They answer `404 not found` until their phase lands.
 
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
@@ -31,6 +31,7 @@ use zenny_platform::app_data_dir;
 use super::ServiceOptions;
 use super::asr_cache::AsrCache;
 use super::history::RecognitionHistory;
+use super::recording::RecordingState;
 use super::resolve_model_dir;
 use crate::config::{ConfigStore, LlmProviderUpdate};
 use crate::llm::{ChatMessage, LlmClient, LlmConfig};
@@ -44,6 +45,7 @@ pub(super) struct ServiceState {
     llm: LlmClient,
     installer: ModelInstaller,
     asr: Arc<AsrCache>,
+    recording: Arc<RecordingState>,
     options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
     allowed_host: String,
@@ -56,6 +58,7 @@ impl ServiceState {
         store: Arc<ConfigStore>,
         history: Arc<Mutex<RecognitionHistory>>,
         asr: Arc<AsrCache>,
+        recording: Arc<RecordingState>,
         options: Arc<ServiceOptions>,
         port: u16,
     ) -> Self {
@@ -73,6 +76,7 @@ impl ServiceState {
             llm: LlmClient::new(),
             installer: ModelInstaller::default(),
             asr,
+            recording,
             options,
             allowed_host: host,
             allowed_localhost: format!("localhost:{port}"),
@@ -106,6 +110,9 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/api/speech", post(speech))
         .route("/api/transcribe", post(transcribe))
         .route("/v1/audio/transcriptions", post(transcriptions))
+        .route("/api/recording", get(recording_status))
+        .route("/api/recording/start", post(recording_start))
+        .route("/api/recording/stop", post(recording_stop))
         .route("/v1/audio/speech", post(openai_speech))
         .route("/api/config", get(app_state).post(config_post))
         .route("/api/config/reset", post(config_reset))
@@ -938,6 +945,90 @@ fn filter_context_text(text: &str, english_only: bool) -> Result<String, String>
     crate::text::extract_ocr_words(text)
 }
 
+// --- recording ------------------------------------------------------------
+
+async fn recording_status(State(state): State<ServiceState>) -> Response {
+    let snapshot = state.recording.snapshot();
+    json_response(
+        StatusCode::OK,
+        json!({
+            "success": true,
+            "recording": snapshot.recording,
+            "text": snapshot.text,
+            "error": snapshot.error,
+            "hotkey_error": snapshot.hotkey_error,
+            "revision_hotkey_error": snapshot.revision_hotkey_error,
+        }),
+    )
+}
+
+async fn recording_start(State(state): State<ServiceState>) -> Response {
+    match state.recording.start() {
+        Ok(()) => json_response(StatusCode::OK, json!({"success": true, "message": ""})),
+        Err(error) => json_response(
+            StatusCode::CONFLICT,
+            json!({"success": false, "message": error}),
+        ),
+    }
+}
+
+async fn recording_stop(State(state): State<ServiceState>) -> Response {
+    let captured = match state.recording.stop() {
+        Ok(captured) => captured,
+        Err(error) => {
+            return json_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"success": false, "message": error, "text": ""}),
+            );
+        }
+    };
+    let worker = state.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        let text = worker.asr.transcribe_pcm(
+            &worker.store,
+            &worker.options,
+            &captured.samples,
+            captured.sample_rate as i32,
+        )?;
+        if !text.is_empty() {
+            let history = worker
+                .history
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _ = history.add(
+                &text,
+                &crate::time::format_utc(std::time::SystemTime::now()),
+            );
+        }
+        Ok::<String, String>(text)
+    })
+    .await;
+    match outcome {
+        Ok(Ok(text)) => {
+            state.recording.set_result(&text, "");
+            json_response(
+                StatusCode::OK,
+                json!({"success": true, "message": "", "text": text}),
+            )
+        }
+        Ok(Err(error)) => {
+            state.recording.set_result("", &error);
+            json_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"success": false, "message": error, "text": ""}),
+            )
+        }
+        Err(error) => {
+            let message = error.to_string();
+            state.recording.set_result("", &message);
+            json_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"success": false, "message": message, "text": ""}),
+            )
+        }
+    }
+}
+
 // --- ASR ------------------------------------------------------------------
 
 async fn transcribe(
@@ -1379,6 +1470,7 @@ mod tests {
             std::sync::Arc::new(store),
             std::sync::Arc::new(std::sync::Mutex::new(history)),
             std::sync::Arc::new(AsrCache::default()),
+            std::sync::Arc::new(crate::service::recording::RecordingState::default()),
             std::sync::Arc::new(options),
             8767,
         );
@@ -1888,6 +1980,33 @@ mod tests {
         .await;
         assert_eq!(format.status, axum::http::StatusCode::BAD_REQUEST);
         assert_eq!(format.body["message"], "invalid input or response_format");
+    }
+
+    #[tokio::test]
+    async fn reports_the_recording_state() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let reply = call(&router, axum::http::Method::GET, "/api/recording", None).await;
+        assert_eq!(reply.status, axum::http::StatusCode::OK);
+        assert_eq!(reply.body["success"], true);
+        assert_eq!(reply.body["recording"], false);
+        assert_eq!(reply.body["hotkey_error"], "");
+    }
+
+    #[tokio::test]
+    async fn stopping_without_recording_is_unavailable() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let reply = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/recording/stop",
+            None,
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(reply.body["message"], "not recording");
+        assert_eq!(reply.body["text"], "");
     }
 
     fn multipart_body(boundary: &str, parts: &[(&str, Option<&str>, &[u8])]) -> Vec<u8> {

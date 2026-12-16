@@ -7,6 +7,7 @@
 
 pub mod asr_cache;
 pub mod history;
+pub mod recording;
 mod router;
 
 use std::net::IpAddr;
@@ -19,6 +20,7 @@ use zenny_platform::app_data_dir;
 use crate::config::{ConfigStore, DEFAULT_CONFIG_JSON};
 use asr_cache::AsrCache;
 use history::RecognitionHistory;
+use recording::RecordingState;
 use router::{ServiceState, build_router};
 
 /// Startup options, mirroring the C++ `ServiceOptions` subset that does not
@@ -107,6 +109,7 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
         store,
         Arc::new(Mutex::new(history)),
         Arc::new(AsrCache::default()),
+        Arc::new(RecordingState::default()),
         Arc::new(options),
         port,
     );

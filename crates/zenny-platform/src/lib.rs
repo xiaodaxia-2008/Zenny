@@ -6,5 +6,7 @@
 //! selects a platform; no other code branches on the target.
 
 pub mod app_data_dir;
+pub mod hotkey;
+pub mod text_input;
 
 pub use app_data_dir::app_data_dir;

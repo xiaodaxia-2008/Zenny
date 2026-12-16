@@ -302,6 +302,7 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/api/recording/stop", post(recording_stop))
         .route("/api/diarize", post(diarize))
         .route("/api/ocr", post(ocr))
+        .route("/api/ocr/context", post(ocr_context))
         .route("/v1/ocr", post(openai_ocr))
         .route("/v1/images/ocr", post(openai_ocr))
         .route("/v1/audio/speech", post(openai_speech))
@@ -1309,6 +1310,38 @@ async fn run_ocr(
                 json!({"success": false, "message": error}),
             )
         })
+}
+
+/// Reads the context window: UIA accessibility text first, OCR as a fallback.
+fn collect_ocr_context(state: &ServiceState) -> Result<(String, Vec<Value>), String> {
+    let accessibility =
+        zenny_platform::screen_capture::read_context_window_text().unwrap_or_default();
+    if !accessibility.trim().is_empty() {
+        return Ok((accessibility, Vec::new()));
+    }
+    let screenshot = zenny_platform::screen_capture::capture_context_window()?;
+    let image = decode_request_image(&screenshot)?;
+    let model_dir = resolve_model_dir(&state.options, "ppocrv6_small");
+    let outcome = state.ocr.recognize(&model_dir, &image)?;
+    Ok((outcome.text, outcome.regions))
+}
+
+async fn ocr_context(State(state): State<ServiceState>) -> Response {
+    let worker = state.clone();
+    match tokio::task::spawn_blocking(move || collect_ocr_context(&worker)).await {
+        Ok(Ok((text, regions))) => json_response(
+            StatusCode::OK,
+            json!({"success": true, "text": text, "regions": regions}),
+        ),
+        Ok(Err(error)) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+        Err(error) => json_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"success": false, "message": error.to_string()}),
+        ),
+    }
 }
 
 // --- recording ------------------------------------------------------------

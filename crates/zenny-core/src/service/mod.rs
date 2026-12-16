@@ -75,6 +75,14 @@ pub fn run_service(options: ServiceOptions) -> Result<(), String> {
 
 /// The async service entry point: load, print/validate, or listen until Ctrl-C.
 pub async fn serve(options: ServiceOptions) -> Result<(), String> {
+    serve_until(options, shutdown_signal()).await
+}
+
+/// Serves until `shutdown` completes, then stops accepting requests.
+pub async fn serve_until(
+    options: ServiceOptions,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> Result<(), String> {
     let config_path = resolve_config_path(&options);
     let store = Arc::new(open_store(&options, &config_path)?);
     if options.print_state {
@@ -145,7 +153,7 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
     };
     println!("[zenny] Listening on http://{address}:{port}");
     axum::serve(listener, build_router(state))
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(shutdown)
         .await
         .map_err(|error| error.to_string())
 }

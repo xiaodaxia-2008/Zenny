@@ -253,6 +253,111 @@ fn log_tail(name: String, lines: usize) -> Result<Vec<String>, String> {
     log_tail_at(&data_dir(), &name, lines)
 }
 
+/// Runs the embedded headless HTTP service in a background thread.
+#[derive(Default)]
+struct ServiceSupervisor {
+    running: std::sync::Mutex<Option<RunningService>>,
+}
+
+struct RunningService {
+    port: u16,
+    stop: tokio::sync::oneshot::Sender<()>,
+    worker: std::thread::JoinHandle<()>,
+}
+
+fn service_status_value(supervisor: &ServiceSupervisor) -> Value {
+    let running = supervisor
+        .running
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match running.as_ref() {
+        Some(service) => serde_json::json!({
+            "running": true,
+            "address": format!("http://127.0.0.1:{}", service.port),
+        }),
+        None => serde_json::json!({"running": false, "address": ""}),
+    }
+}
+
+fn free_port() -> Result<u16, String> {
+    let listener =
+        std::net::TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
+    listener
+        .local_addr()
+        .map(|address| address.port())
+        .map_err(|error| error.to_string())
+}
+
+fn start_service(supervisor: &ServiceSupervisor) -> Result<Value, String> {
+    let mut running = supervisor
+        .running
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if running.is_some() {
+        return Err("the service is already running".to_owned());
+    }
+    let port = free_port()?;
+    let options = ServiceOptions {
+        root: std::env::current_exe()
+            .ok()
+            .and_then(|executable| executable.parent().map(Path::to_path_buf))
+            .unwrap_or_default(),
+        port,
+        // The desktop owns the global hotkey and overlay.
+        no_hotkey: true,
+        config_file: Some(config_path()),
+        history_file: Some(history_path()),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        ..Default::default()
+    };
+    let (stop, receiver) = tokio::sync::oneshot::channel();
+    let worker = std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Runtime::new() else {
+            return;
+        };
+        let _ = runtime.block_on(zenny_core::service::serve_until(options, async move {
+            let _ = receiver.await;
+        }));
+    });
+    *running = Some(RunningService {
+        port,
+        stop,
+        worker,
+    });
+    Ok(serde_json::json!({
+        "running": true,
+        "address": format!("http://127.0.0.1:{port}"),
+    }))
+}
+
+fn stop_service(supervisor: &ServiceSupervisor) -> Result<Value, String> {
+    let service = supervisor
+        .running
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    if let Some(service) = service {
+        let _ = service.stop.send(());
+        let _ = service.worker.join();
+    }
+    Ok(serde_json::json!({"running": false}))
+}
+
+#[tauri::command]
+fn service_status(state: tauri::State<'_, ServiceSupervisor>) -> Value {
+    service_status_value(&state)
+}
+
+#[tauri::command]
+fn service_start(state: tauri::State<'_, ServiceSupervisor>) -> Result<Value, String> {
+    start_service(&state)
+}
+
+#[tauri::command]
+fn service_stop(state: tauri::State<'_, ServiceSupervisor>) -> Result<Value, String> {
+    stop_service(&state)
+}
+
 /// Options for the in-process ASR/model lookup.
 fn service_options() -> ServiceOptions {
     ServiceOptions {
@@ -572,6 +677,7 @@ fn focus_main_window(app: &tauri::AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .manage(DesktopState::default())
+        .manage(ServiceSupervisor::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
         }))
@@ -594,7 +700,10 @@ pub fn run() {
             install_cancel,
             diagnostics,
             log_files,
-            log_tail
+            log_tail,
+            service_status,
+            service_start,
+            service_stop
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
@@ -665,7 +774,8 @@ mod tests {
         chat_messages_from_value, clear_history_impl, delete_history_entry_impl,
         diagnostics_value, history_entries_at, install_model, install_status_value,
         llm_config_from_document, log_files_at, log_tail_at, model_options_value, open_store_at,
-        recording_status_value, stop_recording, update_settings_impl,
+        recording_status_value, service_status_value, start_service, stop_recording,
+        stop_service, update_settings_impl,
     };
 
     #[test]
@@ -805,6 +915,43 @@ mod tests {
         let filler = "x".repeat(MAX_LOG_BYTES as usize + 1000);
         std::fs::write(dir.path().join("big.log"), format!("{filler}\nlast line\n")).unwrap();
         assert_eq!(log_tail_at(dir.path(), "big.log", 2).unwrap(), ["last line"]);
+    }
+
+    #[test]
+    fn starts_and_stops_the_embedded_service() {
+        use std::io::{Read, Write};
+
+        use super::ServiceSupervisor;
+
+        let supervisor = ServiceSupervisor::default();
+        let started = start_service(&supervisor).unwrap();
+        let address = started["address"].as_str().unwrap().to_owned();
+        assert!(address.starts_with("http://127.0.0.1:"));
+        assert_eq!(service_status_value(&supervisor)["running"], true);
+
+        let host = address.trim_start_matches("http://");
+        let mut response = String::new();
+        for _ in 0..60 {
+            if let Ok(mut stream) = std::net::TcpStream::connect(host) {
+                write!(
+                    stream,
+                    "GET /health HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+                stream.read_to_string(&mut response).unwrap();
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(response.contains("200 OK"), "{response}");
+        assert!(response.contains("\"status\":\"ok\""), "{response}");
+
+        assert_eq!(
+            start_service(&supervisor).map(|_| ()).unwrap_err(),
+            "the service is already running"
+        );
+        stop_service(&supervisor).unwrap();
+        assert_eq!(service_status_value(&supervisor)["running"], false);
     }
 
     #[test]

@@ -5543,6 +5543,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
  "tempfile",
+ "tokio",
  "zenny-core",
  "zenny-platform",
 ]

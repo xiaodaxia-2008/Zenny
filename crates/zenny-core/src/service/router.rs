@@ -1,0 +1,1145 @@
+//! HTTP routing, authentication and the configuration/history endpoints.
+//!
+//! The C++ implementation dispatches everything in one Beast handler; here
+//! each endpoint is a small axum handler. The guard middleware reproduces the
+//! C++ checks in the same order: Host header, browser Origin, bearer auth for
+//! `/v1/*`, then the route.
+//!
+//! Not ported yet (they need ASR/OCR/TTS/recording): `/api/chat`, `/api/polish`,
+//! `/api/speech`, `/api/recording*`, `/api/transcribe*`, `/api/ocr*`,
+//! `/api/diarize`, `/v1/audio/*`, `/v1/ocr` and model installation. They answer
+//! `404 not found` until their phase lands.
+
+use std::net::IpAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use serde_json::{Value, json};
+use zenny_platform::app_data_dir;
+
+use super::ServiceOptions;
+use super::history::RecognitionHistory;
+use crate::config::{ConfigStore, LlmProviderUpdate};
+
+/// Shared state for every request handler.
+#[derive(Clone)]
+pub(super) struct ServiceState {
+    store: Arc<ConfigStore>,
+    history: Arc<Mutex<RecognitionHistory>>,
+    options: Arc<ServiceOptions>,
+    /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
+    allowed_host: String,
+    /// `localhost:<port>` accepted in the Host header.
+    allowed_localhost: String,
+}
+
+impl ServiceState {
+    pub(super) fn new(
+        store: Arc<ConfigStore>,
+        history: Arc<Mutex<RecognitionHistory>>,
+        options: Arc<ServiceOptions>,
+        port: u16,
+    ) -> Self {
+        let address = options
+            .listen_address
+            .parse::<IpAddr>()
+            .unwrap_or(IpAddr::from([127, 0, 0, 1]));
+        let host = match address {
+            IpAddr::V6(address) => format!("[{address}]:{port}"),
+            address => format!("{address}:{port}"),
+        };
+        Self {
+            store,
+            history,
+            options,
+            allowed_host: host,
+            allowed_localhost: format!("localhost:{port}"),
+        }
+    }
+}
+
+/// Builds the full application router, guard middleware included.
+pub(super) fn build_router(state: ServiceState) -> Router {
+    Router::new()
+        .route("/", get(health))
+        .route("/health", get(health))
+        .route("/healthz", get(health))
+        .route("/v1/models", get(models))
+        .route("/api/options", get(options))
+        .route("/api/config/llm", get(llm_get).post(llm_post))
+        .route("/api/state", get(app_state))
+        .route("/api/history", get(history_get))
+        .route("/api/history/list", post(history_list))
+        .route("/api/history/update", post(history_update))
+        .route("/api/history/delete", post(history_delete))
+        .route("/api/history/clear", post(history_clear))
+        .route("/api/tools", get(tools))
+        .route("/api/config", get(app_state).post(config_post))
+        .route("/api/config/reset", post(config_reset))
+        .fallback(not_found)
+        .method_not_allowed_fallback(not_found)
+        .layer(middleware::from_fn_with_state(state.clone(), guard))
+        .with_state(state)
+}
+
+// --- middleware -----------------------------------------------------------
+
+async fn guard(State(state): State<ServiceState>, request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let host = header_text(headers, header::HOST);
+    let origin = header_text(headers, header::ORIGIN);
+    let fetch_site = header_text(headers, "sec-fetch-site");
+    let browser_origin =
+        headers.contains_key(header::ORIGIN) || headers.contains_key("sec-fetch-site");
+    let allowed_browser = state
+        .options
+        .allowed_origin
+        .as_deref()
+        .is_some_and(|allowed| allowed == origin);
+    let same_origin = (origin.is_empty() && fetch_site == "same-origin")
+        || (origin == format!("http://{host}")
+            && (fetch_site.is_empty() || fetch_site == "same-origin"));
+    if (browser_origin && !allowed_browser && !same_origin)
+        || host.is_empty()
+        || (host != state.allowed_host && host != state.allowed_localhost)
+    {
+        return finish(
+            &state,
+            StatusCode::FORBIDDEN,
+            json!({"success": false, "message": "browser-origin requests are not allowed"}),
+            &origin,
+        );
+    }
+    if allowed_browser && request.method() == Method::OPTIONS {
+        let mut response = StatusCode::NO_CONTENT.into_response();
+        let headers = response.headers_mut();
+        if let Ok(value) = HeaderValue::from_str(&origin) {
+            headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
+        }
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            HeaderValue::from_static("GET, POST, OPTIONS"),
+        );
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static("Content-Type, Authorization"),
+        );
+        headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return response;
+    }
+    let api_key = if request.uri().path().starts_with("/v1/") {
+        state
+            .store
+            .document()
+            .get("settings")
+            .and_then(|settings| settings.get("apiServerApiKey"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    } else {
+        String::new()
+    };
+    let authorization = header_text(headers, header::AUTHORIZATION);
+    if !authorize_bearer(&authorization, &api_key) {
+        return finish(
+            &state,
+            StatusCode::UNAUTHORIZED,
+            json!({"error": {"message": "Invalid API key", "type": "authentication_error"}}),
+            &origin,
+        );
+    }
+    let mut response = next.run(request).await;
+    if state
+        .options
+        .allowed_origin
+        .as_deref()
+        .is_some_and(|allowed| allowed == origin)
+        && response.status() != StatusCode::FORBIDDEN
+        && let Ok(value) = HeaderValue::from_str(&origin)
+    {
+        response
+            .headers_mut()
+            .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Origin"));
+    }
+    if !response.headers().contains_key(header::CACHE_CONTROL) {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
+}
+
+/// Case-insensitive `Bearer <key>` check; an empty configured key means open.
+fn authorize_bearer(authorization: &str, api_key: &str) -> bool {
+    if api_key.is_empty() {
+        return true;
+    }
+    const PREFIX: &str = "bearer ";
+    match authorization.split_at_checked(PREFIX.len()) {
+        Some((prefix, key)) => prefix.eq_ignore_ascii_case(PREFIX) && key == api_key,
+        None => false,
+    }
+}
+
+fn header_text(headers: &HeaderMap, name: impl axum::http::header::AsHeaderName) -> String {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+// --- handlers -------------------------------------------------------------
+
+async fn health(State(state): State<ServiceState>) -> Response {
+    json_response(
+        StatusCode::OK,
+        json!({"success": true, "status": "ok", "version": state.options.version}),
+    )
+}
+
+async fn models(State(state): State<ServiceState>) -> Response {
+    let document = state.store.document();
+    let id = document
+        .get("settings")
+        .and_then(|settings| settings.get("asrProviderId"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut data = Vec::new();
+    if let Some(preset) = document
+        .get("asrPresets")
+        .and_then(Value::as_object)
+        .and_then(|presets| presets.get(id))
+    {
+        data.push(json!({
+            "id": id,
+            "object": "model",
+            "owned_by": "zenny",
+            "name": preset.get("name").and_then(Value::as_str).unwrap_or_default(),
+        }));
+    }
+    json_response(StatusCode::OK, json!({"object": "list", "data": data}))
+}
+
+async fn options(State(state): State<ServiceState>) -> Response {
+    let document = state.store.document();
+    let mut asr = Vec::new();
+    if let Some(presets) = document.get("asrPresets").and_then(Value::as_object) {
+        for (id, preset) in presets {
+            let directory = resolve_model_dir(
+                &state,
+                preset
+                    .get("modelDirName")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+            let mut installed = directory.is_dir();
+            if let Some(files) = preset.get("files").and_then(Value::as_object) {
+                for file in files.values().filter_map(Value::as_str) {
+                    if !file.is_empty() && !directory.join(file).exists() {
+                        installed = false;
+                    }
+                }
+            }
+            asr.push(json!({
+                "id": id,
+                "name": preset.get("name").and_then(Value::as_str).unwrap_or(id),
+                "installed": installed,
+            }));
+        }
+    }
+    let llm: Vec<Value> = document
+        .get("llmPresets")
+        .and_then(Value::as_object)
+        .map(|presets| {
+            presets
+                .iter()
+                .map(|(id, preset)| {
+                    json!({
+                        "id": id,
+                        "name": preset.get("name").and_then(Value::as_str).unwrap_or(id),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json_response(
+        StatusCode::OK,
+        json!({"success": true, "asr": asr, "llm": llm}),
+    )
+}
+
+async fn llm_get(State(state): State<ServiceState>) -> Response {
+    let document = state.store.document();
+    let Some(id) = document
+        .get("settings")
+        .and_then(|settings| settings.get("llmProviderId"))
+        .and_then(Value::as_str)
+    else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "settings.llmProviderId is missing"}),
+        );
+    };
+    let Some(provider) = document
+        .get("llmPresets")
+        .and_then(Value::as_object)
+        .and_then(|presets| presets.get(id))
+    else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": format!("unknown LLM provider: {id}")}),
+        );
+    };
+    json_response(
+        StatusCode::OK,
+        json!({
+            "success": true,
+            "data": {
+                "id": id,
+                "endpoint": provider.get("endpoint").and_then(Value::as_str).unwrap_or_default(),
+                "model": provider.get("currentModel").and_then(Value::as_str).unwrap_or_default(),
+                "apiKeyConfigured": !provider
+                    .get("apiKey")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .is_empty(),
+            },
+        }),
+    )
+}
+
+async fn llm_post(State(state): State<ServiceState>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json_content_type(&headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/json is required"}),
+        );
+    }
+    let input = match parse_json(&body) {
+        Ok(input) => input,
+        Err(response) => return response,
+    };
+    let (Some(endpoint), Some(model)) = (
+        input.get("endpoint").and_then(Value::as_str),
+        input.get("model").and_then(Value::as_str),
+    ) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "endpoint and model are required"}),
+        );
+    };
+    let update = LlmProviderUpdate {
+        endpoint: endpoint.to_owned(),
+        model: model.to_owned(),
+        api_key: input
+            .get("apiKey")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    };
+    match state.store.update_llm_provider(&update) {
+        Ok(()) => json_response(StatusCode::OK, json!({"success": true})),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error.to_string()}),
+        ),
+    }
+}
+
+async fn app_state(State(state): State<ServiceState>) -> Response {
+    json_response(
+        StatusCode::OK,
+        json!({"success": true, "data": state.store.state()}),
+    )
+}
+
+async fn config_post(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !is_json_content_type(&headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/json is required"}),
+        );
+    }
+    let patch = match parse_json(&body) {
+        Ok(patch) => patch,
+        Err(response) => return response,
+    };
+    match state.store.apply_patch(&patch) {
+        Ok(()) => json_response(
+            StatusCode::OK,
+            json!({"success": true, "message": "", "data": state.store.state()}),
+        ),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error.to_string(), "data": {}}),
+        ),
+    }
+}
+
+async fn config_reset(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !is_json_content_type(&headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/json is required"}),
+        );
+    }
+    let input = match parse_json(&body) {
+        Ok(input) => input,
+        Err(response) => return response,
+    };
+    if input.get("confirmed").and_then(Value::as_bool) != Some(true) {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "reset_config requires confirmed=true", "data": {}}),
+        );
+    }
+    match state.store.reset() {
+        Ok(()) => json_response(
+            StatusCode::OK,
+            json!({"success": true, "message": "", "data": state.store.state()}),
+        ),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error.to_string(), "data": {}}),
+        ),
+    }
+}
+
+async fn tools() -> Response {
+    json_response(
+        StatusCode::OK,
+        json!({
+            "success": true,
+            "data": {
+                "get_app_state": "GET /api/state",
+                "history": "GET /api/history",
+                "history_list": "POST /api/history/list",
+                "history_update": "POST /api/history/update",
+                "history_delete": "POST /api/history/delete",
+                "history_clear": "POST /api/history/clear",
+                "update_config": "POST /api/config",
+                "reset_config": "POST /api/config/reset",
+                "transcribe": "POST /api/transcribe",
+                "stream_start": "POST /api/transcribe/stream/start",
+                "stream_audio": "POST /api/transcribe/stream/audio",
+                "stream_finish": "POST /api/transcribe/stream/finish",
+                "stream_cancel": "POST /api/transcribe/stream/cancel",
+                "ocr": "POST /api/ocr",
+                "ocr_context": "POST /api/ocr/context",
+                "diarize": "POST /api/diarize",
+                "polish": "POST /api/polish",
+                "speech": "POST /api/speech",
+                "recording": "GET /api/recording",
+                "start_recording": "POST /api/recording/start",
+                "stop_recording": "POST /api/recording/stop",
+            },
+        }),
+    )
+}
+
+// --- history --------------------------------------------------------------
+
+async fn history_get(State(state): State<ServiceState>) -> Response {
+    search_history(&state, "", 0, 100)
+}
+
+async fn history_list(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !is_json_content_type(&headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/json is required"}),
+        );
+    }
+    let args = match parse_json(&body) {
+        Ok(args) => args,
+        Err(response) => return response,
+    };
+    let offset = args.get("offset").and_then(Value::as_i64).unwrap_or(0);
+    let limit = args.get("limit").and_then(Value::as_i64).unwrap_or(100);
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if offset < 0 || !(1..=1000).contains(&limit) {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({
+                "success": false,
+                "message": "history offset must be nonnegative and limit must be 1..1000",
+            }),
+        );
+    }
+    search_history(&state, query, offset, limit)
+}
+
+fn search_history(state: &ServiceState, query: &str, offset: i64, limit: i64) -> Response {
+    let history = state
+        .history
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match history.search(query, offset, limit) {
+        Ok(entries) => {
+            let rows: Vec<Value> = entries
+                .into_iter()
+                .map(|entry| {
+                    json!({"id": entry.id, "text": entry.text, "createdAt": entry.created_at})
+                })
+                .collect();
+            json_response(StatusCode::OK, json!({"success": true, "entries": rows}))
+        }
+        Err(error) => json_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"success": false, "message": error.to_string()}),
+        ),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum HistoryMutation {
+    Update,
+    Delete,
+    Clear,
+}
+
+async fn history_update(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    mutate_history(&state, &headers, &body, HistoryMutation::Update)
+}
+
+async fn history_delete(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    mutate_history(&state, &headers, &body, HistoryMutation::Delete)
+}
+
+async fn history_clear(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    mutate_history(&state, &headers, &body, HistoryMutation::Clear)
+}
+
+fn mutate_history(
+    state: &ServiceState,
+    headers: &HeaderMap,
+    body: &Bytes,
+    mutation: HistoryMutation,
+) -> Response {
+    if !is_json_content_type(headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/json is required"}),
+        );
+    }
+    let args = match parse_json(body) {
+        Ok(args) => args,
+        Err(response) => return response,
+    };
+    let history = state
+        .history
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let changed = match mutation {
+        HistoryMutation::Clear => {
+            if args.get("confirmed").and_then(Value::as_bool) != Some(true) {
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    json!({"success": false, "message": "history clear requires confirmed=true"}),
+                );
+            }
+            history.clear()
+        }
+        HistoryMutation::Delete | HistoryMutation::Update => {
+            let Some(id) = args.get("id").and_then(Value::as_i64) else {
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    json!({"success": false, "message": "history id must be an integer"}),
+                );
+            };
+            if id <= 0 {
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    json!({"success": false, "message": "history id must be positive"}),
+                );
+            }
+            if matches!(mutation, HistoryMutation::Delete) {
+                history.remove(id)
+            } else {
+                let Some(text) = args.get("text").and_then(Value::as_str) else {
+                    return json_response(
+                        StatusCode::BAD_REQUEST,
+                        json!({"success": false, "message": "history text must be a string"}),
+                    );
+                };
+                if text.is_empty() {
+                    return json_response(
+                        StatusCode::BAD_REQUEST,
+                        json!({"success": false, "message": "history text must not be empty"}),
+                    );
+                }
+                history.update(id, text)
+            }
+        }
+    };
+    match changed {
+        Ok(()) => json_response(StatusCode::OK, json!({"success": true})),
+        Err(error) => json_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"success": false, "message": error.to_string()}),
+        ),
+    }
+}
+
+// --- shared helpers -------------------------------------------------------
+
+fn resolve_model_dir(state: &ServiceState, name: &str) -> PathBuf {
+    let primary = state
+        .options
+        .models_dir
+        .clone()
+        .unwrap_or_else(|| state.options.root.join("models"))
+        .join(name);
+    if primary.is_dir() {
+        primary
+    } else {
+        state
+            .options
+            .fallback_models_dir
+            .clone()
+            .unwrap_or_else(|| app_data_dir().join("models"))
+            .join(name)
+    }
+}
+
+fn is_json_content_type(headers: &HeaderMap) -> bool {
+    let Some(value) = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let media_type = value.split(';').next().unwrap_or_default();
+    media_type
+        .trim_matches(|character| character == ' ' || character == '\t')
+        .eq_ignore_ascii_case("application/json")
+}
+
+fn parse_json(body: &Bytes) -> Result<Value, Response> {
+    serde_json::from_slice(body).map_err(|error| {
+        json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error.to_string()}),
+        )
+    })
+}
+
+fn json_response(status: StatusCode, body: Value) -> Response {
+    (
+        status,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json; charset=utf-8"),
+        )],
+        body.to_string(),
+    )
+        .into_response()
+}
+
+async fn not_found() -> Response {
+    json_response(
+        StatusCode::NOT_FOUND,
+        json!({"success": false, "message": "not found"}),
+    )
+}
+
+/// Adds the CORS header when the request origin is the configured one (never
+/// on a 403) and always disables caching, like the C++ response writer.
+fn finish(state: &ServiceState, status: StatusCode, body: Value, origin: &str) -> Response {
+    let mut response = json_response(status, body);
+    if state
+        .options
+        .allowed_origin
+        .as_deref()
+        .is_some_and(|allowed| allowed == origin)
+        && status != StatusCode::FORBIDDEN
+        && let Ok(value) = HeaderValue::from_str(origin)
+    {
+        response
+            .headers_mut()
+            .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Origin"));
+    }
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{HeaderMap, Request};
+    use http_body_util::BodyExt;
+    use tempfile::TempDir;
+    use tower::ServiceExt;
+
+    use super::{ServiceState, build_router};
+    use crate::config::ConfigStore;
+    use crate::service::ServiceOptions;
+    use crate::service::history::RecognitionHistory;
+
+    struct Reply {
+        status: axum::http::StatusCode,
+        headers: HeaderMap,
+        body: serde_json::Value,
+    }
+
+    fn state_with(defaults: serde_json::Value, options: ServiceOptions) -> (ServiceState, TempDir) {
+        let dir = TempDir::new().unwrap();
+        let store = ConfigStore::from_defaults(defaults, dir.path().join("config.json"));
+        store.load().unwrap();
+        let history = RecognitionHistory::open(&dir.path().join("history.db")).unwrap();
+        let state = ServiceState::new(
+            std::sync::Arc::new(store),
+            std::sync::Arc::new(std::sync::Mutex::new(history)),
+            std::sync::Arc::new(options),
+            8767,
+        );
+        (state, dir)
+    }
+
+    fn default_state() -> (ServiceState, TempDir) {
+        state_with(
+            serde_json::json!({
+                "settings": {
+                    "asrProviderId": "asr",
+                    "llmProviderId": "llm",
+                    "apiServerApiKey": "",
+                    "theme": "system",
+                    "triggerHotkey": "Ctrl+Alt+Space"
+                },
+                "asrPresets": {"asr": {"name": "Test ASR", "modelDirName": "missing-model"}},
+                "llmPresets": {"llm": {"name": "Test LLM", "endpoint": "", "currentModel": ""}}
+            }),
+            ServiceOptions::default(),
+        )
+    }
+
+    async fn call_with(
+        router: &axum::Router,
+        method: axum::http::Method,
+        uri: &str,
+        host: &str,
+        body: Option<serde_json::Value>,
+        headers: &[(&str, &str)],
+    ) -> Reply {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("host", host);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = match body {
+            Some(body) => builder
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        };
+        let response = router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = if bytes.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        Reply {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    async fn call(
+        router: &axum::Router,
+        method: axum::http::Method,
+        uri: &str,
+        body: Option<serde_json::Value>,
+    ) -> Reply {
+        call_with(router, method, uri, "127.0.0.1:8767", body, &[]).await
+    }
+
+    #[tokio::test]
+    async fn health_reports_ok() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let reply = call(&router, axum::http::Method::GET, "/health", None).await;
+        assert_eq!(reply.status, axum::http::StatusCode::OK);
+        assert_eq!(reply.body["status"], "ok");
+        assert_eq!(reply.body["success"], true);
+        assert_eq!(
+            reply
+                .headers
+                .get(axum::http::header::CACHE_CONTROL)
+                .unwrap(),
+            "no-store"
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_a_foreign_host() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let reply = call_with(
+            &router,
+            axum::http::Method::GET,
+            "/health",
+            "evil.example:8767",
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::FORBIDDEN);
+        assert_eq!(reply.body["success"], false);
+        assert_eq!(
+            reply.body["message"],
+            "browser-origin requests are not allowed"
+        );
+    }
+
+    #[tokio::test]
+    async fn enforces_browser_origin_rules() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let rejected = call_with(
+            &router,
+            axum::http::Method::GET,
+            "/health",
+            "127.0.0.1:8767",
+            None,
+            &[("origin", "http://evil.example")],
+        )
+        .await;
+        assert_eq!(rejected.status, axum::http::StatusCode::FORBIDDEN);
+
+        let same_origin = call_with(
+            &router,
+            axum::http::Method::GET,
+            "/health",
+            "127.0.0.1:8767",
+            None,
+            &[("sec-fetch-site", "same-origin")],
+        )
+        .await;
+        assert_eq!(same_origin.status, axum::http::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn allows_configured_browser_origin_and_cors_preflight() {
+        let options = ServiceOptions {
+            allowed_origin: Some("http://localhost:5173".to_owned()),
+            ..Default::default()
+        };
+        let (state, _dir) = state_with(serde_json::json!({"settings": {}}), options);
+        let router = build_router(state);
+        let preflight = call_with(
+            &router,
+            axum::http::Method::OPTIONS,
+            "/api/state",
+            "127.0.0.1:8767",
+            None,
+            &[("origin", "http://localhost:5173")],
+        )
+        .await;
+        assert_eq!(preflight.status, axum::http::StatusCode::NO_CONTENT);
+        assert_eq!(
+            preflight
+                .headers
+                .get(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .unwrap(),
+            "http://localhost:5173"
+        );
+
+        let fetched = call_with(
+            &router,
+            axum::http::Method::GET,
+            "/api/state",
+            "127.0.0.1:8767",
+            None,
+            &[("origin", "http://localhost:5173")],
+        )
+        .await;
+        assert_eq!(fetched.status, axum::http::StatusCode::OK);
+        assert!(
+            fetched
+                .headers
+                .contains_key(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        );
+    }
+
+    #[tokio::test]
+    async fn requires_the_bearer_key_only_for_v1_routes() {
+        let (state, _dir) = state_with(
+            serde_json::json!({
+                "settings": {"apiServerApiKey": "secret", "asrProviderId": "asr"},
+                "asrPresets": {"asr": {"name": "Test ASR"}}
+            }),
+            ServiceOptions::default(),
+        );
+        let router = build_router(state);
+        let unauthorized = call(&router, axum::http::Method::GET, "/v1/models", None).await;
+        assert_eq!(unauthorized.status, axum::http::StatusCode::UNAUTHORIZED);
+        assert_eq!(unauthorized.body["error"]["message"], "Invalid API key");
+
+        let wrong = call_with(
+            &router,
+            axum::http::Method::GET,
+            "/v1/models",
+            "127.0.0.1:8767",
+            None,
+            &[("authorization", "Bearer nope")],
+        )
+        .await;
+        assert_eq!(wrong.status, axum::http::StatusCode::UNAUTHORIZED);
+
+        let authorized = call_with(
+            &router,
+            axum::http::Method::GET,
+            "/v1/models",
+            "127.0.0.1:8767",
+            None,
+            &[("authorization", "bEaReR secret")],
+        )
+        .await;
+        assert_eq!(authorized.status, axum::http::StatusCode::OK);
+
+        let state_route = call(&router, axum::http::Method::GET, "/api/state", None).await;
+        assert_eq!(state_route.status, axum::http::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn lists_the_current_asr_model() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let reply = call(&router, axum::http::Method::GET, "/v1/models", None).await;
+        assert_eq!(reply.status, axum::http::StatusCode::OK);
+        assert_eq!(reply.body["object"], "list");
+        assert_eq!(reply.body["data"][0]["id"], "asr");
+        assert_eq!(reply.body["data"][0]["name"], "Test ASR");
+    }
+
+    #[tokio::test]
+    async fn exposes_options_with_installation_state() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let reply = call(&router, axum::http::Method::GET, "/api/options", None).await;
+        assert_eq!(reply.status, axum::http::StatusCode::OK);
+        assert_eq!(reply.body["asr"][0]["id"], "asr");
+        assert_eq!(reply.body["asr"][0]["installed"], false);
+        assert_eq!(reply.body["llm"][0]["id"], "llm");
+    }
+
+    #[tokio::test]
+    async fn reads_and_updates_the_configuration() {
+        let (state, _dir) = default_state();
+        let router = build_router(state.clone());
+        let read = call(&router, axum::http::Method::GET, "/api/config", None).await;
+        assert_eq!(read.status, axum::http::StatusCode::OK);
+        assert_eq!(read.body["success"], true);
+        assert_eq!(read.body["data"]["triggerHotkey"], "Ctrl+Alt+Space");
+
+        let updated = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/config",
+            Some(serde_json::json!({"theme": "dark"})),
+        )
+        .await;
+        assert_eq!(updated.status, axum::http::StatusCode::OK);
+        assert_eq!(updated.body["success"], true);
+        assert_eq!(updated.body["data"]["theme"], "dark");
+        assert_eq!(state.store.document()["settings"]["theme"], "dark");
+
+        let rejected = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/config",
+            Some(serde_json::json!({"theme": "blue"})),
+        )
+        .await;
+        assert_eq!(rejected.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(rejected.body["success"], false);
+        assert_eq!(rejected.body["message"], "theme is not supported");
+    }
+
+    #[tokio::test]
+    async fn config_reset_requires_confirmation() {
+        let (state, _dir) = default_state();
+        let router = build_router(state.clone());
+        call(
+            &router,
+            axum::http::Method::POST,
+            "/api/config",
+            Some(serde_json::json!({"theme": "dark"})),
+        )
+        .await;
+        let unconfirmed = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/config/reset",
+            Some(serde_json::json!({})),
+        )
+        .await;
+        assert_eq!(unconfirmed.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(
+            unconfirmed.body["message"],
+            "reset_config requires confirmed=true"
+        );
+
+        let confirmed = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/config/reset",
+            Some(serde_json::json!({"confirmed": true})),
+        )
+        .await;
+        assert_eq!(confirmed.status, axum::http::StatusCode::OK);
+        assert_eq!(confirmed.body["success"], true);
+        assert_eq!(state.store.document()["settings"]["theme"], "system");
+    }
+
+    #[tokio::test]
+    async fn rejects_a_non_json_content_type() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let request = Request::builder()
+            .method(axum::http::Method::POST)
+            .uri("/api/config")
+            .header("host", "127.0.0.1:8767")
+            .header("content-type", "text/plain")
+            .body(Body::from("{}"))
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+    }
+
+    #[tokio::test]
+    async fn history_supports_list_search_update_delete_and_clear() {
+        let (state, _dir) = default_state();
+        {
+            let history = state.history.lock().unwrap();
+            history.add("first entry", "2025-01-01T00:00:00Z").unwrap();
+            history.add("second entry", "2025-01-02T00:00:00Z").unwrap();
+        }
+        let router = build_router(state);
+
+        let listed = call(&router, axum::http::Method::GET, "/api/history", None).await;
+        assert_eq!(listed.status, axum::http::StatusCode::OK);
+        assert_eq!(listed.body["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(listed.body["entries"][0]["text"], "second entry");
+
+        let searched = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/history/list",
+            Some(serde_json::json!({"query": "FIRST"})),
+        )
+        .await;
+        assert_eq!(searched.body["entries"].as_array().unwrap().len(), 1);
+        let id = searched.body["entries"][0]["id"].as_i64().unwrap();
+
+        let updated = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/history/update",
+            Some(serde_json::json!({"id": id, "text": "renamed"})),
+        )
+        .await;
+        assert_eq!(updated.body["success"], true);
+        let renamed = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/history/list",
+            Some(serde_json::json!({"query": "renamed"})),
+        )
+        .await;
+        assert_eq!(renamed.body["entries"].as_array().unwrap().len(), 1);
+
+        let deleted = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/history/delete",
+            Some(serde_json::json!({"id": id})),
+        )
+        .await;
+        assert_eq!(deleted.body["success"], true);
+
+        let invalid = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/history/list",
+            Some(serde_json::json!({"limit": 0})),
+        )
+        .await;
+        assert_eq!(invalid.status, axum::http::StatusCode::BAD_REQUEST);
+
+        let cleared = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/history/clear",
+            Some(serde_json::json!({"confirmed": true})),
+        )
+        .await;
+        assert_eq!(cleared.body["success"], true);
+        let empty = call(&router, axum::http::Method::GET, "/api/history", None).await;
+        assert!(empty.body["entries"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn unknown_routes_and_methods_are_not_found() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let unknown = call(&router, axum::http::Method::GET, "/api/chat", None).await;
+        assert_eq!(unknown.status, axum::http::StatusCode::NOT_FOUND);
+        assert_eq!(unknown.body["message"], "not found");
+        let wrong_method = call(&router, axum::http::Method::DELETE, "/api/state", None).await;
+        assert_eq!(wrong_method.status, axum::http::StatusCode::NOT_FOUND);
+    }
+}

@@ -12,6 +12,13 @@ pub mod state;
 pub mod store;
 pub mod validate;
 
+/// The shipped default configuration, embedded at build time like the C++
+/// `kDefaultConfigJson` generated from the same file.
+pub const DEFAULT_CONFIG_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../resources/misc/config.json"
+));
+
 pub use error::ConfigError;
 pub use state::{LlmProviderUpdate, RegexReplacement, SettingsState};
 pub use store::ConfigStore;

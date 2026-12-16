@@ -8,7 +8,7 @@ use std::time::Duration;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{ConnectionExt, GrabMode, ModMask};
-use x11rb::rust_connection::RustConnection;
+use x11rb::rust_connection::{DefaultStream, RustConnection};
 
 /// A registered global shortcut. Dropping it unregisters the shortcut.
 pub struct HotkeyListener {
@@ -58,7 +58,7 @@ fn run(
     callback: impl Fn(),
     ready: &std::sync::mpsc::Sender<Result<(), String>>,
 ) -> Result<(), String> {
-    let (connection, screen) = x11rb::connect(None).map_err(|error| error.to_string())?;
+    let (connection, screen) = connect()?;
     let root = connection.setup().roots[screen].root;
     let keycode = keycode_for(&connection, key)?;
     // Grab the shortcut with every lock-state combination the X server may
@@ -187,6 +187,61 @@ fn keycode_for(connection: &RustConnection, name: &str) -> Result<u8, String> {
     Err(format!("no keycode for key: {name}"))
 }
 
+/// Connects to the X server through its abstract socket with X authority.
+fn connect() -> Result<(RustConnection, usize), String> {
+    let display = std::env::var("DISPLAY").map_err(|_| "DISPLAY is not set".to_owned())?;
+    let number = display
+        .rsplit(':')
+        .next()
+        .and_then(|part| part.split('.').next())
+        .unwrap_or("0");
+    let path = format!("/tmp/.X11-unix/X{number}");
+    use std::os::linux::net::SocketAddrExt;
+    let address = std::os::unix::net::SocketAddr::from_abstract_name(path.as_bytes())
+        .map_err(|error| error.to_string())?;
+    let stream = std::os::unix::net::UnixStream::connect_addr(&address)
+        .map_err(|error| format!("cannot connect to {path}: {error}"))?;
+    let (stream, _peer) =
+        DefaultStream::from_unix_stream(stream).map_err(|error| error.to_string())?;
+    let (auth_name, auth_data) = read_auth(number)?;
+    RustConnection::connect_to_stream_with_auth_info(stream, 0, auth_name, auth_data)
+        .map_err(|error| error.to_string())
+        .map(|connection| (connection, 0))
+}
+
+/// Reads the MIT-MAGIC-COOKIE-1 entry for `display_number` from XAUTHORITY.
+fn read_auth(display_number: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let path = std::env::var("XAUTHORITY")
+        .map(std::path::PathBuf::from)
+        .or_else(|_| {
+            std::env::var("HOME").map(|home| std::path::PathBuf::from(home).join(".Xauthority"))
+        })
+        .map_err(|_| "XAUTHORITY is not set".to_owned())?;
+    let data = std::fs::read(path).map_err(|error| error.to_string())?;
+    let mut offset = 0;
+    let read_field = |data: &[u8], offset: &mut usize| -> Option<Vec<u8>> {
+        let length = data.get(*offset..*offset + 2)?;
+        let length = usize::from(u16::from_be_bytes([length[0], length[1]]));
+        *offset += 2;
+        let field = data.get(*offset..*offset + length)?.to_vec();
+        *offset += length;
+        Some(field)
+    };
+    while offset < data.len() {
+        let truncated = || "truncated X authority file".to_owned();
+        let _family = data.get(offset..offset + 2).ok_or_else(truncated)?.to_vec();
+        offset += 2;
+        let _address = read_field(&data, &mut offset).ok_or_else(truncated)?;
+        let entry_number = read_field(&data, &mut offset).ok_or_else(truncated)?;
+        let name = read_field(&data, &mut offset).ok_or_else(truncated)?;
+        let cookie = read_field(&data, &mut offset).ok_or_else(truncated)?;
+        if name == b"MIT-MAGIC-COOKIE-1" && String::from_utf8_lossy(&entry_number) == display_number
+        {
+            return Ok((name, cookie));
+        }
+    }
+    Err("no X authority entry found".to_owned())
+}
 #[cfg(test)]
 mod tests {
     use super::parse_shortcut;
@@ -202,9 +257,7 @@ mod tests {
         assert!(parse_shortcut("Ctrl+A+B").is_err());
     }
 
-
     #[test]
-    #[ignore = "X11 grab hangs under Xvfb; needs a real display"]
     fn grabs_a_key_when_a_display_is_available() {
         if std::env::var_os("DISPLAY").is_none() {
             eprintln!("skipping: no X11 display");
@@ -215,6 +268,3 @@ mod tests {
         drop(listener);
     }
 }
-
-
-

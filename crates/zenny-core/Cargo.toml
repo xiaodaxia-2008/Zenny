@@ -1,0 +1,16 @@
+[package]
+name = "zenny-core"
+description = "Zenny core engine: configuration, audio, ASR/OCR/TTS and the headless service."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+regex = "1.11"
+
+[dev-dependencies]
+tempfile = "3.15"

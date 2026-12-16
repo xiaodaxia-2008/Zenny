@@ -1,0 +1,28 @@
+# Rust workspace for the Zenny rewrite.
+#
+# The C++ implementation still lives in `src/` and is built with CMake. The
+# Rust workspace grows module by module next to it; see crates/zenny-core for
+# the first migrated piece (configuration).
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/zenny-core",
+    "crates/zenny-platform",
+    "crates/zenny-cli",
+    "apps/zenny-desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/xiaodaxia-2008/Zenny"
+
+[workspace.dependencies]
+zenny-core = { path = "crates/zenny-core" }
+zenny-platform = { path = "crates/zenny-platform" }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"

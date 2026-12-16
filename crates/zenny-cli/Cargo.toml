@@ -1,0 +1,16 @@
+[package]
+name = "zenny-cli"
+description = "Zenny headless command line interface."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "zenny"
+path = "src/main.rs"
+
+[dependencies]
+zenny-core = { workspace = true }
+zenny-platform = { workspace = true }
+serde_json = { workspace = true }

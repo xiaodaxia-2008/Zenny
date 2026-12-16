@@ -1,0 +1,10 @@
+//! Zenny platform layer.
+//!
+//! Mirrors the C++ layout rule documented in `AGENTS.md`: the public surface
+//! lives here, and every operating-system implementation sits in its own
+//! `windows`/`linux`/`macos` module. Only [`app_data_dir`]'s module declaration
+//! selects a platform; no other code branches on the target.
+
+pub mod app_data_dir;
+
+pub use app_data_dir::app_data_dir;

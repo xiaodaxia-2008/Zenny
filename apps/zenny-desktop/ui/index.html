@@ -182,6 +182,32 @@
         font-size: 0.75rem;
         margin-top: 0.35rem;
       }
+      .record {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        margin: 0.5rem 0 1rem;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #52525a;
+      }
+      .dot.active {
+        background: #ff5f5f;
+        box-shadow: 0 0 8px #ff5f5f;
+      }
+      #record-text {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.7rem;
+        min-height: 3rem;
+        margin: 0.3rem 0 0;
+        white-space: pre-wrap;
+        font-size: 0.88rem;
+      }
       .history {
         display: flex;
         flex-direction: column;
@@ -236,6 +262,7 @@
       <nav class="tabs">
         <button id="tab-settings" class="active" type="button">Settings</button>
         <button id="tab-history" type="button">History</button>
+        <button id="tab-record" type="button">Record</button>
         <button id="tab-chat" type="button">Chat</button>
       </nav>
     </header>
@@ -320,6 +347,21 @@
         <div class="history" id="history-list"></div>
         <div class="empty" id="history-empty" hidden>No entries.</div>
         <div class="status" id="history-status"></div>
+      </section>
+      <section id="page-record">
+        <div class="record">
+          <span class="dot" id="record-dot"></span>
+          <strong id="record-label">Idle</strong>
+          <span class="status" id="record-error"></span>
+        </div>
+        <div class="actions">
+          <button class="primary" id="record-start" type="button">Start recording</button>
+          <button class="ghost" id="record-stop" type="button">Stop</button>
+        </div>
+        <label class="wide" style="margin-top: 1rem">
+          Last transcription
+          <pre id="record-text">–</pre>
+        </label>
       </section>
       <section id="page-chat">
         <div class="chat-log" id="chat-log"></div>
@@ -486,17 +528,61 @@
       });
 
       function selectTab(name) {
-        for (const tab of ["settings", "history", "chat"]) {
+        for (const tab of ["settings", "history", "record", "chat"]) {
           document.getElementById(`tab-${tab}`).classList.toggle("active", tab === name);
           document.getElementById(`page-${tab}`).classList.toggle("active", tab === name);
         }
+        if (recordTimer) {
+          clearInterval(recordTimer);
+          recordTimer = null;
+        }
         if (name === "history") {
           loadHistory();
+        } else if (name === "record") {
+          refreshRecording();
+          recordTimer = setInterval(refreshRecording, 1000);
         }
       }
       document.getElementById("tab-settings").addEventListener("click", () => selectTab("settings"));
       document.getElementById("tab-history").addEventListener("click", () => selectTab("history"));
+      document.getElementById("tab-record").addEventListener("click", () => selectTab("record"));
       document.getElementById("tab-chat").addEventListener("click", () => selectTab("chat"));
+
+      let recordTimer = null;
+      const recordDot = document.getElementById("record-dot");
+      const recordLabel = document.getElementById("record-label");
+      const recordText = document.getElementById("record-text");
+      const recordError = document.getElementById("record-error");
+
+      async function refreshRecording() {
+        try {
+          const status = await invoke("recording_status");
+          recordDot.classList.toggle("active", status.recording);
+          recordLabel.textContent = status.recording ? "Recording…" : "Idle";
+          recordText.textContent = status.text || "–";
+          recordError.textContent = status.error || "";
+        } catch (error) {
+          recordError.textContent = String(error);
+        }
+      }
+
+      document.getElementById("record-start").addEventListener("click", async () => {
+        try {
+          await invoke("recording_start");
+        } catch (error) {
+          recordError.textContent = String(error);
+        }
+        refreshRecording();
+      });
+      document.getElementById("record-stop").addEventListener("click", async () => {
+        recordLabel.textContent = "Transcribing…";
+        try {
+          await invoke("recording_stop");
+        } catch (error) {
+          recordError.textContent = String(error);
+        }
+        refreshRecording();
+      });
 
       const conversation = [];
       const chatLog = document.getElementById("chat-log");

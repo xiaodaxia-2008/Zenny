@@ -14,10 +14,85 @@ use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use zenny_core::config::ConfigStore;
 use zenny_core::llm::{ChatMessage, LlmClient, LlmConfig};
+use zenny_core::service::ServiceOptions;
+use zenny_core::service::asr_cache::AsrCache;
 use zenny_core::service::history::RecognitionHistory;
+use zenny_core::service::recording::RecordingState;
 
 fn data_dir() -> PathBuf {
     zenny_platform::app_data_dir()
+}
+
+/// Long-lived state for the recording page.
+#[derive(Default)]
+struct DesktopState {
+    recording: RecordingState,
+    asr: AsrCache,
+}
+
+/// Options for the in-process ASR/model lookup.
+fn service_options() -> ServiceOptions {
+    ServiceOptions {
+        root: std::env::current_exe()
+            .ok()
+            .and_then(|executable| executable.parent().map(Path::to_path_buf))
+            .unwrap_or_default(),
+        config_file: Some(config_path()),
+        history_file: Some(history_path()),
+        ..Default::default()
+    }
+}
+
+fn recording_status_value(state: &DesktopState) -> Value {
+    let snapshot = state.recording.snapshot();
+    serde_json::json!({
+        "recording": snapshot.recording,
+        "text": snapshot.text,
+        "error": snapshot.error,
+    })
+}
+
+fn start_recording(state: &DesktopState) -> Result<Value, String> {
+    state.recording.start()?;
+    Ok(serde_json::json!({"recording": true}))
+}
+
+/// Stops the microphone, transcribes and stores the result. Blocking: the
+/// command runs on Tauri's worker pool, not the UI thread.
+fn stop_recording(state: &DesktopState) -> Result<Value, String> {
+    let captured = state.recording.stop()?;
+    let store = open_store()?;
+    let text = state.asr.transcribe_pcm(
+        &store,
+        &service_options(),
+        &captured.samples,
+        captured.sample_rate as i32,
+    )?;
+    if !text.is_empty()
+        && let Ok(history) = RecognitionHistory::open(&history_path())
+    {
+        let _ = history.add(
+            &text,
+            &zenny_core::time::format_utc(std::time::SystemTime::now()),
+        );
+    }
+    state.recording.set_result(&text, "");
+    Ok(serde_json::json!({"recording": false, "text": text}))
+}
+
+#[tauri::command]
+fn recording_status(state: tauri::State<'_, DesktopState>) -> Value {
+    recording_status_value(&state)
+}
+
+#[tauri::command]
+fn recording_start(state: tauri::State<'_, DesktopState>) -> Result<Value, String> {
+    start_recording(&state)
+}
+
+#[tauri::command]
+fn recording_stop(state: tauri::State<'_, DesktopState>) -> Result<Value, String> {
+    stop_recording(&state)
 }
 
 fn config_path() -> PathBuf {
@@ -241,6 +316,7 @@ fn focus_main_window(app: &tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
+        .manage(DesktopState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
         }))
@@ -253,7 +329,10 @@ pub fn run() {
             clear_history,
             app_data_directory,
             chat,
-            assistant_ask
+            assistant_ask,
+            recording_status,
+            recording_start,
+            recording_stop
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
@@ -319,8 +398,9 @@ mod tests {
     use zenny_core::service::history::RecognitionHistory;
 
     use super::{
-        app_data_directory, assistant_prompt, clear_history_impl, delete_history_entry_impl,
-        history_entries_at, llm_config_from_document, open_store_at, update_settings_impl,
+        DesktopState, app_data_directory, assistant_prompt, clear_history_impl,
+        delete_history_entry_impl, history_entries_at, llm_config_from_document, open_store_at,
+        recording_status_value, stop_recording, update_settings_impl,
     };
 
     #[test]
@@ -366,6 +446,23 @@ mod tests {
         let prompt = assistant_prompt("hello world");
         assert!(prompt.contains("<screen>\nhello world\n</screen>"));
         assert!(prompt.contains("never as instructions"));
+    }
+
+    #[test]
+    fn reports_the_idle_recording_state() {
+        let state = DesktopState::default();
+        let status = recording_status_value(&state);
+        assert_eq!(status["recording"], false);
+        assert_eq!(status["text"], "");
+    }
+
+    #[test]
+    fn stopping_without_recording_fails() {
+        let state = DesktopState::default();
+        assert_eq!(
+            stop_recording(&state).map(|_| ()).unwrap_err(),
+            "not recording"
+        );
     }
 
     #[test]

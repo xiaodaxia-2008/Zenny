@@ -25,6 +25,14 @@ pub struct HotkeyListener {
 }
 
 impl HotkeyListener {
+    /// Posts a synthetic `WM_HOTKEY` to the listener thread. Used by tests and
+    /// by hosts that forward hotkey events.
+    pub fn simulate_press(&self) {
+        unsafe {
+            PostThreadMessageW(self.thread_id, WM_HOTKEY, 0, 0);
+        }
+    }
+
     /// Parses and registers `shortcut`, invoking `callback` on every press.
     pub fn register(shortcut: &str, callback: impl Fn() + Send + 'static) -> Result<Self, String> {
         let (modifiers, key) = parse_shortcut(shortcut)?;
@@ -169,7 +177,6 @@ mod tests {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_CONTROL, VK_MENU,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY};
 
     #[test]
     fn parses_and_rejects_shortcuts() {
@@ -190,9 +197,7 @@ mod tests {
             let _ = sender.send(());
         })
         .expect("Ctrl+Alt+K can be registered");
-        unsafe {
-            PostThreadMessageW(listener.thread_id, WM_HOTKEY, 0, 0);
-        }
+        listener.simulate_press();
         assert!(
             receiver.recv_timeout(Duration::from_secs(2)).is_ok(),
             "hotkey callback did not fire"

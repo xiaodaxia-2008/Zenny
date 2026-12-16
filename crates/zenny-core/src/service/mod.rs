@@ -114,6 +114,11 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
         Arc::new(options),
         port,
     );
+    let _hotkey = if state.options.no_hotkey {
+        None
+    } else {
+        spawn_hotkey_worker(state.clone())
+    };
     println!("[zenny] Listening on http://{address}:{port}");
     axum::serve(listener, build_router(state))
         .with_graceful_shutdown(shutdown_signal())
@@ -168,6 +173,35 @@ fn open_store(options: &ServiceOptions, config_path: &Path) -> Result<ConfigStor
     };
     store.load().map_err(|error| error.to_string())?;
     Ok(store)
+}
+
+/// Registers the configured trigger hotkey and toggles recording on press.
+///
+/// Registration failures are reported through `GET /api/recording`
+/// (`hotkey_error`) instead of aborting startup, like the C++ service.
+pub(in crate::service) fn spawn_hotkey_worker(
+    state: ServiceState,
+) -> Option<zenny_platform::hotkey::HotkeyListener> {
+    let shortcut = state.store.trigger_hotkey();
+    if shortcut.is_empty() {
+        return None;
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let listener = match zenny_platform::hotkey::HotkeyListener::register(&shortcut, move || {
+        let _ = sender.send(());
+    }) {
+        Ok(listener) => listener,
+        Err(error) => {
+            state.recording.set_hotkey_error(&error);
+            return None;
+        }
+    };
+    std::thread::spawn(move || {
+        for () in receiver {
+            state.handle_hotkey_press();
+        }
+    });
+    Some(listener)
 }
 
 async fn shutdown_signal() {

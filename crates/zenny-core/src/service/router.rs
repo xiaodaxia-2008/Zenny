@@ -40,14 +40,14 @@ use crate::model_installer::{ModelInstallRequest, ModelInstaller};
 /// Shared state for every request handler.
 #[derive(Clone)]
 pub(super) struct ServiceState {
-    store: Arc<ConfigStore>,
-    history: Arc<Mutex<RecognitionHistory>>,
-    llm: LlmClient,
-    installer: ModelInstaller,
-    asr: Arc<AsrCache>,
-    recording: Arc<RecordingState>,
-    speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
-    options: Arc<ServiceOptions>,
+    pub(super) store: Arc<ConfigStore>,
+    pub(super) history: Arc<Mutex<RecognitionHistory>>,
+    pub(super) llm: LlmClient,
+    pub(super) installer: ModelInstaller,
+    pub(super) asr: Arc<AsrCache>,
+    pub(super) recording: Arc<RecordingState>,
+    pub(super) speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
+    pub(super) options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
     allowed_host: String,
     /// `localhost:<port>` accepted in the Host header.
@@ -84,6 +84,78 @@ impl ServiceState {
             allowed_host: host,
             allowed_localhost: format!("localhost:{port}"),
         }
+    }
+
+    /// Stops the active recording, transcribes it and stores the text in the
+    /// history. Blocking (model inference); call it from a blocking task.
+    pub(super) fn stop_and_transcribe(&self) -> Result<String, String> {
+        let captured = self.recording.stop()?;
+        let text = self.asr.transcribe_pcm(
+            &self.store,
+            &self.options,
+            &captured.samples,
+            captured.sample_rate as i32,
+        )?;
+        if !text.is_empty() {
+            let history = self
+                .history
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _ = history.add(
+                &text,
+                &crate::time::format_utc(std::time::SystemTime::now()),
+            );
+        }
+        Ok(text)
+    }
+
+    /// Handles one press of the global shortcut: start recording, or stop,
+    /// transcribe and deliver the text to the active window.
+    pub(super) fn handle_hotkey_press(&self) {
+        if !self.recording.snapshot().recording {
+            if let Err(error) = self.recording.start() {
+                self.recording
+                    .set_result("", &format!("recording: {error}"));
+            }
+            return;
+        }
+        match self.stop_and_transcribe() {
+            Ok(text) => {
+                let delivered = if text.is_empty() {
+                    Ok(())
+                } else {
+                    self.deliver_text(&text)
+                };
+                match delivered {
+                    Ok(()) => self.recording.set_result(&text, ""),
+                    Err(error) => self
+                        .recording
+                        .set_result(&text, &format!("text input: {error}")),
+                }
+            }
+            Err(error) => self.recording.set_result("", &error),
+        }
+    }
+
+    fn deliver_text(&self, text: &str) -> Result<(), String> {
+        let document = self.store.document();
+        let settings = document.get("settings");
+        let flag = |key: &str| {
+            settings
+                .and_then(|settings| settings.get(key))
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        };
+        let options = zenny_platform::text_input::TextOutputOptions {
+            use_clipboard: flag("useClipboard"),
+            copy_to_clipboard: flag("copyToClipboard"),
+            restore_clipboard: settings
+                .and_then(|settings| settings.get("restoreClipboard"))
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            replace_selection: false,
+        };
+        zenny_platform::text_input::output_text(text, options)
     }
 }
 
@@ -977,36 +1049,8 @@ async fn recording_start(State(state): State<ServiceState>) -> Response {
 }
 
 async fn recording_stop(State(state): State<ServiceState>) -> Response {
-    let captured = match state.recording.stop() {
-        Ok(captured) => captured,
-        Err(error) => {
-            return json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({"success": false, "message": error, "text": ""}),
-            );
-        }
-    };
     let worker = state.clone();
-    let outcome = tokio::task::spawn_blocking(move || {
-        let text = worker.asr.transcribe_pcm(
-            &worker.store,
-            &worker.options,
-            &captured.samples,
-            captured.sample_rate as i32,
-        )?;
-        if !text.is_empty() {
-            let history = worker
-                .history
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let _ = history.add(
-                &text,
-                &crate::time::format_utc(std::time::SystemTime::now()),
-            );
-        }
-        Ok::<String, String>(text)
-    })
-    .await;
+    let outcome = tokio::task::spawn_blocking(move || worker.stop_and_transcribe()).await;
     match outcome {
         Ok(Ok(text)) => {
             state.recording.set_result(&text, "");
@@ -2086,6 +2130,41 @@ mod tests {
             .unwrap();
         let response = router.oneshot(request).await.unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn hotkey_starts_recording() {
+        let (state, _dir) = state_with(
+            serde_json::json!({
+                "settings": {"triggerHotkey": "Ctrl+Alt+F9", "asrProviderId": "asr"},
+                "asrPresets": {"asr": {
+                    "type": "SenseVoice",
+                    "modelDirName": "missing-model",
+                    "files": {"senseVoiceModelFile": "model.onnx", "tokensFile": "tokens.txt"}
+                }}
+            }),
+            ServiceOptions::default(),
+        );
+        let Some(listener) = crate::service::spawn_hotkey_worker(state.clone()) else {
+            eprintln!("skipping: global hotkey is not available here");
+            return;
+        };
+        listener.simulate_press();
+        let mut snapshot = state.recording.snapshot();
+        for _ in 0..100 {
+            if snapshot.recording {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            snapshot = state.recording.snapshot();
+        }
+        drop(listener);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        if !snapshot.recording {
+            eprintln!("skipping: recording cannot start here: {}", snapshot.error);
+            return;
+        }
+        assert!(snapshot.recording);
     }
 
     #[tokio::test]

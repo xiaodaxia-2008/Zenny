@@ -36,6 +36,8 @@ pub struct RecordingState {
     recorder: Mutex<Option<Recorder>>,
     last_text: Mutex<String>,
     last_error: Mutex<String>,
+    hotkey_error: Mutex<String>,
+    revision_hotkey_error: Mutex<String>,
 }
 
 impl RecordingState {
@@ -56,9 +58,32 @@ impl RecordingState {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone(),
-            hotkey_error: String::new(),
-            revision_hotkey_error: String::new(),
+            hotkey_error: self
+                .hotkey_error
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+            revision_hotkey_error: self
+                .revision_hotkey_error
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
         }
+    }
+
+    /// Reports why the global shortcut could not be registered (or clears it).
+    pub fn set_hotkey_error(&self, error: &str) {
+        *self
+            .hotkey_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = error.to_owned();
+    }
+
+    pub fn set_revision_hotkey_error(&self, error: &str) {
+        *self
+            .revision_hotkey_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = error.to_owned();
     }
 
     /// Starts capturing from the default input device.
@@ -119,5 +144,17 @@ mod tests {
         let snapshot = state.snapshot();
         assert_eq!(snapshot.text, "hello");
         assert_eq!(snapshot.error, "");
+    }
+
+    #[test]
+    fn reports_hotkey_errors() {
+        let state = RecordingState::default();
+        state.set_hotkey_error("cannot register shortcut");
+        state.set_revision_hotkey_error("bad revision shortcut");
+        let snapshot = state.snapshot();
+        assert_eq!(snapshot.hotkey_error, "cannot register shortcut");
+        assert_eq!(snapshot.revision_hotkey_error, "bad revision shortcut");
+        state.set_hotkey_error("");
+        assert_eq!(state.snapshot().hotkey_error, "");
     }
 }

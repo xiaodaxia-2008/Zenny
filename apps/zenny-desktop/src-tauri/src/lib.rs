@@ -99,11 +99,36 @@ fn llm_options(document: &Value) -> Vec<Value> {
 }
 
 /// ASR/LLM presets with their installation state, like `GET /api/options`.
+/// OCR presets with their installation state (PP-OCRv6 small).
+fn ocr_options(document: &Value, models_root: impl AsRef<std::path::Path>) -> Vec<Value> {
+    let models_root = models_root.as_ref();
+    let installed = models_root
+        .join("ppocrv6_small")
+        .join("det.onnx")
+        .is_file();
+    document
+        .get("ocrPresets")
+        .and_then(Value::as_object)
+        .map(|presets| {
+            presets
+                .iter()
+                .map(|(id, preset)| {
+                    serde_json::json!({
+                        "id": id,
+                        "name": preset.get("name").and_then(Value::as_str).unwrap_or(id),
+                        "installed": installed,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
 fn model_options_value() -> Result<Value, String> {
     let document = open_store()?.document();
     Ok(serde_json::json!({
         "asr": asr_options(&document, &models_root()),
         "llm": llm_options(&document),
+        "ocr": ocr_options(&document, &models_root()),
     }))
 }
 
@@ -458,6 +483,7 @@ fn onboarding_state_at(
         "firstRun": !marker.exists(),
         "asr": asr_options(&document, models_root),
         "llm": llm_options(&document),
+        "ocr": ocr_options(&document, models_root),
         "current": {
             "asrProviderId": state.asr_provider_id,
             "llmProviderId": state.llm_provider_id,
@@ -1192,6 +1218,7 @@ mod tests {
         assert!(options["asr"].as_array().unwrap().len() >= 3);
         assert!(options["llm"].as_array().unwrap().len() >= 10);
         assert!(options["asr"][0]["id"].is_string());
+        assert!(!options["ocr"].as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -1459,6 +1486,10 @@ mod tests {
         );
     }
 }
+
+
+
+
 
 
 

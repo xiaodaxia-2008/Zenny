@@ -1,6 +1,7 @@
 //! OCR helpers, ported from `src/core/ocr_*`.
 
 pub mod artifact;
+pub mod crop;
 pub mod geometry;
 pub mod preprocess;
 pub mod recognition;

@@ -12,6 +12,7 @@ pub mod config;
 pub mod download;
 pub mod llm;
 pub mod model_installer;
+pub mod ocr;
 pub mod service;
 pub mod text;
 pub mod time;

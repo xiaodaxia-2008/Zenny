@@ -827,12 +827,20 @@ async fn polish(State(state): State<ServiceState>, headers: HeaderMap, body: Byt
         .and_then(|settings| settings.get("ocrEnglishWordsOnly"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let context = filter_context_text(
+    let context = match filter_context_text(
         args.get("context")
             .and_then(Value::as_str)
             .unwrap_or_default(),
         english_only,
-    );
+    ) {
+        Ok(context) => context,
+        Err(error) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"success": false, "message": error}),
+            );
+        }
+    };
     let config = match llm_config(&state, true) {
         Ok(config) => config,
         Err(response) => return response,
@@ -918,15 +926,15 @@ fn llm_config(state: &ServiceState, with_prompts: bool) -> Result<LlmConfig, Res
 }
 
 /// An English-only context on a Chinese screen extracts nothing, so fall back
-/// to the full text. The OCR token pipeline is not ported yet.
-fn filter_context_text(text: &str, english_only: bool) -> String {
+/// to the full OCR terminology extractor.
+fn filter_context_text(text: &str, english_only: bool) -> Result<String, String> {
     if english_only {
         let words = crate::text::extract_english_words(text);
         if !words.is_empty() {
-            return words;
+            return Ok(words);
         }
     }
-    text.to_owned()
+    crate::text::extract_ocr_words(text)
 }
 
 // --- ASR ------------------------------------------------------------------

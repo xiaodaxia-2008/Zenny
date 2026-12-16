@@ -44,8 +44,14 @@ fn read_selection() -> Result<String, String> {
     Ok(copied)
 }
 
+fn command_exists(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|directory| directory.join(name).is_file())
+    })
+}
+
 fn primary_selection() -> Option<String> {
-    let output = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+    let output = if std::env::var_os("WAYLAND_DISPLAY").is_some() && command_exists("wl-paste") {
         Command::new("wl-paste").args(["-p", "-n"]).output().ok()?
     } else if std::env::var_os("DISPLAY").is_some() {
         Command::new("xclip")
@@ -74,3 +80,4 @@ mod tests {
         assert_eq!(error, "no selected text");
     }
 }
+

@@ -195,15 +195,29 @@ fn connect() -> Result<(RustConnection, usize), String> {
         .next()
         .and_then(|part| part.split('.').next())
         .unwrap_or("0");
-    let path = format!("/tmp/.X11-unix/X{number}");
     use std::os::linux::net::SocketAddrExt;
-    let address = std::os::unix::net::SocketAddr::from_abstract_name(path.as_bytes())
-        .map_err(|error| error.to_string())?;
-    let stream = std::os::unix::net::UnixStream::connect_addr(&address)
-        .map_err(|error| format!("cannot connect to {path}: {error}"))?;
+    let mut last_error = String::new();
+    let mut connected = None;
+    for base in ["/tmp/.X11-unix", "/mnt/wslg/.X11-unix"] {
+        let path = format!("{base}/X{number}");
+        // Filesystem socket first, then the abstract namespace.
+        if let Ok(stream) = std::os::unix::net::UnixStream::connect(&path) {
+            connected = Some(stream);
+            break;
+        }
+        if let Ok(address) = std::os::unix::net::SocketAddr::from_abstract_name(path.as_bytes())
+            && let Ok(stream) = std::os::unix::net::UnixStream::connect_addr(&address)
+        {
+            connected = Some(stream);
+            break;
+        }
+        last_error = format!("cannot connect to {path}");
+    }
+    let stream = connected.ok_or(last_error)?;
     let (stream, _peer) =
         DefaultStream::from_unix_stream(stream).map_err(|error| error.to_string())?;
-    let (auth_name, auth_data) = read_auth(number)?;
+    // WSLg needs no authorization; Xvfb and desktops provide a cookie.
+    let (auth_name, auth_data) = read_auth(number).unwrap_or_default();
     RustConnection::connect_to_stream_with_auth_info(stream, 0, auth_name, auth_data)
         .map_err(|error| error.to_string())
         .map(|connection| (connection, 0))

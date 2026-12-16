@@ -263,6 +263,7 @@
         <button id="tab-settings" class="active" type="button">Settings</button>
         <button id="tab-history" type="button">History</button>
         <button id="tab-record" type="button">Record</button>
+        <button id="tab-models" type="button">Models</button>
         <button id="tab-chat" type="button">Chat</button>
       </nav>
     </header>
@@ -362,6 +363,14 @@
           Last transcription
           <pre id="record-text">–</pre>
         </label>
+      </section>
+      <section id="page-models">
+        <div class="actions" style="margin-top: 0">
+          <button class="ghost" id="models-reload" type="button">Reload</button>
+          <button class="ghost" id="install-cancel" type="button">Cancel install</button>
+          <span class="status" id="install-status"></span>
+        </div>
+        <div class="history" id="models-list"></div>
       </section>
       <section id="page-chat">
         <div class="chat-log" id="chat-log"></div>
@@ -528,7 +537,7 @@
       });
 
       function selectTab(name) {
-        for (const tab of ["settings", "history", "record", "chat"]) {
+        for (const tab of ["settings", "history", "record", "models", "chat"]) {
           document.getElementById(`tab-${tab}`).classList.toggle("active", tab === name);
           document.getElementById(`page-${tab}`).classList.toggle("active", tab === name);
         }
@@ -541,12 +550,91 @@
         } else if (name === "record") {
           refreshRecording();
           recordTimer = setInterval(refreshRecording, 1000);
+        } else if (name === "models") {
+          loadModels();
         }
       }
       document.getElementById("tab-settings").addEventListener("click", () => selectTab("settings"));
       document.getElementById("tab-history").addEventListener("click", () => selectTab("history"));
       document.getElementById("tab-record").addEventListener("click", () => selectTab("record"));
+      document.getElementById("tab-models").addEventListener("click", () => selectTab("models"));
       document.getElementById("tab-chat").addEventListener("click", () => selectTab("chat"));
+
+      const modelsList = document.getElementById("models-list");
+      const installStatus = document.getElementById("install-status");
+      let installTimer = null;
+
+      async function loadModels() {
+        try {
+          const options = await invoke("model_options");
+          modelsList.replaceChildren();
+          for (const model of options.asr) {
+            const row = document.createElement("div");
+            row.className = "entry";
+            const body = document.createElement("div");
+            const name = document.createElement("div");
+            name.className = "text";
+            name.textContent = model.name;
+            const meta = document.createElement("div");
+            meta.className = "meta";
+            meta.textContent = `${model.id} · ${model.installed ? "installed" : "not installed"}`;
+            body.append(name, meta);
+            row.append(body);
+            if (!model.installed) {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.textContent = "Install";
+              button.addEventListener("click", async () => {
+                try {
+                  await invoke("install_model_command", { id: model.id });
+                  watchInstall();
+                } catch (error) {
+                  installStatus.textContent = String(error);
+                }
+              });
+              row.append(button);
+            }
+            modelsList.append(row);
+          }
+        } catch (error) {
+          installStatus.textContent = String(error);
+        }
+      }
+
+      async function refreshInstall() {
+        try {
+          const status = await invoke("install_status");
+          if (!status.running) {
+            installStatus.textContent = status.phase
+              ? `${status.id}: ${status.phase} ${status.error}`
+              : "";
+            if (installTimer) {
+              clearInterval(installTimer);
+              installTimer = null;
+              loadModels();
+            }
+            return;
+          }
+          const percent = status.total
+            ? Math.floor((status.received / status.total) * 100)
+            : 0;
+          installStatus.textContent = `${status.id}: ${status.phase} ${percent}%`;
+        } catch (error) {
+          installStatus.textContent = String(error);
+        }
+      }
+
+      function watchInstall() {
+        if (!installTimer) {
+          installTimer = setInterval(refreshInstall, 500);
+        }
+        refreshInstall();
+      }
+
+      document.getElementById("models-reload").addEventListener("click", loadModels);
+      document
+        .getElementById("install-cancel")
+        .addEventListener("click", () => invoke("install_cancel"));
 
       let recordTimer = null;
       const recordDot = document.getElementById("record-dot");

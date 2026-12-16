@@ -14,6 +14,7 @@ use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use zenny_core::config::ConfigStore;
 use zenny_core::llm::{ChatMessage, LlmClient, LlmConfig};
+use zenny_core::model_installer::{ModelInstallRequest, ModelInstaller};
 use zenny_core::service::ServiceOptions;
 use zenny_core::service::asr_cache::AsrCache;
 use zenny_core::service::history::RecognitionHistory;
@@ -28,6 +29,127 @@ fn data_dir() -> PathBuf {
 struct DesktopState {
     recording: RecordingState,
     asr: AsrCache,
+    installer: ModelInstaller,
+}
+
+fn models_root() -> PathBuf {
+    data_dir().join("models")
+}
+
+/// ASR/LLM presets with their installation state, like `GET /api/options`.
+fn model_options_value() -> Result<Value, String> {
+    let document = open_store()?.document();
+    let mut asr = Vec::new();
+    if let Some(presets) = document.get("asrPresets").and_then(Value::as_object) {
+        for (id, preset) in presets {
+            let directory = models_root().join(
+                preset
+                    .get("modelDirName")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+            let mut installed = directory.is_dir();
+            if let Some(files) = preset.get("files").and_then(Value::as_object) {
+                for file in files.values().filter_map(Value::as_str) {
+                    if !file.is_empty() && !directory.join(file).exists() {
+                        installed = false;
+                    }
+                }
+            }
+            asr.push(serde_json::json!({
+                "id": id,
+                "name": preset.get("name").and_then(Value::as_str).unwrap_or(id),
+                "installed": installed,
+            }));
+        }
+    }
+    let llm: Vec<Value> = document
+        .get("llmPresets")
+        .and_then(Value::as_object)
+        .map(|presets| {
+            presets
+                .iter()
+                .map(|(id, preset)| {
+                    serde_json::json!({
+                        "id": id,
+                        "name": preset.get("name").and_then(Value::as_str).unwrap_or(id),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(serde_json::json!({"asr": asr, "llm": llm}))
+}
+
+fn install_model(state: &DesktopState, id: &str) -> Result<(), String> {
+    let document = open_store()?.document();
+    let preset = document
+        .get("asrPresets")
+        .and_then(Value::as_object)
+        .and_then(|presets| presets.get(id))
+        .ok_or_else(|| "unknown ASR provider".to_owned())?;
+    let url = preset
+        .get("url")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "model preset has no URL".to_owned())?;
+    let directory = preset
+        .get("modelDirName")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "model preset has no directory".to_owned())?;
+    let required_files: Vec<String> = preset
+        .get("files")
+        .and_then(Value::as_object)
+        .map(|files| {
+            files
+                .values()
+                .filter_map(Value::as_str)
+                .filter(|file| !file.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    state.installer.start(ModelInstallRequest {
+        id: id.to_owned(),
+        url: url.to_owned(),
+        directory: directory.to_owned(),
+        models_root: models_root(),
+        required_files,
+    })
+}
+
+fn install_status_value(state: &DesktopState) -> Value {
+    let status = state.installer.status();
+    serde_json::json!({
+        "running": status.running,
+        "id": status.id,
+        "received": status.received,
+        "total": status.total,
+        "phase": status.phase,
+        "error": status.error,
+    })
+}
+
+#[tauri::command]
+fn model_options() -> Result<Value, String> {
+    model_options_value()
+}
+
+#[tauri::command]
+async fn install_model_command(
+    state: tauri::State<'_, DesktopState>,
+    id: String,
+) -> Result<(), String> {
+    install_model(&state, &id)
+}
+
+#[tauri::command]
+fn install_status(state: tauri::State<'_, DesktopState>) -> Value {
+    install_status_value(&state)
+}
+
+#[tauri::command]
+fn install_cancel(state: tauri::State<'_, DesktopState>) {
+    state.installer.cancel();
 }
 
 /// Options for the in-process ASR/model lookup.
@@ -332,7 +454,11 @@ pub fn run() {
             assistant_ask,
             recording_status,
             recording_start,
-            recording_stop
+            recording_stop,
+            model_options,
+            install_model_command,
+            install_status,
+            install_cancel
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
@@ -399,8 +525,9 @@ mod tests {
 
     use super::{
         DesktopState, app_data_directory, assistant_prompt, clear_history_impl,
-        delete_history_entry_impl, history_entries_at, llm_config_from_document, open_store_at,
-        recording_status_value, stop_recording, update_settings_impl,
+        delete_history_entry_impl, history_entries_at, install_model, install_status_value,
+        llm_config_from_document, model_options_value, open_store_at, recording_status_value,
+        stop_recording, update_settings_impl,
     };
 
     #[test]
@@ -463,6 +590,26 @@ mod tests {
             stop_recording(&state).map(|_| ()).unwrap_err(),
             "not recording"
         );
+    }
+
+    #[test]
+    fn reports_the_install_status() {
+        let state = DesktopState::default();
+        let status = install_status_value(&state);
+        assert_eq!(status["running"], false);
+        assert_eq!(status["phase"], "");
+        assert_eq!(
+            install_model(&state, "missing").map(|_| ()).unwrap_err(),
+            "unknown ASR provider"
+        );
+    }
+
+    #[test]
+    fn lists_the_configured_models() {
+        let options = model_options_value().unwrap();
+        assert!(options["asr"].as_array().unwrap().len() >= 3);
+        assert!(options["llm"].as_array().unwrap().len() >= 10);
+        assert!(options["asr"][0]["id"].is_string());
     }
 
     #[test]

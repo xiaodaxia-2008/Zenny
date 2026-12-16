@@ -28,6 +28,7 @@ use super::ServiceOptions;
 use super::history::RecognitionHistory;
 use crate::config::{ConfigStore, LlmProviderUpdate};
 use crate::llm::{ChatMessage, LlmClient, LlmConfig};
+use crate::model_installer::{ModelInstallRequest, ModelInstaller};
 
 /// Shared state for every request handler.
 #[derive(Clone)]
@@ -35,6 +36,7 @@ pub(super) struct ServiceState {
     store: Arc<ConfigStore>,
     history: Arc<Mutex<RecognitionHistory>>,
     llm: LlmClient,
+    installer: ModelInstaller,
     options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
     allowed_host: String,
@@ -61,6 +63,7 @@ impl ServiceState {
             store,
             history,
             llm: LlmClient::new(),
+            installer: ModelInstaller::default(),
             options,
             allowed_host: host,
             allowed_localhost: format!("localhost:{port}"),
@@ -76,6 +79,11 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/healthz", get(health))
         .route("/v1/models", get(models))
         .route("/api/options", get(options))
+        .route(
+            "/api/models/install",
+            get(install_status).post(install_start),
+        )
+        .route("/api/models/install/cancel", post(install_cancel))
         .route("/api/config/llm", get(llm_get).post(llm_post))
         .route("/api/state", get(app_state))
         .route("/api/history", get(history_get))
@@ -283,6 +291,102 @@ async fn options(State(state): State<ServiceState>) -> Response {
         StatusCode::OK,
         json!({"success": true, "asr": asr, "llm": llm}),
     )
+}
+
+async fn install_status(State(state): State<ServiceState>) -> Response {
+    let status = state.installer.status();
+    json_response(
+        StatusCode::OK,
+        json!({
+            "success": true,
+            "running": status.running,
+            "id": status.id,
+            "received": status.received,
+            "total": status.total,
+            "phase": status.phase,
+            "error": status.error,
+        }),
+    )
+}
+
+async fn install_start(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !is_json_content_type(&headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/json is required"}),
+        );
+    }
+    let input = match parse_json(&body) {
+        Ok(input) => input,
+        Err(response) => return response,
+    };
+    let Some(id) = input.get("id").and_then(Value::as_str) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "id is required"}),
+        );
+    };
+    let document = state.store.document();
+    let Some(preset) = document
+        .get("asrPresets")
+        .and_then(Value::as_object)
+        .and_then(|presets| presets.get(id))
+    else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "unknown ASR provider"}),
+        );
+    };
+    let (Some(url), Some(directory)) = (
+        preset.get("url").and_then(Value::as_str),
+        preset.get("modelDirName").and_then(Value::as_str),
+    ) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "model preset is incomplete"}),
+        );
+    };
+    let models_root = state
+        .options
+        .fallback_models_dir
+        .clone()
+        .or_else(|| state.options.models_dir.clone())
+        .unwrap_or_else(|| app_data_dir().join("models"));
+    let required_files = preset
+        .get("files")
+        .and_then(Value::as_object)
+        .map(|files| {
+            files
+                .values()
+                .filter_map(Value::as_str)
+                .filter(|file| !file.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let request = ModelInstallRequest {
+        id: id.to_owned(),
+        url: url.to_owned(),
+        directory: directory.to_owned(),
+        models_root,
+        required_files,
+    };
+    match state.installer.start(request) {
+        Ok(()) => json_response(StatusCode::OK, json!({"success": true})),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+    }
+}
+
+async fn install_cancel(State(state): State<ServiceState>) -> Response {
+    state.installer.cancel();
+    json_response(StatusCode::OK, json!({"success": true}))
 }
 
 async fn llm_get(State(state): State<ServiceState>) -> Response {
@@ -1335,6 +1439,31 @@ mod tests {
         assert_eq!(unknown.body["message"], "not found");
         let wrong_method = call(&router, axum::http::Method::DELETE, "/api/state", None).await;
         assert_eq!(wrong_method.status, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn reports_model_install_status_and_rejects_unknown_models() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let status = call(
+            &router,
+            axum::http::Method::GET,
+            "/api/models/install",
+            None,
+        )
+        .await;
+        assert_eq!(status.status, axum::http::StatusCode::OK);
+        assert_eq!(status.body["success"], true);
+        assert_eq!(status.body["running"], false);
+        let unknown = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/models/install",
+            Some(serde_json::json!({"id": "missing"})),
+        )
+        .await;
+        assert_eq!(unknown.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(unknown.body["message"], "unknown ASR provider");
     }
 
     /// Starts an OpenAI-compatible mock on an ephemeral port and returns its

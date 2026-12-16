@@ -4,8 +4,12 @@
 //! crate is its Rust replacement, migrated module by module so both can run
 //! side by side while the existing black-box tests keep passing.
 
+pub mod archive;
+pub mod cancel;
 pub mod config;
+pub mod download;
 pub mod llm;
+pub mod model_installer;
 pub mod service;
 pub mod text;
 pub mod time;

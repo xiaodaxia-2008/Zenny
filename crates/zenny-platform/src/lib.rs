@@ -7,6 +7,7 @@
 
 pub mod app_data_dir;
 pub mod hotkey;
+pub mod screen_capture;
 pub mod text_input;
 
 pub use app_data_dir::app_data_dir;

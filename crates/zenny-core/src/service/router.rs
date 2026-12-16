@@ -2368,11 +2368,11 @@ mod tests {
             &router,
             axum::http::Method::POST,
             "/api/speech",
-            Some(serde_json::json!({"text": "hi", "provider": "melo"})),
+            Some(serde_json::json!({"text": "hi", "provider": "bogus"})),
         )
         .await;
         assert_eq!(provider.status, axum::http::StatusCode::BAD_REQUEST);
-        assert_eq!(provider.body["success"], false);
+        assert_eq!(provider.body["message"], "unsupported TTS provider: bogus");
         let format = call(
             &router,
             axum::http::Method::POST,

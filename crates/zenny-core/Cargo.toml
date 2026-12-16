@@ -8,7 +8,9 @@ repository.workspace = true
 
 [features]
 # Links the prebuilt sherpa-onnx libraries when they are available.
-sherpa-onnx = []
+    sherpa-onnx = []
+    # Builds the OCR inference with ort (needs ORT_LIB_LOCATION at build time).
+    ocr = ["dep:ort"]
 
 [dependencies]
 zenny-platform = { workspace = true }
@@ -35,6 +37,7 @@ cpal = "0.18.2"
 ringbuf = "0.6.0"
 unicode-normalization = "0.1.26"
 fancy-regex = "0.21.0"
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "api-24"], optional = true }
 
 [dev-dependencies]
 http-body-util = "0.1.5"
@@ -45,3 +48,4 @@ tower = { version = "0.5.3", features = ["util"] }
 bzip2 = "0.6.1"
 cc = "1.14.0"
 tar = "0.4.47"
+

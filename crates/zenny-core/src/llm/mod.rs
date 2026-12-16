@@ -170,6 +170,91 @@ impl LlmClient {
         })
     }
 
+    /// Runs an assistant turn with tools: sends the schemas, executes every
+    /// requested tool and feeds the results back until the model answers.
+    ///
+    /// At most eight model round trips are made. `execute` receives the tool
+    /// name and arguments and returns the JSON result handed back to the model.
+    pub async fn chat_with_tools(
+        &self,
+        config: &LlmConfig,
+        messages: &[ChatMessage],
+        mut execute: impl FnMut(&str, &Value) -> Value,
+    ) -> Result<ChatResult, String> {
+        if config.endpoint.is_empty() || config.model.is_empty() {
+            return Err("LLM endpoint or model is not configured".to_owned());
+        }
+        if messages.is_empty() || messages.len() > 100 {
+            return Err("chat requires 1 to 100 messages".to_owned());
+        }
+        let mut wire: Vec<Value> = Vec::with_capacity(messages.len() + 1);
+        wire.push(json!({
+            "role": "system",
+            "content": if config.system_prompt.is_empty() {
+                DEFAULT_ASSISTANT_PROMPT
+            } else {
+                &config.system_prompt
+            },
+        }));
+        for message in messages {
+            wire.push(json!({"role": message.role, "content": message.content}));
+        }
+        let mut config_updated = false;
+        for _ in 0..8 {
+            let mut payload = json!({
+                "model": config.model,
+                "stream": false,
+                "messages": wire,
+                "tools": tools::chat_tools(),
+            });
+            if config.managed_local_service {
+                payload["chat_template_kwargs"] = json!({"enable_thinking": false});
+            }
+            let (status, body) = self
+                .post_json(&config.endpoint, &config.api_key, &payload)
+                .await?;
+            if !(200..300).contains(&status) {
+                return Err(format!("LLM request failed (HTTP {status}): "));
+            }
+            let document: Value = serde_json::from_str(&body)
+                .map_err(|error| format!("LLM response error: {error}"))?;
+            let message = document
+                .pointer("/choices/0/message")
+                .unwrap_or(&Value::Null);
+            let content = message
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let calls = tools::parse_tool_calls(message)?;
+            if calls.is_empty() {
+                let mut text = content;
+                strip_reasoning_prefix(&mut text);
+                return Ok(ChatResult {
+                    text: text.trim().to_owned(),
+                    config_updated,
+                });
+            }
+            wire.push(json!({
+                "role": "assistant",
+                "content": content,
+                "tool_calls": message.get("tool_calls").cloned().unwrap_or_else(|| json!([])),
+            }));
+            for call in calls {
+                let result = execute(&call.name, &call.arguments);
+                if call.name == "update_config" && result.get("ok") == Some(&Value::Bool(true)) {
+                    config_updated = true;
+                }
+                wire.push(json!({
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "content": result.to_string(),
+                }));
+            }
+        }
+        Err("assistant tool loop did not converge".to_owned())
+    }
+
     /// Corrects `text` with the configured system/user prompts.
     pub async fn polish_text(
         &self,
@@ -521,5 +606,71 @@ mod tests {
             .unwrap();
         assert_eq!(deltas, ["hel", "lo"]);
         assert_eq!(result.text, "hello");
+    }
+
+    #[tokio::test]
+    async fn executes_tool_calls_until_the_model_answers() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use axum::Json;
+        use axum::Router;
+        use axum::routing::post;
+
+        let turns = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&turns);
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(move || {
+                let counter = Arc::clone(&counter);
+                async move {
+                    let turn = counter.fetch_add(1, Ordering::SeqCst);
+                    if turn == 0 {
+                        Json(serde_json::json!({"choices": [{"message": {
+                            "role": "assistant",
+                            "content": null,
+                            "tool_calls": [{
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {"name": "update_config", "arguments": "{\"theme\":\"dark\"}"}
+                            }]
+                        }}]}))
+                    } else {
+                        Json(serde_json::json!({"choices": [{"message": {
+                            "role": "assistant",
+                            "content": "done"
+                        }}]}))
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let config = super::LlmConfig {
+            endpoint: format!("http://{address}/v1/chat/completions"),
+            model: "test".to_owned(),
+            ..Default::default()
+        };
+        let messages = [super::ChatMessage {
+            role: "user".to_owned(),
+            content: "make it dark".to_owned(),
+        }];
+        let mut executed = Vec::new();
+        let result = super::LlmClient::new()
+            .chat_with_tools(&config, &messages, |name, arguments| {
+                executed.push((name.to_owned(), arguments.clone()));
+                serde_json::json!({"ok": true})
+            })
+            .await
+            .unwrap();
+        assert_eq!(result.text, "done");
+        assert!(result.config_updated);
+        assert_eq!(executed.len(), 1);
+        assert_eq!(executed[0].0, "update_config");
+        assert_eq!(executed[0].1["theme"], "dark");
+        assert_eq!(turns.load(Ordering::SeqCst), 2);
     }
 }

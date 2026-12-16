@@ -153,6 +153,11 @@ pub async fn serve_until(
     } else {
         spawn_revision_worker(state.clone())
     };
+    let _wake_word = if state.options.no_hotkey {
+        None
+    } else {
+        spawn_wake_word_worker(state.clone())
+    };
     println!("[zenny] Listening on http://{address}:{port}");
     axum::serve(listener, build_router(state))
         .with_graceful_shutdown(shutdown)
@@ -267,6 +272,32 @@ fn spawn_revision_worker(state: ServiceState) -> Option<zenny_platform::hotkey::
         }
     });
     Some(listener)
+}
+
+/// Starts wake word listening when it is enabled and the model is installed.
+/// A detection starts a recording, like the trigger hotkey; samples are
+/// ignored while a recording runs, like the C++ `refreshWakeWord`.
+fn spawn_wake_word_worker(state: ServiceState) -> Option<crate::wake_word::WakeWordService> {
+    let config = crate::wake_word::wake_word_config(&state.store.document(), &state.options)?;
+    let paused_state = state.clone();
+    match crate::wake_word::WakeWordService::start_gated(
+        &config,
+        move |_keyword| {
+            if !state.recording.snapshot().recording {
+                state.handle_hotkey_press();
+            }
+        },
+        move || paused_state.recording.snapshot().recording,
+    ) {
+        Ok(service) => {
+            println!("[zenny] Listening for wake word: {}", config.wake_word);
+            Some(service)
+        }
+        Err(error) => {
+            eprintln!("[zenny] wake word unavailable: {error}");
+            None
+        }
+    }
 }
 
 async fn shutdown_signal() {

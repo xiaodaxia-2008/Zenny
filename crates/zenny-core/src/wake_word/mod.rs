@@ -448,9 +448,196 @@ impl KeywordSpotter {
     }
 }
 
+/// What the wake word listener needs from the configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WakeWordConfig {
+    pub model_dir: PathBuf,
+    pub wake_word: String,
+    pub language: String,
+}
+
+/// Reads `settings.wakeWord*`, returning None when listening is disabled.
+/// Mirrors the `refreshWakeWord` lambda of `service_runtime.cpp`: language
+/// defaults to `zh`, the phrase to 开始录音 and the model directory to the
+/// language's standard KWS model.
+pub fn wake_word_config(
+    document: &serde_json::Value,
+    options: &crate::service::ServiceOptions,
+) -> Option<WakeWordConfig> {
+    let settings = document.get("settings")?;
+    if !settings
+        .get("wakeWordEnabled")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let language = settings
+        .get("wakeWordLanguage")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("zh")
+        .to_owned();
+    let wake_word = settings
+        .get("wakeWord")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("开始录音")
+        .to_owned();
+    let dir_name = settings
+        .get("wakeWordModelDirName")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_else(|| wake_word_model_spec(&language).dir_name);
+    Some(WakeWordConfig {
+        model_dir: crate::service::resolve_model_dir(options, dir_name),
+        wake_word,
+        language,
+    })
+}
+
+/// Listens on the microphone and reports detected wake phrases, like the C++
+/// `WakeWordService`. Dropping it stops the listener.
+pub struct WakeWordService {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl WakeWordService {
+    /// Opens the model and the microphone, then starts the detection thread.
+    /// The callback runs on that thread.
+    pub fn start(
+        config: &WakeWordConfig,
+        on_detected: impl Fn(String) + Send + 'static,
+    ) -> Result<Self, String> {
+        Self::start_gated(config, on_detected, || false)
+    }
+
+    /// Like `start`, but skips samples while `paused` returns true (the
+    /// service pauses detection while a recording is in progress).
+    pub(crate) fn start_gated(
+        config: &WakeWordConfig,
+        on_detected: impl Fn(String) + Send + 'static,
+        paused: impl Fn() -> bool + Send + 'static,
+    ) -> Result<Self, String> {
+        let files = find_kws_model_files(&config.model_dir)
+            .ok_or_else(|| "wake word model is not installed".to_owned())?;
+        let keywords =
+            build_keywords_buffer(&config.wake_word, &config.language, &files.tokens);
+        let mut spotter = KeywordSpotter::new(&files, &keywords)?;
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread_stop = std::sync::Arc::clone(&stop);
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let mut recorder = match crate::audio::Recorder::start(None) {
+                Ok(recorder) => {
+                    let _ = ready_tx.send(Ok(()));
+                    recorder
+                }
+                Err(error) => {
+                    let _ = ready_tx.send(Err(error));
+                    return;
+                }
+            };
+            let rate = recorder.format().sample_rate as i32;
+            while !thread_stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let samples = recorder.drain();
+                if paused() {
+                    continue;
+                }
+                if samples.is_empty() {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    continue;
+                }
+                let floats: Vec<f32> = samples
+                    .iter()
+                    .map(|sample| f32::from(*sample) / 32_768.0)
+                    .collect();
+                spotter.accept(&floats, rate);
+                if let Some(keyword) = spotter.detected() {
+                    on_detected(keyword);
+                }
+            }
+        });
+        ready_rx
+            .recv()
+            .map_err(|_| "wake word capture thread failed".to_owned())??;
+        Ok(Self {
+            stop,
+            worker: Some(worker),
+        })
+    }
+
+    pub fn running(&self) -> bool {
+        self.worker.is_some()
+    }
+
+    /// Stops the listener and waits for the thread.
+    pub fn stop(&mut self) {
+        self.stop
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Drop for WakeWordService {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wake_word_config_uses_the_documented_defaults_and_overrides() {
+        let options = crate::service::ServiceOptions {
+            root: PathBuf::from("root"),
+            ..Default::default()
+        };
+        assert_eq!(
+            wake_word_config(
+                &serde_json::json!({"settings": {"wakeWordEnabled": false}}),
+                &options
+            ),
+            None
+        );
+        assert_eq!(wake_word_config(&serde_json::json!({}), &options), None);
+
+        let defaults = serde_json::json!({"settings": {"wakeWordEnabled": true}});
+        let config = wake_word_config(&defaults, &options).unwrap();
+        assert_eq!(config.wake_word, "开始录音");
+        assert_eq!(config.language, "zh");
+        assert!(
+            config
+                .model_dir
+                .ends_with("sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01")
+        );
+
+        let custom = serde_json::json!({"settings": {
+            "wakeWordEnabled": true,
+            "wakeWordLanguage": "en",
+            "wakeWord": "hello world",
+            "wakeWordModelDirName": "custom-kws"
+        }});
+        let config = wake_word_config(&custom, &options).unwrap();
+        assert_eq!(config.wake_word, "hello world");
+        assert_eq!(config.language, "en");
+        assert!(config.model_dir.ends_with("custom-kws"));
+    }
+
+    #[test]
+    fn starting_without_the_model_reports_it() {
+        let config = WakeWordConfig {
+            model_dir: PathBuf::from("does-not-exist"),
+            wake_word: "开始录音".to_owned(),
+            language: "zh".to_owned(),
+        };
+        let error = WakeWordService::start(&config, |_| {})
+            .err()
+            .expect("start fails");
+        assert!(error.contains("not installed"), "{error}");
+    }
 
     #[test]
     fn model_specs_follow_the_language() {

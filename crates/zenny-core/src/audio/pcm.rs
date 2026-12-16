@@ -17,6 +17,15 @@ pub fn float_to_pcm16(samples: &[f32]) -> Vec<i16> {
         .collect()
 }
 
+/// Resamples mono float samples and returns little-endian PCM16 bytes.
+pub fn resample_float_to_pcm16(samples: &[f32], input_rate: i32, output_rate: i32) -> Vec<u8> {
+    if samples.is_empty() || input_rate <= 0 || output_rate <= 0 {
+        return Vec::new();
+    }
+    let resampled = mono_resample(samples, 1, input_rate as u32, output_rate as u32);
+    pcm16_le(&float_to_pcm16(&resampled))
+}
+
 /// Downsamples interleaved audio to mono and resamples it with linear
 /// interpolation.
 pub fn mono_resample(

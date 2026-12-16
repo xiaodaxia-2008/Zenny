@@ -34,6 +34,7 @@ use super::history::RecognitionHistory;
 use super::recording::RecordingState;
 use super::resolve_model_dir;
 use super::streaming::StreamingCache;
+use super::tts::TtsCache;
 use crate::config::{ConfigStore, LlmProviderUpdate};
 use crate::llm::{ChatMessage, LlmClient, LlmConfig};
 use crate::model_installer::{ModelInstallRequest, ModelInstaller};
@@ -48,6 +49,7 @@ pub(super) struct ServiceState {
     pub(super) asr: Arc<AsrCache>,
     pub(super) recording: Arc<RecordingState>,
     pub(super) streaming: Arc<StreamingCache>,
+    pub(super) tts: Arc<TtsCache>,
     pub(super) speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
     pub(super) options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
@@ -64,6 +66,7 @@ impl ServiceState {
         asr: Arc<AsrCache>,
         recording: Arc<RecordingState>,
         streaming: Arc<StreamingCache>,
+        tts: Arc<TtsCache>,
         speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
         options: Arc<ServiceOptions>,
         port: u16,
@@ -84,6 +87,7 @@ impl ServiceState {
             asr,
             recording,
             streaming,
+            tts,
             speaker,
             options,
             allowed_host: host,
@@ -1453,26 +1457,52 @@ async fn speech(State(state): State<ServiceState>, headers: HeaderMap, body: Byt
                 .and_then(Value::as_str)
         })
         .unwrap_or("edge");
-    if provider != "edge" {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            json!({"success": false, "message": format!("unsupported TTS provider: {provider}")}),
-        );
-    }
-    let voice = args
-        .get("voice")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            settings
-                .and_then(|settings| settings.get("ttsEdgeVoice"))
+    match provider {
+        "edge" => {
+            let voice = args
+                .get("voice")
                 .and_then(Value::as_str)
-        })
-        .unwrap_or("zh-CN-XiaoxiaoNeural");
-    match crate::tts::synthesize(text, voice, speed).await {
-        Ok(audio) => binary_response("audio/mpeg", audio),
-        Err(error) => json_response(
+                .or_else(|| {
+                    settings
+                        .and_then(|settings| settings.get("ttsEdgeVoice"))
+                        .and_then(Value::as_str)
+                })
+                .unwrap_or("zh-CN-XiaoxiaoNeural");
+            match crate::tts::synthesize(text, voice, speed).await {
+                Ok(audio) => binary_response("audio/mpeg", audio),
+                Err(error) => json_response(
+                    StatusCode::BAD_REQUEST,
+                    json!({"success": false, "message": error}),
+                ),
+            }
+        }
+        "melo" => {
+            let model = settings
+                .and_then(|settings| settings.get("ttsMeloModelDirName"))
+                .and_then(Value::as_str)
+                .unwrap_or("vits-melo-tts-zh_en");
+            let model_dir = resolve_model_dir(&state.options, model);
+            let text = text.to_owned();
+            let cache = state.tts.clone();
+            match tokio::task::spawn_blocking(move || {
+                cache.synthesize_wav(&model_dir, &text, speed as f32)
+            })
+            .await
+            {
+                Ok(Ok(wav)) => binary_response("audio/wav", wav),
+                Ok(Err(error)) => json_response(
+                    StatusCode::BAD_REQUEST,
+                    json!({"success": false, "message": error}),
+                ),
+                Err(error) => json_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({"success": false, "message": error.to_string()}),
+                ),
+            }
+        }
+        other => json_response(
             StatusCode::BAD_REQUEST,
-            json!({"success": false, "message": error}),
+            json!({"success": false, "message": format!("unsupported TTS provider: {other}")}),
         ),
     }
 }
@@ -1528,54 +1558,100 @@ async fn openai_speech(
         .and_then(|settings| settings.get("ttsProvider"))
         .and_then(Value::as_str)
         .unwrap_or("edge");
-    if provider != "edge" {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            json!({"success": false, "message": "unsupported TTS provider"}),
-        );
-    }
-    let mut voice = args
-        .get("voice")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if voice.is_empty()
-        || matches!(
-            voice,
-            "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer"
-        )
-    {
-        voice = settings
-            .and_then(|settings| settings.get("ttsEdgeVoice"))
-            .and_then(Value::as_str)
-            .unwrap_or("zh-CN-XiaoxiaoNeural");
-    }
-    let chunks = match crate::tts::synthesize_chunks(&text, voice, speed).await {
-        Ok(chunks) => chunks,
-        Err(error) => {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                json!({"success": false, "message": error}),
-            );
+    match provider {
+        "edge" => {
+            let mut voice = args
+                .get("voice")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if voice.is_empty()
+                || matches!(
+                    voice,
+                    "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer"
+                )
+            {
+                voice = settings
+                    .and_then(|settings| settings.get("ttsEdgeVoice"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("zh-CN-XiaoxiaoNeural");
+            }
+            let chunks = match crate::tts::synthesize_chunks(&text, voice, speed).await {
+                Ok(chunks) => chunks,
+                Err(error) => {
+                    return json_response(
+                        StatusCode::BAD_REQUEST,
+                        json!({"success": false, "message": error}),
+                    );
+                }
+            };
+            match format.as_str() {
+                "mp3" => binary_response("audio/mpeg", chunks.concat()),
+                "wav" => match crate::tts::decode_edge_audio(&chunks)
+                    .and_then(|pcm| crate::audio::encode_pcm16_wav(&pcm, 24_000, 1))
+                {
+                    Ok(wav) => binary_response("audio/wav", wav),
+                    Err(error) => json_response(
+                        StatusCode::BAD_REQUEST,
+                        json!({"success": false, "message": error}),
+                    ),
+                },
+                _ => match crate::tts::decode_edge_audio(&chunks) {
+                    Ok(pcm) => binary_response("audio/pcm; rate=24000; bits=16; channels=1", pcm),
+                    Err(error) => json_response(
+                        StatusCode::BAD_REQUEST,
+                        json!({"success": false, "message": error}),
+                    ),
+                },
+            }
         }
-    };
-    match format.as_str() {
-        "mp3" => binary_response("audio/mpeg", chunks.concat()),
-        "wav" => match crate::tts::decode_edge_audio(&chunks)
-            .and_then(|pcm| crate::audio::encode_pcm16_wav(&pcm, 24_000, 1))
-        {
-            Ok(wav) => binary_response("audio/wav", wav),
-            Err(error) => json_response(
-                StatusCode::BAD_REQUEST,
-                json!({"success": false, "message": error}),
-            ),
-        },
-        _ => match crate::tts::decode_edge_audio(&chunks) {
-            Ok(pcm) => binary_response("audio/pcm; rate=24000; bits=16; channels=1", pcm),
-            Err(error) => json_response(
-                StatusCode::BAD_REQUEST,
-                json!({"success": false, "message": error}),
-            ),
-        },
+        "melo" => {
+            let model = settings
+                .and_then(|settings| settings.get("ttsMeloModelDirName"))
+                .and_then(Value::as_str)
+                .unwrap_or("vits-melo-tts-zh_en");
+            let model_dir = resolve_model_dir(&state.options, model);
+            let text = text.clone();
+            let cache = state.tts.clone();
+            let audio = match tokio::task::spawn_blocking(move || {
+                cache.synthesize_audio(&model_dir, &text, speed as f32)
+            })
+            .await
+            {
+                Ok(Ok(audio)) => audio,
+                Ok(Err(error)) => {
+                    return json_response(
+                        StatusCode::BAD_REQUEST,
+                        json!({"success": false, "message": error}),
+                    );
+                }
+                Err(error) => {
+                    return json_response(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"success": false, "message": error.to_string()}),
+                    );
+                }
+            };
+            let pcm =
+                crate::audio::resample_float_to_pcm16(&audio.samples, audio.sample_rate, 24_000);
+            match format.as_str() {
+                "wav" => match crate::audio::encode_pcm16_wav(&pcm, 24_000, 1) {
+                    Ok(wav) => binary_response("audio/wav", wav),
+                    Err(error) => json_response(
+                        StatusCode::BAD_REQUEST,
+                        json!({"success": false, "message": error}),
+                    ),
+                },
+                "mp3" => json_response(
+                    StatusCode::BAD_REQUEST,
+                    json!({"success": false, "message": "mp3 encoding is not available for MeloTTS"}),
+                ),
+                _ => binary_response("audio/pcm; rate=24000; bits=16; channels=1", pcm),
+            }
+        }
+        other => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": format!("unsupported TTS provider: {other}")}),
+        ),
     }
 }
 
@@ -1687,6 +1763,7 @@ mod tests {
             std::sync::Arc::new(AsrCache::default()),
             std::sync::Arc::new(crate::service::recording::RecordingState::default()),
             std::sync::Arc::new(crate::service::streaming::StreamingCache::default()),
+            std::sync::Arc::new(crate::service::tts::TtsCache::default()),
             std::sync::Arc::new(std::sync::Mutex::new(None)),
             std::sync::Arc::new(options),
             8767,
@@ -2187,7 +2264,7 @@ mod tests {
         )
         .await;
         assert_eq!(provider.status, axum::http::StatusCode::BAD_REQUEST);
-        assert_eq!(provider.body["message"], "unsupported TTS provider: melo");
+        assert_eq!(provider.body["success"], false);
         let format = call(
             &router,
             axum::http::Method::POST,

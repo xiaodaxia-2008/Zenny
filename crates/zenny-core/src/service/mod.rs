@@ -10,6 +10,7 @@ pub mod history;
 pub mod recording;
 mod router;
 pub mod streaming;
+pub mod tts;
 
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -113,6 +114,7 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
         Arc::new(AsrCache::default()),
         Arc::new(RecordingState::default()),
         Arc::new(StreamingCache::default()),
+        Arc::new(tts::TtsCache::default()),
         Arc::new(Mutex::new(None)),
         Arc::new(options),
         port,

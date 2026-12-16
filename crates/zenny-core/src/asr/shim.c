@@ -247,3 +247,63 @@ void zenny_online_input_finished(void *stream)
 {
     SherpaOnnxOnlineStreamInputFinished((const SherpaOnnxOnlineStream *)stream);
 }
+
+/* ---- offline TTS (Melo) ---- */
+
+void *zenny_tts_create(const char *model, const char *tokens,
+                       const char *lexicon, const char *rule_fsts, int threads)
+{
+    SherpaOnnxOfflineTtsConfig config;
+    memset(&config, 0, sizeof(config));
+    config.model.vits.model = model;
+    config.model.vits.tokens = tokens;
+    config.model.vits.lexicon = lexicon;
+    config.model.num_threads = threads;
+    config.model.provider = "cpu";
+    config.rule_fsts = rule_fsts;
+    config.max_num_sentences = 1;
+    config.silence_scale = 0.2f;
+    return (void *)SherpaOnnxCreateOfflineTts(&config);
+}
+
+void zenny_tts_destroy(void *tts)
+{
+    SherpaOnnxDestroyOfflineTts((const SherpaOnnxOfflineTts *)tts);
+}
+
+/*
+ * Generates speech and returns a malloc'd mono float buffer (freed with
+ * zenny_tts_free_audio), or NULL on failure.
+ */
+float *zenny_tts_generate(void *tts, const char *text, float speed,
+                         float silence_scale, int *out_count,
+                         int *out_sample_rate)
+{
+    SherpaOnnxGenerationConfig config;
+    memset(&config, 0, sizeof(config));
+    config.sid = 0;
+    config.speed = speed;
+    config.silence_scale = silence_scale;
+    const SherpaOnnxGeneratedAudio *audio =
+        SherpaOnnxOfflineTtsGenerateWithConfig(
+            (const SherpaOnnxOfflineTts *)tts, text, &config, NULL, NULL);
+    if (!audio || audio->n <= 0 || audio->sample_rate <= 0) {
+        if (audio) {
+            SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio);
+        }
+        return NULL;
+    }
+    float *copy = (float *)malloc(sizeof(float) * (size_t)audio->n);
+    if (copy) {
+        memcpy(copy, audio->samples, sizeof(float) * (size_t)audio->n);
+        *out_count = audio->n;
+        *out_sample_rate = audio->sample_rate;
+    }
+    SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio);
+    return copy;
+}
+
+void zenny_tts_free_audio(float *samples)
+{
+    free(samples);
+}

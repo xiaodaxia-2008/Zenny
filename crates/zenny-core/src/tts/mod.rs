@@ -5,6 +5,8 @@
 
 pub mod edge;
 pub mod gec;
+pub mod melo;
 
 pub use edge::{decode_edge_audio, split_text, synthesize, synthesize_chunks, synthesize_pcm};
 pub use gec::sec_ms_gec;
+pub use melo::{MeloTts, TtsAudio};

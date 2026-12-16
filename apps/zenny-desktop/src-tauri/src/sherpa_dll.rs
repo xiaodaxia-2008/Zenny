@@ -138,25 +138,40 @@ impl Sherpa {
 
 /// Candidate locations for the bridge DLL, most specific first.
 fn candidate_paths() -> Vec<PathBuf> {
+    candidate_paths_from(
+        std::env::var_os("ZENNY_SHERPA_DLL").as_deref(),
+        std::env::current_exe()
+            .ok()
+            .and_then(|executable| executable.parent().map(PathBuf::from)),
+        std::env::current_dir().ok(),
+    )
+}
+
+/// The search order: an explicit `ZENNY_SHERPA_DLL`, next to the executable,
+/// in its `resources` directory (where Tauri bundles resources), in the
+/// executable's ancestors (test binaries live deep inside `target`), then the
+/// current directory and `target/debug`.
+fn candidate_paths_from(
+    from_env: Option<&std::ffi::OsStr>,
+    exe_dir: Option<PathBuf>,
+    current_dir: Option<PathBuf>,
+) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    if let Some(from_env) = std::env::var_os("ZENNY_SHERPA_DLL") {
+    if let Some(from_env) = from_env {
         paths.push(PathBuf::from(from_env));
     }
-    if let Ok(executable) = std::env::current_exe()
-        && let Some(directory) = executable.parent()
-    {
+    if let Some(directory) = exe_dir {
         paths.push(directory.join(DLL_NAME));
-        // Test binaries can live deep inside the target directory
-        // (`target/debug/build/<crate>/<hash>/out`), so also look in the
-        // ancestors; the DLL normally sits in `target/debug`.
+        paths.push(directory.join("resources").join(DLL_NAME));
         let mut ancestor = directory.parent();
         for _ in 0..6 {
             let Some(current) = ancestor else { break };
             paths.push(current.join(DLL_NAME));
+            paths.push(current.join("resources").join(DLL_NAME));
             ancestor = current.parent();
         }
     }
-    if let Ok(directory) = std::env::current_dir() {
+    if let Some(directory) = current_dir {
         paths.push(directory.join(DLL_NAME));
         paths.push(directory.join("target").join("debug").join(DLL_NAME));
     }
@@ -171,4 +186,33 @@ pub fn dll_path() -> Option<PathBuf> {
 /// Whether the bridge DLL can be found, without loading it.
 pub fn available() -> bool {
     dll_path().is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{DLL_NAME, candidate_paths_from};
+
+    #[test]
+    fn searches_the_packaged_layout() {
+        let paths = candidate_paths_from(None, Some(PathBuf::from("C:/app")), None);
+        assert_eq!(paths[0], PathBuf::from("C:/app").join(DLL_NAME));
+        assert_eq!(
+            paths[1],
+            PathBuf::from("C:/app").join("resources").join(DLL_NAME)
+        );
+        assert!(paths.contains(&PathBuf::from("C:/").join(DLL_NAME)));
+    }
+
+    #[test]
+    fn prefers_an_explicit_dll() {
+        let paths = candidate_paths_from(
+            Some(std::ffi::OsStr::new("D:/dll/zenny_sherpa.dll")),
+            Some(PathBuf::from("C:/app")),
+            Some(PathBuf::from("C:/work")),
+        );
+        assert_eq!(paths[0], PathBuf::from("D:/dll/zenny_sherpa.dll"));
+        assert!(paths.contains(&PathBuf::from("C:/work").join("target/debug").join(DLL_NAME)));
+    }
 }

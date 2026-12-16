@@ -2,6 +2,7 @@
 
 pub mod artifact;
 pub mod geometry;
+pub mod recognition;
 pub mod stopwords;
 
 pub use artifact::{OcrTokenKind, looks_like_ocr_artifact, should_keep_ocr_token};

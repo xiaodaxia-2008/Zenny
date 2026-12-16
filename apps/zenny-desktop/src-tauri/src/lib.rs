@@ -12,7 +12,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use zenny_core::config::ConfigStore;
+use zenny_core::config::{ConfigStore, LlmProviderUpdate};
 use zenny_core::llm::{ChatMessage, LlmClient, LlmConfig};
 use zenny_core::model_installer::{ModelInstallRequest, ModelInstaller};
 use zenny_core::service::ServiceOptions;
@@ -356,6 +356,89 @@ fn service_start(state: tauri::State<'_, ServiceSupervisor>) -> Result<Value, St
 #[tauri::command]
 fn service_stop(state: tauri::State<'_, ServiceSupervisor>) -> Result<Value, String> {
     stop_service(&state)
+}
+
+/// LLM providers with the active one, without exposing API keys.
+fn llm_providers_value_at(path: &Path) -> Result<Value, String> {
+    let store = open_store_at(path)?;
+    let document = store.document();
+    let active = document
+        .get("settings")
+        .and_then(|settings| settings.get("llmProviderId"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let providers: Vec<Value> = document
+        .get("llmPresets")
+        .and_then(Value::as_object)
+        .map(|presets| {
+            presets
+                .iter()
+                .map(|(id, preset)| {
+                    serde_json::json!({
+                        "id": id,
+                        "name": preset.get("name").and_then(Value::as_str).unwrap_or(id),
+                        "endpoint": preset.get("endpoint").and_then(Value::as_str).unwrap_or_default(),
+                        "model": preset.get("currentModel").and_then(Value::as_str).unwrap_or_default(),
+                        "apiKeyConfigured": !preset
+                            .get("apiKey")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .is_empty(),
+                        "managedLocalService": preset
+                            .get("managedLocalService")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(serde_json::json!({"activeId": active, "providers": providers}))
+}
+
+fn update_llm_provider_at(
+    path: &Path,
+    endpoint: &str,
+    model: &str,
+    api_key: Option<&str>,
+) -> Result<Value, String> {
+    let store = open_store_at(path)?;
+    store
+        .update_llm_provider(&LlmProviderUpdate {
+            endpoint: endpoint.to_owned(),
+            model: model.to_owned(),
+            api_key: api_key.map(str::to_owned),
+        })
+        .map_err(|error| error.to_string())?;
+    llm_providers_value_at(path)
+}
+
+fn select_llm_provider_at(path: &Path, id: &str) -> Result<Value, String> {
+    let store = open_store_at(path)?;
+    store
+        .apply_patch(&serde_json::json!({"llmProviderId": id}))
+        .map_err(|error| error.to_string())?;
+    llm_providers_value_at(path)
+}
+
+#[tauri::command]
+fn llm_providers() -> Result<Value, String> {
+    llm_providers_value_at(&config_path())
+}
+
+#[tauri::command]
+fn update_llm_provider(
+    endpoint: String,
+    model: String,
+    api_key: Option<String>,
+) -> Result<Value, String> {
+    update_llm_provider_at(&config_path(), &endpoint, &model, api_key.as_deref())
+}
+
+#[tauri::command]
+fn select_llm_provider(id: String) -> Result<Value, String> {
+    select_llm_provider_at(&config_path(), &id)
 }
 
 /// Options for the in-process ASR/model lookup.
@@ -703,7 +786,10 @@ pub fn run() {
             log_tail,
             service_status,
             service_start,
-            service_stop
+            service_stop,
+            llm_providers,
+            update_llm_provider,
+            select_llm_provider
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
@@ -773,9 +859,10 @@ mod tests {
         DesktopState, MAX_LOG_BYTES, app_data_directory, assistant_prompt,
         chat_messages_from_value, clear_history_impl, delete_history_entry_impl,
         diagnostics_value, history_entries_at, install_model, install_status_value,
-        llm_config_from_document, log_files_at, log_tail_at, model_options_value, open_store_at,
-        recording_status_value, service_status_value, start_service, stop_recording,
-        stop_service, update_settings_impl,
+        llm_config_from_document, llm_providers_value_at, log_files_at, log_tail_at,
+        model_options_value, open_store_at, recording_status_value, select_llm_provider_at,
+        service_status_value, start_service, stop_recording, stop_service,
+        update_llm_provider_at, update_settings_impl,
     };
 
     #[test]
@@ -952,6 +1039,43 @@ mod tests {
         );
         stop_service(&supervisor).unwrap();
         assert_eq!(service_status_value(&supervisor)["running"], false);
+    }
+
+    #[test]
+    fn lists_and_updates_llm_providers() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.json");
+        let listed = llm_providers_value_at(&path).unwrap();
+        let providers = listed["providers"].as_array().unwrap();
+        assert!(providers.len() >= 10);
+        let active = listed["activeId"].as_str().unwrap().to_owned();
+        assert!(providers.iter().any(|provider| provider["id"] == active));
+
+        let updated = update_llm_provider_at(
+            &path,
+            "https://example.com/v1/chat/completions",
+            "test-model",
+            Some("secret"),
+        )
+        .unwrap();
+        let provider = updated["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|provider| provider["id"] == active)
+            .unwrap();
+        assert_eq!(provider["endpoint"], "https://example.com/v1/chat/completions");
+        assert_eq!(provider["model"], "test-model");
+        assert_eq!(provider["apiKeyConfigured"], true);
+
+        assert!(update_llm_provider_at(&path, "ftp://nope", "m", None).is_err());
+
+        let switched = select_llm_provider_at(&path, "openai").unwrap();
+        assert_eq!(switched["activeId"], "openai");
+        assert_eq!(
+            select_llm_provider_at(&path, "missing").unwrap_err(),
+            "unknown LLM provider"
+        );
     }
 
     #[test]

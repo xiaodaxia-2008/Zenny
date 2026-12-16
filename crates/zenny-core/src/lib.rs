@@ -19,3 +19,4 @@ pub mod speaker;
 pub mod text;
 pub mod time;
 pub mod tts;
+pub mod wake_word;

@@ -10,6 +10,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 
 use zenny_core::asr::{AsrConfig, AsrService};
+use zenny_core::wake_word::{KeywordSpotter, KwsModelFiles};
 
 /// Returns 1: loading this library is what enables sherpa-onnx support.
 #[unsafe(no_mangle)]
@@ -122,8 +123,91 @@ thread_local! {
         std::cell::RefCell::new(CString::default());
 }
 
-fn string(value: *const c_char) -> String {
-    if value.is_null() {
+/// Creates a keyword spotter for a transducer KWS model. `keywords` is the
+/// newline-separated rule buffer from `zenny_core::wake_word`. Returns null on
+/// failure (see `zenny_sherpa_last_error`).
+///
+/// # Safety
+/// Every string pointer must be null or a valid NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zenny_sherpa_kws_create(
+    encoder: *const c_char,
+    decoder: *const c_char,
+    joiner: *const c_char,
+    tokens: *const c_char,
+    keywords: *const c_char,
+    threads: c_int,
+) -> *mut c_void {
+    let _ = threads;
+    let files = KwsModelFiles {
+        encoder: PathBuf::from(string(encoder)),
+        decoder: PathBuf::from(string(decoder)),
+        joiner: PathBuf::from(string(joiner)),
+        tokens: PathBuf::from(string(tokens)),
+    };
+    match KeywordSpotter::new(&files, &string(keywords)) {
+        Ok(spotter) => Box::into_raw(Box::new(spotter)).cast(),
+        Err(error) => {
+            set_last_error(error);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Feeds mono float samples to a keyword spotter.
+///
+/// # Safety
+/// `handle` must come from `zenny_sherpa_kws_create` and `samples` must point
+/// to `len` readable `f32` values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zenny_sherpa_kws_accept(
+    handle: *mut c_void,
+    samples: *const f32,
+    len: usize,
+    rate: c_int,
+) {
+    if handle.is_null() || (samples.is_null() && len > 0) {
+        return;
+    }
+    let spotter = unsafe { &mut *handle.cast::<KeywordSpotter>() };
+    let samples = if len == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(samples, len) }
+    };
+    spotter.accept(samples, rate);
+}
+
+/// Returns a detected keyword (free with `zenny_sherpa_free_text`) or null.
+///
+/// # Safety
+/// `handle` must come from `zenny_sherpa_kws_create`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zenny_sherpa_kws_detected(handle: *mut c_void) -> *mut c_char {
+    if handle.is_null() {
+        return std::ptr::null_mut();
+    }
+    let spotter = unsafe { &mut *handle.cast::<KeywordSpotter>() };
+    match spotter.detected() {
+        Some(text) => CString::new(text)
+            .map(CString::into_raw)
+            .unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// Frees a keyword spotter.
+///
+/// # Safety
+/// `handle` must be null or a pointer from `zenny_sherpa_kws_create`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zenny_sherpa_kws_destroy(handle: *mut c_void) {
+    if !handle.is_null() {
+        drop(unsafe { Box::from_raw(handle.cast::<KeywordSpotter>()) });
+    }
+}
+
+fn string(value: *const c_char) -> String {    if value.is_null() {
         String::new()
     } else {
         unsafe { CStr::from_ptr(value) }

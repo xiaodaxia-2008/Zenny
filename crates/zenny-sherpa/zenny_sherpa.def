@@ -6,3 +6,7 @@ EXPORTS
     zenny_sherpa_free_text
     zenny_sherpa_destroy
     zenny_sherpa_last_error
+    zenny_sherpa_kws_create
+    zenny_sherpa_kws_accept
+    zenny_sherpa_kws_detected
+    zenny_sherpa_kws_destroy

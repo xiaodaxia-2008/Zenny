@@ -307,3 +307,87 @@ void zenny_tts_free_audio(float *samples)
 {
     free(samples);
 }
+
+/* --- keyword spotting (wake word) --------------------------------------- */
+
+/* Creates a transducer keyword spotter; `keywords` is the rule buffer. */
+void *zenny_keyword_spotter_create(const char *encoder, const char *decoder,
+                                   const char *joiner, const char *tokens,
+                                   const char *keywords, int threads)
+{
+    SherpaOnnxKeywordSpotterConfig config;
+    memset(&config, 0, sizeof(config));
+    config.feat_config.sample_rate = 16000;
+    config.feat_config.feature_dim = 80;
+    config.model_config.transducer.encoder = encoder;
+    config.model_config.transducer.decoder = decoder;
+    config.model_config.transducer.joiner = joiner;
+    config.model_config.tokens = tokens;
+    config.model_config.num_threads = threads;
+    config.model_config.provider = "cpu";
+    config.max_active_paths = 4;
+    config.num_trailing_blanks = 1;
+    config.keywords_score = 3.0f;
+    config.keywords_threshold = 0.1f;
+    config.keywords_buf = keywords;
+    config.keywords_buf_size = (int32_t)strlen(keywords);
+    return (void *)SherpaOnnxCreateKeywordSpotter(&config);
+}
+
+void zenny_keyword_spotter_destroy(void *spotter)
+{
+    SherpaOnnxDestroyKeywordSpotter(
+        (const SherpaOnnxKeywordSpotter *)spotter);
+}
+
+void *zenny_keyword_stream_create(void *spotter)
+{
+    return (void *)SherpaOnnxCreateKeywordStream(
+        (const SherpaOnnxKeywordSpotter *)spotter);
+}
+
+void zenny_keyword_stream_destroy(void *stream)
+{
+    SherpaOnnxDestroyOnlineStream((const SherpaOnnxOnlineStream *)stream);
+}
+
+void zenny_keyword_stream_accept(void *stream, const float *samples,
+                                 int count, int sample_rate)
+{
+    SherpaOnnxOnlineStreamAcceptWaveform(
+        (const SherpaOnnxOnlineStream *)stream, sample_rate, samples, count);
+}
+
+int zenny_keyword_stream_ready(void *spotter, void *stream)
+{
+    return SherpaOnnxIsKeywordStreamReady(
+        (const SherpaOnnxKeywordSpotter *)spotter,
+        (const SherpaOnnxOnlineStream *)stream);
+}
+
+void zenny_keyword_stream_decode(void *spotter, void *stream)
+{
+    SherpaOnnxDecodeKeywordStream((const SherpaOnnxKeywordSpotter *)spotter,
+                                  (const SherpaOnnxOnlineStream *)stream);
+}
+
+/* Returns a malloc'd copy of the detected keyword (freed with
+ * zenny_free_text), or NULL when nothing was detected. */
+char *zenny_keyword_result(void *spotter, void *stream)
+{
+    const SherpaOnnxKeywordResult *result =
+        SherpaOnnxGetKeywordResult((const SherpaOnnxKeywordSpotter *)spotter,
+                                   (const SherpaOnnxOnlineStream *)stream);
+    if (!result) {
+        return NULL;
+    }
+    char *keyword = copy_string(result->keyword);
+    SherpaOnnxDestroyKeywordResult(result);
+    return keyword;
+}
+
+void zenny_keyword_stream_reset(void *spotter, void *stream)
+{
+    SherpaOnnxResetKeywordStream((const SherpaOnnxKeywordSpotter *)spotter,
+                                 (const SherpaOnnxOnlineStream *)stream);
+}

@@ -1200,6 +1200,25 @@ mod tests {
     }
 
     #[test]
+    fn validates_text_rules() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.json");
+        let state = update_settings_impl(
+            &path,
+            serde_json::json!({"regexReplacements": [{"pattern": "foo", "replacement": "bar"}]}),
+        )
+        .unwrap();
+        assert_eq!(state["regexReplacements"][0]["pattern"], "foo");
+        assert!(
+            update_settings_impl(
+                &path,
+                serde_json::json!({"regexReplacements": [{"pattern": "(", "replacement": ""}]}),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn maps_the_active_llm_provider() {
         let document = json!({
             "settings": {"llmProviderId": "local"},

@@ -249,6 +249,22 @@
         margin: 0;
         word-break: break-word;
       }
+      .rule {
+        display: flex;
+        gap: 0.5rem;
+        margin-bottom: 0.5rem;
+      }
+      .rule input {
+        flex: 1;
+      }
+      .rule button {
+        background: transparent;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--muted);
+        cursor: pointer;
+        padding: 0 0.7rem;
+      }
       .log-view {
         display: flex;
         flex-wrap: wrap;
@@ -331,6 +347,7 @@
         <button id="tab-providers" type="button">Providers</button>
         <button id="tab-chat" type="button">Chat</button>
         <button id="tab-diagnostics" type="button">Diagnostics</button>
+        <button id="tab-rules" type="button">Rules</button>
       </nav>
     </header>
     <div class="onboarding" id="onboarding" hidden>
@@ -503,6 +520,18 @@
           <span class="status" id="provider-status"></span>
         </div>
       </section>
+      <section id="page-rules">
+        <p class="hint">
+          Applied to recognized text in order: each pattern is replaced by its
+          replacement.
+        </p>
+        <div id="rules-list"></div>
+        <div class="actions">
+          <button class="ghost" id="rules-add" type="button">Add rule</button>
+          <button class="primary" id="rules-save" type="button">Save</button>
+          <span class="status" id="rules-status"></span>
+        </div>
+      </section>
       <section id="page-chat">
         <div class="chat-log" id="chat-log"></div>
         <div class="empty" id="chat-empty">
@@ -668,7 +697,7 @@
       });
 
       function selectTab(name) {
-        for (const tab of ["settings", "history", "record", "models", "service", "providers", "chat", "diagnostics"]) {
+        for (const tab of ["settings", "history", "record", "models", "service", "providers", "chat", "diagnostics", "rules"]) {
           document.getElementById(`tab-${tab}`).classList.toggle("active", tab === name);
           document.getElementById(`page-${tab}`).classList.toggle("active", tab === name);
         }
@@ -689,6 +718,8 @@
           refreshService();
         } else if (name === "providers") {
           loadProviders();
+        } else if (name === "rules") {
+          loadRules();
         }
       }
       document.getElementById("tab-settings").addEventListener("click", () => selectTab("settings"));
@@ -699,6 +730,64 @@
       document.getElementById("tab-service").addEventListener("click", () => selectTab("service"));
       document.getElementById("tab-providers").addEventListener("click", () => selectTab("providers"));
       document.getElementById("tab-diagnostics").addEventListener("click", () => selectTab("diagnostics"));
+      document.getElementById("tab-rules").addEventListener("click", () => selectTab("rules"));
+
+      const rulesList = document.getElementById("rules-list");
+      const rulesStatus = document.getElementById("rules-status");
+      let rules = [];
+
+      function renderRules() {
+        rulesList.replaceChildren();
+        rules.forEach((rule, index) => {
+          const row = document.createElement("div");
+          row.className = "rule";
+          const pattern = document.createElement("input");
+          pattern.value = rule.pattern;
+          pattern.placeholder = "pattern";
+          pattern.addEventListener("input", () => {
+            rules[index].pattern = pattern.value;
+          });
+          const replacement = document.createElement("input");
+          replacement.value = rule.replacement;
+          replacement.placeholder = "replacement";
+          replacement.addEventListener("input", () => {
+            rules[index].replacement = replacement.value;
+          });
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.textContent = "✕";
+          remove.addEventListener("click", () => {
+            rules.splice(index, 1);
+            renderRules();
+          });
+          row.append(pattern, replacement, remove);
+          rulesList.append(row);
+        });
+      }
+
+      async function loadRules() {
+        try {
+          const state = await invoke("app_state");
+          rules = (state.regexReplacements ?? []).map((rule) => ({ ...rule }));
+          renderRules();
+          setStatus(rulesStatus, "");
+        } catch (error) {
+          setStatus(rulesStatus, String(error), true);
+        }
+      }
+
+      document.getElementById("rules-add").addEventListener("click", () => {
+        rules.push({ pattern: "", replacement: "" });
+        renderRules();
+      });
+      document.getElementById("rules-save").addEventListener("click", async () => {
+        try {
+          await invoke("update_settings", { patch: { regexReplacements: rules } });
+          setStatus(rulesStatus, "Saved.");
+        } catch (error) {
+          setStatus(rulesStatus, String(error), true);
+        }
+      });
 
       let providers = [];
       const providerStatus = document.getElementById("provider-status");

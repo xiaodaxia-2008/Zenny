@@ -1,0 +1,9 @@
+//! Audio helpers, ported from `src/core/wav_encoder.cpp`, `wav_decoder.cpp`
+//! and `audio_decode.cpp` (the native part; FFmpeg stays out of the Rust build).
+
+pub mod mp3;
+pub mod pcm;
+pub mod wav;
+
+pub use pcm::{float_to_pcm16, mono_resample, pcm16_le};
+pub use wav::{Pcm16Wav, decode_pcm16_wav, encode_pcm16_wav};

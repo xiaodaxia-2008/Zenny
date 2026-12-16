@@ -94,6 +94,8 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/api/tools", get(tools))
         .route("/api/chat", post(chat))
         .route("/api/polish", post(polish))
+        .route("/api/speech", post(speech))
+        .route("/v1/audio/speech", post(openai_speech))
         .route("/api/config", get(app_state).post(config_post))
         .route("/api/config/reset", post(config_reset))
         .fallback(not_found)
@@ -917,6 +919,172 @@ fn filter_context_text(text: &str, english_only: bool) -> String {
     text.to_owned()
 }
 
+// --- TTS ------------------------------------------------------------------
+
+async fn speech(State(state): State<ServiceState>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json_content_type(&headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/json is required"}),
+        );
+    }
+    let args = match parse_json(&body) {
+        Ok(args) => args,
+        Err(response) => return response,
+    };
+    let Some(text) = args.get("text").and_then(Value::as_str) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "text must be a string"}),
+        );
+    };
+    let speed = args.get("speed").and_then(Value::as_f64).unwrap_or(1.0);
+    let document = state.store.document();
+    let settings = document.get("settings");
+    let provider = args
+        .get("provider")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            settings
+                .and_then(|settings| settings.get("ttsProvider"))
+                .and_then(Value::as_str)
+        })
+        .unwrap_or("edge");
+    if provider != "edge" {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": format!("unsupported TTS provider: {provider}")}),
+        );
+    }
+    let voice = args
+        .get("voice")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            settings
+                .and_then(|settings| settings.get("ttsEdgeVoice"))
+                .and_then(Value::as_str)
+        })
+        .unwrap_or("zh-CN-XiaoxiaoNeural");
+    match crate::tts::synthesize(text, voice, speed).await {
+        Ok(audio) => binary_response("audio/mpeg", audio),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+    }
+}
+
+async fn openai_speech(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !is_json_content_type(&headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"error": {"message": "application/json is required"}}),
+        );
+    }
+    let args = match parse_json(&body) {
+        Ok(args) => args,
+        Err(response) => return response,
+    };
+    let trim = |value: &str| {
+        value
+            .trim_matches(|character| matches!(character, ' ' | '\t' | '\r' | '\n'))
+            .to_owned()
+    };
+    let text = trim(
+        args.get("input")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+    let mut format = trim(
+        args.get("response_format")
+            .and_then(Value::as_str)
+            .unwrap_or("pcm"),
+    )
+    .to_ascii_lowercase();
+    if format.is_empty() {
+        format = "pcm".to_owned();
+    }
+    let speed = args
+        .get("speed")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0)
+        .clamp(0.25, 4.0);
+    if text.is_empty() || !matches!(format.as_str(), "pcm" | "wav" | "mp3") {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "invalid input or response_format"}),
+        );
+    }
+    let document = state.store.document();
+    let settings = document.get("settings");
+    let provider = settings
+        .and_then(|settings| settings.get("ttsProvider"))
+        .and_then(Value::as_str)
+        .unwrap_or("edge");
+    if provider != "edge" {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "unsupported TTS provider"}),
+        );
+    }
+    let mut voice = args
+        .get("voice")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if voice.is_empty()
+        || matches!(
+            voice,
+            "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer"
+        )
+    {
+        voice = settings
+            .and_then(|settings| settings.get("ttsEdgeVoice"))
+            .and_then(Value::as_str)
+            .unwrap_or("zh-CN-XiaoxiaoNeural");
+    }
+    let chunks = match crate::tts::synthesize_chunks(&text, voice, speed).await {
+        Ok(chunks) => chunks,
+        Err(error) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"success": false, "message": error}),
+            );
+        }
+    };
+    match format.as_str() {
+        "mp3" => binary_response("audio/mpeg", chunks.concat()),
+        "wav" => match crate::tts::decode_edge_audio(&chunks)
+            .and_then(|pcm| crate::audio::encode_pcm16_wav(&pcm, 24_000, 1))
+        {
+            Ok(wav) => binary_response("audio/wav", wav),
+            Err(error) => json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"success": false, "message": error}),
+            ),
+        },
+        _ => match crate::tts::decode_edge_audio(&chunks) {
+            Ok(pcm) => binary_response("audio/pcm; rate=24000; bits=16; channels=1", pcm),
+            Err(error) => json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"success": false, "message": error}),
+            ),
+        },
+    }
+}
+
+fn binary_response(content_type: &'static str, body: Vec<u8>) -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, HeaderValue::from_static(content_type))],
+        body,
+    )
+        .into_response()
+}
+
 // --- shared helpers -------------------------------------------------------
 
 fn resolve_model_dir(state: &ServiceState, name: &str) -> PathBuf {
@@ -1464,6 +1632,39 @@ mod tests {
         .await;
         assert_eq!(unknown.status, axum::http::StatusCode::BAD_REQUEST);
         assert_eq!(unknown.body["message"], "unknown ASR provider");
+    }
+
+    #[tokio::test]
+    async fn speech_rejects_invalid_requests() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let missing = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/speech",
+            Some(serde_json::json!({})),
+        )
+        .await;
+        assert_eq!(missing.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(missing.body["message"], "text must be a string");
+        let provider = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/speech",
+            Some(serde_json::json!({"text": "hi", "provider": "melo"})),
+        )
+        .await;
+        assert_eq!(provider.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(provider.body["message"], "unsupported TTS provider: melo");
+        let format = call(
+            &router,
+            axum::http::Method::POST,
+            "/v1/audio/speech",
+            Some(serde_json::json!({"input": "hi", "response_format": "ogg"})),
+        )
+        .await;
+        assert_eq!(format.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(format.body["message"], "invalid input or response_format");
     }
 
     /// Starts an OpenAI-compatible mock on an ephemeral port and returns its

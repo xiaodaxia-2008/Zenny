@@ -20,6 +20,13 @@ tar = "0.4.47"
 flate2 = "1.1.11"
 bzip2 = "0.6.1"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake", "native-tls"] }
+native-tls = "0.2.18"
+tokio-native-tls = "0.3.1"
+getrandom = "0.4.4"
+httpdate = "1.0.4"
+symphonia = { version = "0.5", default-features = false, features = ["mp3"] }
+futures-util = { version = "0.3.34", features = ["sink"] }
 
 [dev-dependencies]
 http-body-util = "0.1.5"

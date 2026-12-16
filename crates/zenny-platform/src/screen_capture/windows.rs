@@ -1,4 +1,4 @@
-//! Windows screen capture through GDI `BitBlt`.
+//! Windows screen capture (GDI) and UIA accessibility text.
 
 use std::ffi::c_void;
 
@@ -121,7 +121,7 @@ unsafe fn capture_region(
 }
 
 #[cfg(test)]
-mod tests {
+mod capture_tests {
     use super::capture_context_window;
 
     #[test]
@@ -141,5 +141,158 @@ mod tests {
         assert!(width > 0 && height < 0);
         let file_size = u32::from_le_bytes(bmp[2..6].try_into().unwrap()) as usize;
         assert_eq!(file_size, bmp.len());
+    }
+}
+
+// --- UIA accessibility text ------------------------------------------------
+
+use std::collections::{HashSet, VecDeque};
+
+use windows::Win32::Foundation::{HWND as UiaHwnd, POINT as UiaPoint};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
+    IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GA_ROOT as UIA_GA_ROOT, GetAncestor as UiaGetAncestor, GetCursorPos as UiaGetCursorPos,
+    GetForegroundWindow, WindowFromPoint as UiaWindowFromPoint,
+};
+
+const MAX_NODES: usize = 350;
+const MAX_DEPTH: i32 = 12;
+const MAX_BYTES: usize = 12_000;
+const RPC_E_CHANGED_MODE: u32 = 0x8001_0106;
+
+/// Reads readable text from the focused window through the UI Automation tree,
+/// with the same node, depth and byte limits as the C++ implementation.
+pub fn read_context_window_text() -> Result<String, String> {
+    unsafe {
+        let initialized = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let need_uninitialize = if initialized.is_ok() {
+            true
+        } else if initialized.0 as u32 == RPC_E_CHANGED_MODE {
+            false
+        } else {
+            return Err(format!(
+                "cannot initialize COM for UIA: 0x{:08X}",
+                initialized.0 as u32
+            ));
+        };
+        let _com_guard = ComGuard(need_uninitialize);
+
+        let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+            .map_err(|error| format!("cannot create IUIAutomation instance: {error}"))?;
+        let mut target: UiaHwnd = GetForegroundWindow();
+        if target.is_invalid() {
+            let mut point = UiaPoint { x: 0, y: 0 };
+            if UiaGetCursorPos(&mut point).is_ok() {
+                target = UiaGetAncestor(UiaWindowFromPoint(point), UIA_GA_ROOT);
+            }
+        }
+        if target.is_invalid() {
+            return Err("no foreground window for UIA".to_owned());
+        }
+        let root = uia
+            .ElementFromHandle(target)
+            .map_err(|error| format!("cannot resolve UIA root element: {error}"))?;
+        let walker = uia
+            .ControlViewWalker()
+            .map_err(|error| format!("cannot get UIA control view walker: {error}"))?;
+
+        let mut queue: VecDeque<(IUIAutomationElement, i32)> = VecDeque::new();
+        queue.push_back((root, 0));
+        let mut collected = String::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut visited = 0usize;
+        while let Some((element, depth)) = queue.pop_front() {
+            if visited >= MAX_NODES || collected.len() >= MAX_BYTES {
+                break;
+            }
+            visited += 1;
+
+            if let Ok(pattern) =
+                element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                && let Ok(range) = pattern.DocumentRange()
+                && let Ok(text) = range.GetText(4000)
+            {
+                append_text(&mut collected, &mut seen, &String::from_utf16_lossy(&text));
+            }
+            if let Ok(pattern) =
+                element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                && let Ok(value) = pattern.CurrentValue()
+            {
+                append_text(&mut collected, &mut seen, &String::from_utf16_lossy(&value));
+            }
+            if let Ok(name) = element.CurrentName() {
+                append_text(&mut collected, &mut seen, &String::from_utf16_lossy(&name));
+            }
+
+            if depth < MAX_DEPTH
+                && visited + queue.len() < MAX_NODES
+                && let Ok(mut child) = walker.GetFirstChildElement(&element)
+            {
+                while visited + queue.len() < MAX_NODES {
+                    let next = walker.GetNextSiblingElement(&child).ok();
+                    queue.push_back((child, depth + 1));
+                    match next {
+                        Some(next) => child = next,
+                        None => break,
+                    }
+                }
+            }
+        }
+        if collected.len() < 4 {
+            return Err("UIA returned insufficient text".to_owned());
+        }
+        Ok(collected)
+    }
+}
+
+/// Restores the COM apartment when this call initialized it.
+struct ComGuard(bool);
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+fn append_text(collected: &mut String, seen: &mut HashSet<String>, text: &str) {
+    let text = text.trim_matches(|character| matches!(character, ' ' | '\t' | '\r' | '\n'));
+    if text.is_empty() || !seen.insert(text.to_owned()) {
+        return;
+    }
+    if !collected.is_empty() {
+        collected.push('\n');
+    }
+    if collected.len() + text.len() > MAX_BYTES {
+        let mut end = (MAX_BYTES - collected.len()).min(text.len());
+        while end > 0 && !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        collected.push_str(&text[..end]);
+    } else {
+        collected.push_str(text);
+    }
+}
+
+#[cfg(test)]
+mod uia_tests {
+    use super::read_context_window_text;
+
+    #[test]
+    fn reads_text_from_the_foreground_window_when_available() {
+        match read_context_window_text() {
+            Ok(text) => {
+                assert!(!text.is_empty());
+                println!("UIA text bytes: {}", text.len());
+            }
+            Err(error) => eprintln!("skipping UIA live read: {error}"),
+        }
     }
 }

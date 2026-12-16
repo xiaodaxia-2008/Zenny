@@ -7,9 +7,9 @@
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::capture_context_window;
+pub use windows::{capture_context_window, read_context_window_text};
 
 #[cfg(not(target_os = "windows"))]
 mod unsupported;
 #[cfg(not(target_os = "windows"))]
-pub use unsupported::capture_context_window;
+pub use unsupported::{capture_context_window, read_context_window_text};

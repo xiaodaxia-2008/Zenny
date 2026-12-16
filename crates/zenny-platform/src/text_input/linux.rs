@@ -34,11 +34,38 @@ pub fn session_kind(wayland: Option<&str>, display: Option<&str>) -> Option<Sess
 }
 
 fn current_session() -> Result<SessionKind, String> {
-    session_kind(
+    resolve_session(
         std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
         std::env::var("DISPLAY").ok().as_deref(),
+        helper_available("wl-copy"),
     )
     .ok_or_else(|| "no Wayland or X11 display is available".to_owned())
+}
+
+/// Picks the backend from the environment and helper availability: Wayland
+/// only when its tools exist, X11 otherwise.
+pub fn resolve_session(
+    wayland: Option<&str>,
+    display: Option<&str>,
+    wayland_tools: bool,
+) -> Option<SessionKind> {
+    let wayland = wayland.is_some_and(|value| !value.is_empty());
+    let x11 = display.is_some_and(|value| !value.is_empty());
+    if wayland && wayland_tools {
+        Some(SessionKind::Wayland)
+    } else if x11 {
+        Some(SessionKind::X11)
+    } else if wayland {
+        Some(SessionKind::Wayland)
+    } else {
+        None
+    }
+}
+
+fn helper_available(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|directory| directory.join(name).is_file())
+    })
 }
 
 /// Clipboard read and write commands for a session.
@@ -259,3 +286,4 @@ mod tests {
         assert_eq!(args.last().unwrap(), "hello");
     }
 }
+

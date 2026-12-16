@@ -196,4 +196,27 @@ mod tests {
             "unexpected error: {error}"
         );
     }
+
+    /// Live synthesis with the installed model:
+    /// `cargo test -p zenny-core --features sherpa-onnx --lib synthesizes_speech -- --ignored`
+    #[cfg(sherpa_onnx)]
+    #[test]
+    #[ignore = "needs the Melo model installed"]
+    fn synthesizes_speech() {
+        let model_dir = zenny_platform::app_data_dir()
+            .join("models")
+            .join("vits-melo-tts-zh_en");
+        assert!(
+            model_dir.is_dir(),
+            "install the Melo model at {}",
+            model_dir.display()
+        );
+        let tts = MeloTts::new(&model_dir).expect("model loads");
+        let wav = tts.synthesize_wav("你好，世界", 1.0).expect("synthesis");
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert!(wav.len() > 1000);
+        let rate = u32::from_le_bytes(wav[24..28].try_into().unwrap());
+        assert!(rate > 0);
+        println!("melo wav: {} bytes at {rate} Hz", wav.len());
+    }
 }

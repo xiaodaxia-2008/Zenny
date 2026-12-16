@@ -414,3 +414,185 @@ mod tests {
         drop(listener);
     }
 }
+
+/// The D-Bus pieces of the `org.freedesktop.portal.GlobalShortcuts` backend
+/// that do not need a connection: request options and the payloads of the
+/// `Response`/`Activated` signals. Ported from `portal_hotkey.cpp`; the zbus
+/// transport that calls `CreateSession`/`BindShortcuts` is not written yet.
+pub mod portal {
+    use std::collections::HashMap;
+
+    /// Application id registered with the host portal.
+    pub const APP_ID: &str = "com.myshawn.zenny";
+
+    /// Options for `CreateSession`.
+    pub fn create_session_options(
+        request_token: &str,
+        session_token: &str,
+    ) -> Vec<(&'static str, String)> {
+        vec![
+            ("handle_token", request_token.to_owned()),
+            ("session_handle_token", session_token.to_owned()),
+        ]
+    }
+
+    /// One entry of `BindShortcuts`.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Shortcut {
+        pub id: String,
+        pub description: String,
+        pub trigger: String,
+    }
+
+    impl Shortcut {
+        /// Uses the default description when none is given.
+        pub fn new(id: &str, description: &str, trigger: &str) -> Self {
+            Self {
+                id: id.to_owned(),
+                description: if description.is_empty() {
+                    "Activate Zenny voice input".to_owned()
+                } else {
+                    description.to_owned()
+                },
+                trigger: trigger.to_owned(),
+            }
+        }
+
+        /// The `a{sv}` properties of the `(sa{sv})` tuple.
+        pub fn properties(&self) -> Vec<(&'static str, String)> {
+            vec![
+                ("description", self.description.clone()),
+                ("preferred_trigger", self.trigger.clone()),
+            ]
+        }
+    }
+
+    /// Meaning of a portal `Response` code.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ResponseCode {
+        Success,
+        Denied,
+        Failed,
+    }
+
+    pub fn response_code(code: u32) -> ResponseCode {
+        match code {
+            0 => ResponseCode::Success,
+            1 => ResponseCode::Denied,
+            _ => ResponseCode::Failed,
+        }
+    }
+
+    /// The C++ error text for a failed request, or None on success:
+    /// `Wayland <method> was denied (response 1): <details>`.
+    pub fn response_error(method: &str, code: u32, details: Option<&str>) -> Option<String> {
+        let verdict = match response_code(code) {
+            ResponseCode::Success => return None,
+            ResponseCode::Denied => "was denied",
+            ResponseCode::Failed => "failed",
+        };
+        let mut message = format!("Wayland {method} {verdict} (response {code})");
+        if let Some(details) = details {
+            message.push_str(": ");
+            message.push_str(details);
+        }
+        Some(message)
+    }
+
+    /// The session object path returned by `CreateSession` (`session_handle`
+    /// arrives as `&o` or `&s`).
+    pub fn session_handle(results: &HashMap<String, String>) -> Result<String, String> {
+        let handle = results.get("session_handle").ok_or_else(|| {
+            "Wayland portal did not return a shortcut session".to_owned()
+        })?;
+        if !handle.starts_with('/') {
+            return Err("Wayland portal did not return a shortcut session".to_owned());
+        }
+        Ok(handle.clone())
+    }
+
+    /// `BindShortcuts` may answer "failed" while still having bound the
+    /// shortcuts listed in its results; the C++ code accepts that case.
+    pub fn bind_succeeded(code: u32, shortcut_count: usize) -> bool {
+        code == 0 || (code == 2 && shortcut_count > 0)
+    }
+
+    /// The shortcut id an `Activated(session, id, timestamp, options)` signal
+    /// fires, or None when it belongs to another session.
+    pub fn activated<'a>(session: &str, current_session: &str, id: &'a str) -> Option<&'a str> {
+        (session == current_session).then_some(id)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn builds_the_session_and_shortcut_payloads() {
+            assert_eq!(
+                create_session_options("zenny_create_1", "zenny_session_1"),
+                vec![
+                    ("handle_token", "zenny_create_1".to_owned()),
+                    ("session_handle_token", "zenny_session_1".to_owned())
+                ]
+            );
+            let shortcut = Shortcut::new("zenny_ctrl_alt_space", "", "CTRL+ALT+space");
+            assert_eq!(shortcut.description, "Activate Zenny voice input");
+            assert_eq!(
+                shortcut.properties(),
+                vec![
+                    ("description", "Activate Zenny voice input".to_owned()),
+                    ("preferred_trigger", "CTRL+ALT+space".to_owned())
+                ]
+            );
+            assert_eq!(Shortcut::new("id", "Push to talk", "t").description, "Push to talk");
+        }
+
+        #[test]
+        fn maps_response_codes_to_errors() {
+            assert_eq!(response_code(0), ResponseCode::Success);
+            assert_eq!(response_code(1), ResponseCode::Denied);
+            assert_eq!(response_code(2), ResponseCode::Failed);
+            assert_eq!(response_code(7), ResponseCode::Failed);
+            assert_eq!(response_error("CreateSession", 0, None), None);
+            assert_eq!(
+                response_error("CreateSession", 1, Some("{'a': 1}")).unwrap(),
+                "Wayland CreateSession was denied (response 1): {'a': 1}"
+            );
+            assert_eq!(
+                response_error("BindShortcuts", 2, None).unwrap(),
+                "Wayland BindShortcuts failed (response 2)"
+            );
+        }
+
+        #[test]
+        fn reads_the_session_and_accepts_partial_binds() {
+            let mut results = HashMap::new();
+            assert_eq!(
+                session_handle(&results).unwrap_err(),
+                "Wayland portal did not return a shortcut session"
+            );
+            results.insert("session_handle".to_owned(), "not-a-path".to_owned());
+            assert!(session_handle(&results).is_err());
+            results.insert(
+                "session_handle".to_owned(),
+                "/org/freedesktop/portal/desktop/session/1_1/zenny_session_1".to_owned(),
+            );
+            assert_eq!(
+                session_handle(&results).unwrap(),
+                "/org/freedesktop/portal/desktop/session/1_1/zenny_session_1"
+            );
+            assert!(bind_succeeded(0, 0));
+            assert!(bind_succeeded(2, 1));
+            assert!(!bind_succeeded(2, 0));
+            assert!(!bind_succeeded(1, 3));
+        }
+
+        #[test]
+        fn dispatches_only_the_current_sessions_activation() {
+            let session = "/session/1";
+            assert_eq!(activated(session, session, "zenny_ctrl_alt_space"), Some("zenny_ctrl_alt_space"));
+            assert_eq!(activated("/session/2", session, "zenny_ctrl_alt_space"), None);
+        }
+    }
+}

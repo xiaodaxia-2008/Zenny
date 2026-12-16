@@ -9,7 +9,12 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::{HotkeyListener, parse_shortcut};
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{HotkeyListener, parse_shortcut};
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 mod unsupported;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub use unsupported::{HotkeyListener, parse_shortcut};

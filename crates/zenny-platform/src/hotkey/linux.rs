@@ -14,6 +14,9 @@ use x11rb::rust_connection::{DefaultStream, RustConnection};
 pub struct HotkeyListener {
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
+    /// Whether dropping waits for the worker (X11) or detaches it (portal,
+    /// whose blocking signal read cannot be interrupted).
+    join_on_drop: bool,
 }
 
 impl HotkeyListener {
@@ -24,14 +27,11 @@ impl HotkeyListener {
             std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
             std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
         );
-        // The portal backends are not ported yet. Under a Wayland session with
-        // XWayland we can still grab keys on the X server; without it there is
-        // no shortcut mechanism at all.
+        // The portal owns shortcuts on Wayland. Under XWayland we keep the X11
+        // grab (it works today in WSLg); preferring the portal there needs a
+        // fallback that can reclaim the callback, which is not implemented.
         if backend != HotkeyBackend::X11 && std::env::var_os("DISPLAY").is_none() {
-            return Err(
-                "global shortcuts on Wayland need the desktop portal backend, which is not ported yet"
-                    .to_owned(),
-            );
+            return register_portal(shortcut, callback);
         }
         let (modifiers, key) = parse_shortcut(shortcut)?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -49,6 +49,7 @@ impl HotkeyListener {
         Ok(Self {
             stop,
             worker: Some(worker),
+            join_on_drop: true,
         })
     }
 
@@ -59,10 +60,49 @@ impl HotkeyListener {
 impl Drop for HotkeyListener {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(worker) = self.worker.take() {
+        if let Some(worker) = self.worker.take()
+            && self.join_on_drop
+        {
             let _ = worker.join();
         }
     }
+}
+
+/// Registers a shortcut through the desktop portal. The activation loop runs
+/// on a detached thread: the blocking signal read cannot be interrupted, so
+/// dropping the listener only sets the stop flag.
+fn register_portal(
+    shortcut: &str,
+    callback: impl Fn() + Send + 'static,
+) -> Result<HotkeyListener, String> {
+    let trigger = portal_trigger(shortcut);
+    if trigger.is_empty() {
+        return Err(format!("unsupported Wayland global shortcut: {shortcut}"));
+    }
+    let id = shortcut_id(&trigger);
+    let mut manager = portal::Manager::default();
+    manager.register(portal::Shortcut::new(&id, "", &trigger), move || callback())?;
+    let mut transport = portal::ZbusTransport::connect()?;
+    manager.commit(&mut transport)?;
+    let session = manager
+        .session()
+        .ok_or_else(|| "Wayland portal did not return a shortcut session".to_owned())?
+        .to_owned();
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread_stop = Arc::clone(&stop);
+    let worker = std::thread::spawn(move || {
+        while !thread_stop.load(Ordering::SeqCst) {
+            match transport.next_activation(&session) {
+                Ok(id) => manager.activate(&session, &id),
+                Err(_) => break,
+            }
+        }
+    });
+    Ok(HotkeyListener {
+        stop,
+        worker: Some(worker),
+        join_on_drop: false,
+    })
 }
 
 fn run(
@@ -546,7 +586,7 @@ pub mod portal {
     #[derive(Default)]
     pub struct Manager {
         entries: Vec<Shortcut>,
-        callbacks: std::collections::HashMap<String, Box<dyn FnMut()>>,
+        callbacks: std::collections::HashMap<String, Box<dyn FnMut() + Send>>,
         session: Option<String>,
         dirty: bool,
     }
@@ -556,7 +596,7 @@ pub mod portal {
         pub fn register(
             &mut self,
             shortcut: Shortcut,
-            callback: impl FnMut() + 'static,
+            callback: impl FnMut() + Send + 'static,
         ) -> Result<(), String> {
             if self.entries.iter().any(|entry| entry.id == shortcut.id) {
                 return Err("Wayland global shortcut is already registered".to_owned());

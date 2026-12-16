@@ -420,6 +420,9 @@ mod tests {
 /// `Response`/`Activated` signals. Ported from `portal_hotkey.cpp`; the zbus
 /// transport that calls `CreateSession`/`BindShortcuts` is not written yet.
 pub mod portal {
+    // The zbus transport exists but is not wired into the listener yet.
+    #![allow(dead_code)]
+
     use std::collections::HashMap;
 
     /// Application id registered with the host portal.
@@ -612,6 +615,161 @@ pub mod portal {
         }
     }
 
+    /// zbus implementation of [`Transport`] on the session bus. The desktop
+    /// portal owns the shortcut; this type performs the calls.
+    pub struct ZbusTransport {
+        connection: zbus::blocking::Connection,
+    }
+
+    impl ZbusTransport {
+        pub fn connect() -> Result<Self, String> {
+            zbus::blocking::Connection::session()
+                .map(|connection| Self { connection })
+                .map_err(|error| error.to_string())
+        }
+
+        fn proxy<'a>(
+            &'a self,
+            path: &str,
+            interface: &'a str,
+        ) -> Result<zbus::blocking::Proxy<'a>, String> {
+            zbus::blocking::Proxy::new(
+                &self.connection,
+                "org.freedesktop.portal.Desktop",
+                path.to_owned(),
+                interface,
+            )
+            .map_err(|error| error.to_string())
+        }
+
+        /// Waits for the `Response` signal of a request and returns its code
+        /// and results.
+        fn response(
+            &self,
+            request: &str,
+        ) -> Result<(u32, std::collections::HashMap<String, zbus::zvariant::OwnedValue>), String>
+        {
+            let proxy = self.proxy(request, "org.freedesktop.portal.Request")?;
+            let messages = proxy
+                .receive_signal("Response")
+                .map_err(|error| error.to_string())?;
+            for message in messages {
+                return message
+                    .body()
+                    .deserialize()
+                    .map_err(|error| error.to_string());
+            }
+            Err("desktop portal request timed out".to_owned())
+        }
+
+        /// Blocks until an `Activated` signal for `session` arrives and
+        /// returns the shortcut id.
+        pub fn next_activation(&self, session: &str) -> Result<String, String> {
+            let proxy = self.proxy(
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.GlobalShortcuts",
+            )?;
+            let messages = proxy
+                .receive_signal("Activated")
+                .map_err(|error| error.to_string())?;
+            for message in messages {
+                let (activated_session, id, _timestamp, _options): (
+                    zbus::zvariant::OwnedObjectPath,
+                    String,
+                    u64,
+                    std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+                ) = message
+                    .body()
+                    .deserialize()
+                    .map_err(|error| error.to_string())?;
+                if let Some(id) = activated(activated_session.as_str(), session, &id) {
+                    return Ok(id.to_owned());
+                }
+            }
+            Err("desktop portal shortcut stream ended".to_owned())
+        }
+    }
+
+    fn string_value(value: zbus::zvariant::OwnedValue) -> Option<String> {
+        let text: Result<String, _> = value.clone().try_into();
+        if let Ok(text) = text {
+            return Some(text);
+        }
+        let path: Result<zbus::zvariant::OwnedObjectPath, _> = value.try_into();
+        path.ok().map(|path| path.to_string())
+    }
+
+    impl Transport for ZbusTransport {
+        fn create_session(&mut self, options: &[(&'static str, String)]) -> Result<String, String> {
+            let proxy = self.proxy(
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.GlobalShortcuts",
+            )?;
+            let mut map: std::collections::HashMap<&str, zbus::zvariant::Value> =
+                std::collections::HashMap::new();
+            for (key, value) in options {
+                map.insert(key, zbus::zvariant::Value::from(value.clone()));
+            }
+            let request: zbus::zvariant::OwnedObjectPath = proxy
+                .call("CreateSession", &(map,))
+                .map_err(|error| error.to_string())?;
+            let (code, results) = self.response(request.as_str())?;
+            if let Some(error) = response_error("CreateSession", code, None) {
+                return Err(error);
+            }
+            let results = results
+                .into_iter()
+                .filter_map(|(key, value)| string_value(value).map(|text| (key, text)))
+                .collect();
+            session_handle(&results)
+        }
+
+        fn bind_shortcuts(
+            &mut self,
+            session: &str,
+            shortcuts: &[Shortcut],
+        ) -> Result<usize, String> {
+            let proxy = self.proxy(
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.GlobalShortcuts",
+            )?;
+            let entries: Vec<(
+                String,
+                std::collections::HashMap<&str, zbus::zvariant::Value>,
+            )> = shortcuts
+                .iter()
+                .map(|shortcut| {
+                    let properties = shortcut
+                        .properties()
+                        .into_iter()
+                        .map(|(key, value)| (key, zbus::zvariant::Value::from(value)))
+                        .collect();
+                    (shortcut.id.clone(), properties)
+                })
+                .collect();
+            let mut options: std::collections::HashMap<&str, zbus::zvariant::Value> =
+                std::collections::HashMap::new();
+            options.insert(
+                "handle_token",
+                zbus::zvariant::Value::from("zenny_bind_1"),
+            );
+            let request: zbus::zvariant::OwnedObjectPath = proxy
+                .call("BindShortcuts", &(session, entries, "", options))
+                .map_err(|error| error.to_string())?;
+            let (code, results) = self.response(request.as_str())?;
+            let bound = if results.contains_key("shortcuts") {
+                shortcuts.len()
+            } else {
+                0
+            };
+            if !bind_succeeded(code, bound) {
+                return Err(response_error("BindShortcuts", code, None)
+                    .unwrap_or_else(|| "Wayland BindShortcuts failed".to_owned()));
+            }
+            Ok(bound)
+        }
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -790,3 +948,4 @@ pub mod portal {
         }
     }
 }
+

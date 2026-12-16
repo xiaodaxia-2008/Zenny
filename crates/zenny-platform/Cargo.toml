@@ -12,3 +12,4 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_I
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "0.14.0"
+zbus = { version = "5", features = ["blocking"] }

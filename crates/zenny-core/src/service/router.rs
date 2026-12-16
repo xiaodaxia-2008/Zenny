@@ -31,6 +31,7 @@ use zenny_platform::app_data_dir;
 use super::ServiceOptions;
 use super::asr_cache::AsrCache;
 use super::history::RecognitionHistory;
+use super::ocr::{OcrCache, decode_request_image};
 use super::overlay::OverlayHandle;
 use super::recording::RecordingState;
 use super::resolve_model_dir;
@@ -52,6 +53,7 @@ pub(super) struct ServiceState {
     pub(super) streaming: Arc<StreamingCache>,
     pub(super) tts: Arc<TtsCache>,
     pub(super) speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
+    pub(super) ocr: Arc<OcrCache>,
     pub(super) overlay: OverlayHandle,
     pub(super) options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
@@ -70,6 +72,7 @@ impl ServiceState {
         streaming: Arc<StreamingCache>,
         tts: Arc<TtsCache>,
         speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
+        ocr: Arc<OcrCache>,
         overlay: OverlayHandle,
         options: Arc<ServiceOptions>,
         port: u16,
@@ -92,6 +95,7 @@ impl ServiceState {
             streaming,
             tts,
             speaker,
+            ocr,
             overlay,
             options,
             allowed_host: host,
@@ -297,6 +301,9 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/api/recording/start", post(recording_start))
         .route("/api/recording/stop", post(recording_stop))
         .route("/api/diarize", post(diarize))
+        .route("/api/ocr", post(ocr))
+        .route("/v1/ocr", post(openai_ocr))
+        .route("/v1/images/ocr", post(openai_ocr))
         .route("/v1/audio/speech", post(openai_speech))
         .route("/api/config", get(app_state).post(config_post))
         .route("/api/config/reset", post(config_reset))
@@ -1212,6 +1219,98 @@ async fn stream_cancel(State(state): State<ServiceState>) -> Response {
     }
 }
 
+// --- OCR ------------------------------------------------------------------
+
+async fn ocr(State(state): State<ServiceState>, headers: HeaderMap, body: Bytes) -> Response {
+    let content_type = header_text(&headers, header::CONTENT_TYPE);
+    if !matches!(
+        content_type.as_str(),
+        "image/png" | "image/jpeg" | "image/bmp"
+    ) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "image/png, image/jpeg, or image/bmp is required"}),
+        );
+    }
+    match run_ocr(&state, &body).await {
+        Ok(outcome) => json_response(
+            StatusCode::OK,
+            json!({"success": true, "text": outcome.text, "regions": outcome.regions}),
+        ),
+        Err(response) => response,
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct OcrQuery {
+    response_format: Option<String>,
+}
+
+async fn openai_ocr(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<OcrQuery>,
+    body: Bytes,
+) -> Response {
+    let content_type = header_text(&headers, header::CONTENT_TYPE);
+    if !matches!(
+        content_type.as_str(),
+        "image/png" | "image/jpeg" | "image/bmp"
+    ) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"error": {"message": "image/png, image/jpeg, or image/bmp is required"}}),
+        );
+    }
+    match run_ocr(&state, &body).await {
+        Ok(outcome) => match query.response_format.as_deref().unwrap_or("json") {
+            "text" => (
+                StatusCode::OK,
+                [(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("text/plain; charset=utf-8"),
+                )],
+                outcome.text,
+            )
+                .into_response(),
+            "verbose_json" => json_response(
+                StatusCode::OK,
+                json!({"task": "ocr", "text": outcome.text, "regions": outcome.regions}),
+            ),
+            _ => json_response(StatusCode::OK, json!({"text": outcome.text})),
+        },
+        Err(response) => response,
+    }
+}
+
+async fn run_ocr(
+    state: &ServiceState,
+    body: &[u8],
+) -> Result<crate::service::ocr::OcrOutcome, Response> {
+    let image = decode_request_image(body).map_err(|error| {
+        json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        )
+    })?;
+    let model_dir = resolve_model_dir(&state.options, "ppocrv6_small");
+    let cache = state.ocr.clone();
+    tokio::task::spawn_blocking(move || cache.recognize(&model_dir, &image))
+        .await
+        .map_err(|error| {
+            json_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"success": false, "message": error.to_string()}),
+            )
+        })?
+        .map_err(|error| {
+            json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"success": false, "message": error}),
+            )
+        })
+}
+
 // --- recording ------------------------------------------------------------
 
 async fn recording_status(State(state): State<ServiceState>) -> Response {
@@ -1872,6 +1971,7 @@ mod tests {
             std::sync::Arc::new(crate::service::streaming::StreamingCache::default()),
             std::sync::Arc::new(crate::service::tts::TtsCache::default()),
             std::sync::Arc::new(std::sync::Mutex::new(None)),
+            std::sync::Arc::new(crate::service::ocr::OcrCache::default()),
             overlay,
             std::sync::Arc::new(options),
             8767,
@@ -2448,6 +2548,41 @@ mod tests {
                 .unwrap()
                 .contains("unsupported ASR model type")
         );
+    }
+
+    #[tokio::test]
+    async fn ocr_requires_an_image_and_reports_engine_errors() {
+        let models = TempDir::new().unwrap();
+        let options = ServiceOptions {
+            fallback_models_dir: Some(models.path().join("models")),
+            ..Default::default()
+        };
+        let (state, _dir) = state_with(serde_json::json!({"settings": {}}), options);
+        let router = build_router(state);
+        let wrong_type = call(&router, axum::http::Method::POST, "/api/ocr", None).await;
+        assert_eq!(
+            wrong_type.status,
+            axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+        assert_eq!(
+            wrong_type.body["message"],
+            "image/png, image/jpeg, or image/bmp is required"
+        );
+
+        let buffer = image::RgbImage::from_raw(1, 1, vec![0, 0, 0]).unwrap();
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(buffer)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let request = Request::builder()
+            .method(axum::http::Method::POST)
+            .uri("/api/ocr")
+            .header("host", "127.0.0.1:8767")
+            .header("content-type", "image/png")
+            .body(Body::from(png.into_inner()))
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

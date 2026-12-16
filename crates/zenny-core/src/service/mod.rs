@@ -7,6 +7,7 @@
 
 pub mod asr_cache;
 pub mod history;
+pub mod ocr;
 pub mod overlay;
 pub mod recording;
 mod router;
@@ -137,6 +138,7 @@ pub async fn serve_until(
         Arc::new(StreamingCache::default()),
         Arc::new(tts::TtsCache::default()),
         Arc::new(Mutex::new(None)),
+        Arc::new(ocr::OcrCache::default()),
         overlay,
         Arc::new(options),
         port,

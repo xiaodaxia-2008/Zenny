@@ -79,5 +79,71 @@ mod tests {
             super::revise_active_selection(|_| Ok(String::new()), Default::default()).unwrap_err();
         assert_eq!(error, "no selected text");
     }
+
+    #[test]
+    #[ignore = "needs an X11 display with xclip, xdotool and xev"]
+    fn revises_the_primary_selection_into_the_focused_window() {
+        if std::env::var_os("DISPLAY").is_none() {
+            eprintln!("skipping: no X11 display");
+            return;
+        }
+        let log_path = std::env::temp_dir().join("zenny-revision-xev.log");
+        let log = std::fs::File::create(&log_path).unwrap();
+        let mut xev = std::process::Command::new("xev")
+            .stdout(log)
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("xev starts");
+        let mut window = String::new();
+        for _ in 0..25 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let text = std::fs::read_to_string(&log_path).unwrap_or_default();
+            window = text
+                .lines()
+                .find_map(|line| line.strip_prefix("Outer window is "))
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_owned();
+            if !window.is_empty() {
+                break;
+            }
+        }
+        assert!(!window.is_empty(), "xev window not found");
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(["windowfocus", &window])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut owner = std::process::Command::new("xclip")
+            .args(["-selection", "primary"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("xclip starts");
+        {
+            use std::io::Write;
+            owner
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(b"hello world")
+                .unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let result = super::revise_active_selection(
+            |text| Ok(text.to_uppercase()),
+            crate::text_input::TextOutputOptions::default(),
+        );
+        let _ = owner.kill();
+        let _ = xev.kill();
+        let _ = xev.wait();
+        let presses = std::fs::read_to_string(&log_path)
+            .unwrap_or_default()
+            .matches("KeyPress")
+            .count();
+        result.expect("selection revision succeeds");
+        assert!(presses >= "HELLO WORLD".len(), "key presses: {presses}");
+    }
 }
 

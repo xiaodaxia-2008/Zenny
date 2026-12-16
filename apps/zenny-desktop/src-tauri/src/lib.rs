@@ -36,13 +36,12 @@ fn models_root() -> PathBuf {
     data_dir().join("models")
 }
 
-/// ASR/LLM presets with their installation state, like `GET /api/options`.
-fn model_options_value() -> Result<Value, String> {
-    let document = open_store()?.document();
+/// ASR presets with their installation state for a given models root.
+fn asr_options(document: &Value, models_root: &Path) -> Vec<Value> {
     let mut asr = Vec::new();
     if let Some(presets) = document.get("asrPresets").and_then(Value::as_object) {
         for (id, preset) in presets {
-            let directory = models_root().join(
+            let directory = models_root.join(
                 preset
                     .get("modelDirName")
                     .and_then(Value::as_str)
@@ -63,22 +62,48 @@ fn model_options_value() -> Result<Value, String> {
             }));
         }
     }
-    let llm: Vec<Value> = document
+    asr
+}
+
+/// LLM presets with their public configuration (never the API key itself).
+fn llm_options(document: &Value) -> Vec<Value> {
+    document
         .get("llmPresets")
         .and_then(Value::as_object)
         .map(|presets| {
             presets
                 .iter()
                 .map(|(id, preset)| {
+                    let text = |key: &str| {
+                        preset
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                    };
                     serde_json::json!({
                         "id": id,
                         "name": preset.get("name").and_then(Value::as_str).unwrap_or(id),
+                        "endpoint": text("endpoint"),
+                        "model": text("currentModel"),
+                        "apiKeyConfigured": !text("apiKey").is_empty(),
+                        "managedLocalService": preset
+                            .get("managedLocalService")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
                     })
                 })
                 .collect()
         })
-        .unwrap_or_default();
-    Ok(serde_json::json!({"asr": asr, "llm": llm}))
+        .unwrap_or_default()
+}
+
+/// ASR/LLM presets with their installation state, like `GET /api/options`.
+fn model_options_value() -> Result<Value, String> {
+    let document = open_store()?.document();
+    Ok(serde_json::json!({
+        "asr": asr_options(&document, &models_root()),
+        "llm": llm_options(&document),
+    }))
 }
 
 fn install_model(state: &DesktopState, id: &str) -> Result<(), String> {
@@ -368,32 +393,7 @@ fn llm_providers_value_at(path: &Path) -> Result<Value, String> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let providers: Vec<Value> = document
-        .get("llmPresets")
-        .and_then(Value::as_object)
-        .map(|presets| {
-            presets
-                .iter()
-                .map(|(id, preset)| {
-                    serde_json::json!({
-                        "id": id,
-                        "name": preset.get("name").and_then(Value::as_str).unwrap_or(id),
-                        "endpoint": preset.get("endpoint").and_then(Value::as_str).unwrap_or_default(),
-                        "model": preset.get("currentModel").and_then(Value::as_str).unwrap_or_default(),
-                        "apiKeyConfigured": !preset
-                            .get("apiKey")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .is_empty(),
-                        "managedLocalService": preset
-                            .get("managedLocalService")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let providers: Vec<Value> = llm_options(&document);
     Ok(serde_json::json!({"activeId": active, "providers": providers}))
 }
 
@@ -439,6 +439,80 @@ fn update_llm_provider(
 #[tauri::command]
 fn select_llm_provider(id: String) -> Result<Value, String> {
     select_llm_provider_at(&config_path(), &id)
+}
+
+fn onboarding_marker() -> PathBuf {
+    data_dir().join("onboarding-complete")
+}
+
+fn onboarding_state_at(
+    config: &Path,
+    models_root: &Path,
+    marker: &Path,
+) -> Result<Value, String> {
+    let store = open_store_at(config)?;
+    let document = store.document();
+    let state = store.state();
+    Ok(serde_json::json!({
+        "firstRun": !marker.exists(),
+        "asr": asr_options(&document, models_root),
+        "llm": llm_options(&document),
+        "current": {
+            "asrProviderId": state.asr_provider_id,
+            "llmProviderId": state.llm_provider_id,
+            "triggerHotkey": state.trigger_hotkey,
+        },
+    }))
+}
+
+fn complete_onboarding_at(
+    config: &Path,
+    marker: &Path,
+    asr_id: &str,
+    llm_id: &str,
+    hotkey: &str,
+) -> Result<Value, String> {
+    if hotkey.trim().is_empty() {
+        return Err("trigger hotkey is required".to_owned());
+    }
+    let store = open_store_at(config)?;
+    store
+        .apply_patch(&serde_json::json!({
+            "asrProviderId": asr_id,
+            "llmProviderId": llm_id,
+            "triggerHotkey": hotkey,
+        }))
+        .map_err(|error| error.to_string())?;
+    if let Some(parent) = marker.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    std::fs::write(marker, b"1").map_err(|error| error.to_string())?;
+    let state = store.state();
+    Ok(serde_json::json!({
+        "asrProviderId": state.asr_provider_id,
+        "llmProviderId": state.llm_provider_id,
+        "triggerHotkey": state.trigger_hotkey,
+    }))
+}
+
+#[tauri::command]
+fn onboarding_state() -> Result<Value, String> {
+    onboarding_state_at(&config_path(), &models_root(), &onboarding_marker())
+}
+
+#[tauri::command]
+fn complete_onboarding(
+    asr_provider_id: String,
+    llm_provider_id: String,
+    trigger_hotkey: String,
+) -> Result<Value, String> {
+    complete_onboarding_at(
+        &config_path(),
+        &onboarding_marker(),
+        &asr_provider_id,
+        &llm_provider_id,
+        &trigger_hotkey,
+    )
 }
 
 /// Options for the in-process ASR/model lookup.
@@ -789,7 +863,9 @@ pub fn run() {
             service_stop,
             llm_providers,
             update_llm_provider,
-            select_llm_provider
+            select_llm_provider,
+            onboarding_state,
+            complete_onboarding
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
@@ -860,9 +936,9 @@ mod tests {
         chat_messages_from_value, clear_history_impl, delete_history_entry_impl,
         diagnostics_value, history_entries_at, install_model, install_status_value,
         llm_config_from_document, llm_providers_value_at, log_files_at, log_tail_at,
-        model_options_value, open_store_at, recording_status_value, select_llm_provider_at,
-        service_status_value, start_service, stop_recording, stop_service,
-        update_llm_provider_at, update_settings_impl,
+        model_options_value, onboarding_state_at, complete_onboarding_at, open_store_at,
+        recording_status_value, select_llm_provider_at, service_status_value, start_service,
+        stop_recording, stop_service, update_llm_provider_at, update_settings_impl,
     };
 
     #[test]
@@ -1076,6 +1152,51 @@ mod tests {
             select_llm_provider_at(&path, "missing").unwrap_err(),
             "unknown LLM provider"
         );
+    }
+
+    #[test]
+    fn onboards_on_first_run() {
+        let dir = TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        let marker = dir.path().join("onboarding-complete");
+        let models = dir.path().join("models");
+
+        let before = onboarding_state_at(&config, &models, &marker).unwrap();
+        assert_eq!(before["firstRun"], true);
+        assert!(before["asr"].as_array().unwrap().len() >= 3);
+        assert!(before["llm"].as_array().unwrap().len() >= 10);
+
+        assert!(
+            complete_onboarding_at(&config, &marker, "missing", "deepseek", "Ctrl+Alt+Space")
+                .is_err()
+        );
+        assert!(
+            complete_onboarding_at(
+                &config,
+                &marker,
+                "sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
+                "deepseek",
+                " "
+            )
+            .is_err()
+        );
+
+        complete_onboarding_at(
+            &config,
+            &marker,
+            "sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
+            "deepseek",
+            "Ctrl+Alt+Space",
+        )
+        .unwrap();
+        let after = onboarding_state_at(&config, &models, &marker).unwrap();
+        assert_eq!(after["firstRun"], false);
+        assert_eq!(
+            after["current"]["asrProviderId"],
+            "sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
+        );
+        assert_eq!(after["current"]["llmProviderId"], "deepseek");
+        assert_eq!(after["current"]["triggerHotkey"], "Ctrl+Alt+Space");
     }
 
     #[test]

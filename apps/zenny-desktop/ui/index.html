@@ -55,6 +55,34 @@
         padding: 1.25rem;
         max-width: 900px;
       }
+      .onboarding {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.55);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 10;
+      }
+      .onboarding[hidden] {
+        display: none;
+      }
+      .onboarding-card {
+        background: #232326;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 1.4rem;
+        width: min(560px, 90vw);
+      }
+      .onboarding-card h2 {
+        margin: 0 0 0.3rem;
+        font-size: 1.1rem;
+      }
+      .onboarding-card p {
+        margin: 0 0 1rem;
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
       section {
         display: none;
       }
@@ -305,6 +333,27 @@
         <button id="tab-diagnostics" type="button">Diagnostics</button>
       </nav>
     </header>
+    <div class="onboarding" id="onboarding" hidden>
+      <div class="onboarding-card">
+        <h2>Welcome to Zenny</h2>
+        <p>Choose the speech model, the AI provider and the recording shortcut.</p>
+        <div class="grid">
+          <label>ASR model
+            <select id="onboarding-asr"></select>
+          </label>
+          <label>LLM provider
+            <select id="onboarding-llm"></select>
+          </label>
+          <label>Trigger hotkey
+            <input id="onboarding-hotkey" type="text" value="Ctrl+Alt+Space" />
+          </label>
+        </div>
+        <div class="actions">
+          <button class="primary" id="onboarding-finish" type="button">Finish setup</button>
+          <span class="status" id="onboarding-status"></span>
+        </div>
+      </div>
+    </div>
     <main>
       <section id="page-settings" class="active">
         <form id="settings-form">
@@ -973,7 +1022,59 @@
         setStatus(chatStatus, "");
       });
 
+      async function initOnboarding() {
+        try {
+          const data = await invoke("onboarding_state");
+          if (!data.firstRun) {
+            return;
+          }
+          const asr = document.getElementById("onboarding-asr");
+          for (const model of data.asr) {
+            const option = document.createElement("option");
+            option.value = model.id;
+            option.textContent = `${model.name}${model.installed ? "" : " (not installed)"}`;
+            asr.append(option);
+          }
+          if (data.current.asrProviderId) {
+            asr.value = data.current.asrProviderId;
+          }
+          const llm = document.getElementById("onboarding-llm");
+          for (const provider of data.llm) {
+            const option = document.createElement("option");
+            option.value = provider.id;
+            option.textContent = provider.name;
+            llm.append(option);
+          }
+          if (data.current.llmProviderId) {
+            llm.value = data.current.llmProviderId;
+          }
+          if (data.current.triggerHotkey) {
+            document.getElementById("onboarding-hotkey").value =
+              data.current.triggerHotkey;
+          }
+          document.getElementById("onboarding").hidden = false;
+        } catch (error) {
+          setStatus(document.getElementById("onboarding-status"), String(error), true);
+        }
+      }
+
+      document.getElementById("onboarding-finish").addEventListener("click", async () => {
+        const status = document.getElementById("onboarding-status");
+        try {
+          await invoke("complete_onboarding", {
+            asrProviderId: document.getElementById("onboarding-asr").value,
+            llmProviderId: document.getElementById("onboarding-llm").value,
+            triggerHotkey: document.getElementById("onboarding-hotkey").value,
+          });
+          document.getElementById("onboarding").hidden = true;
+          await reloadSettings();
+        } catch (error) {
+          setStatus(status, String(error), true);
+        }
+      });
+
       reloadSettings();
+      initOnboarding();
     </script>
   </body>
 </html>

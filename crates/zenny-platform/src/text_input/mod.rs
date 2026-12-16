@@ -5,6 +5,8 @@
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
+pub(crate) use windows::wait_for_modifiers;
+#[cfg(target_os = "windows")]
 pub use windows::{
     TextOutputOptions, clipboard_text, output_text, paste_shortcut, send_enter_key,
     set_clipboard_text, type_text,

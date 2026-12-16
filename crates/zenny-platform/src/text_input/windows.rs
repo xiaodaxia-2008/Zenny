@@ -198,7 +198,7 @@ pub fn output_text(text: &str, options: TextOutputOptions) -> Result<(), String>
     pasted
 }
 
-fn wait_for_modifiers() -> Result<(), String> {
+pub(crate) fn wait_for_modifiers() -> Result<(), String> {
     let released = || {
         [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
             .iter()

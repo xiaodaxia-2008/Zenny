@@ -9,6 +9,7 @@ pub mod app_data_dir;
 pub mod hotkey;
 pub mod overlay;
 pub mod screen_capture;
+pub mod selection_revision;
 pub mod text_input;
 
 pub use app_data_dir::app_data_dir;

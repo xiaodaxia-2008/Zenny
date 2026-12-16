@@ -177,6 +177,10 @@ impl ServiceState {
     }
 
     fn deliver_text(&self, text: &str) -> Result<(), String> {
+        zenny_platform::text_input::output_text(text, self.text_output_options())
+    }
+
+    fn text_output_options(&self) -> zenny_platform::text_input::TextOutputOptions {
         let document = self.store.document();
         let settings = document.get("settings");
         let flag = |key: &str| {
@@ -185,7 +189,7 @@ impl ServiceState {
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
         };
-        let options = zenny_platform::text_input::TextOutputOptions {
+        zenny_platform::text_input::TextOutputOptions {
             use_clipboard: flag("useClipboard"),
             copy_to_clipboard: flag("copyToClipboard"),
             restore_clipboard: settings
@@ -193,10 +197,71 @@ impl ServiceState {
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
             replace_selection: false,
+        }
+    }
+
+    /// Reads the focused selection, revises it with the LLM and writes it back.
+    pub(super) fn revise_selection(&self) -> Result<(), String> {
+        let document = self.store.document();
+        let settings = document.get("settings");
+        let id = settings
+            .and_then(|settings| settings.get("llmProviderId"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| "settings.llmProviderId is missing".to_owned())?;
+        let provider = document
+            .get("llmPresets")
+            .and_then(Value::as_object)
+            .and_then(|presets| presets.get(id))
+            .ok_or_else(|| format!("unknown LLM provider: {id}"))?;
+        let text = |object: &Value, key: &str| {
+            object
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
         };
-        zenny_platform::text_input::output_text(text, options)
+        let config = LlmConfig {
+            endpoint: text(provider, "endpoint"),
+            model: text(provider, "currentModel"),
+            api_key: text(provider, "apiKey"),
+            system_prompt: REVISION_PROMPT.to_owned(),
+            user_prompt: "{{input}}".to_owned(),
+            managed_local_service: provider
+                .get("managedLocalService")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        };
+        let llm = self.llm.clone();
+        self.overlay.show("✎", "Revising…", true);
+        let result = zenny_platform::selection_revision::revise_active_selection(
+            move |selection| {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|error| error.to_string())?;
+                let output = runtime.block_on(llm.polish_text(&config, selection, "", ""))?;
+                Ok(output.text)
+            },
+            self.text_output_options(),
+        );
+        match &result {
+            Ok(()) => {
+                self.overlay.show("✓", "Revised", false);
+                self.overlay.hide_after(1200);
+            }
+            Err(error) => {
+                self.overlay.show("!", error, false);
+                self.overlay.hide_after(2500);
+            }
+        }
+        result
     }
 }
+
+/// Prompt used when the revision hotkey rewrites a selection.
+const REVISION_PROMPT: &str = "You revise selected text. Keep the meaning and \
+     the language, improve clarity, grammar and style. Reply with only the \
+     revised text.";
 
 /// Builds the full application router, guard middleware included.
 pub(super) fn build_router(state: ServiceState) -> Router {

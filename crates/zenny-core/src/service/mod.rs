@@ -138,6 +138,11 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
     } else {
         spawn_hotkey_worker(state.clone())
     };
+    let _revision_hotkey = if state.options.no_hotkey {
+        None
+    } else {
+        spawn_revision_worker(state.clone())
+    };
     println!("[zenny] Listening on http://{address}:{port}");
     axum::serve(listener, build_router(state))
         .with_graceful_shutdown(shutdown_signal())
@@ -218,6 +223,37 @@ pub(in crate::service) fn spawn_hotkey_worker(
     std::thread::spawn(move || {
         for () in receiver {
             state.handle_hotkey_press();
+        }
+    });
+    Some(listener)
+}
+
+/// Registers the revision hotkey, which rewrites the focused selection.
+fn spawn_revision_worker(state: ServiceState) -> Option<zenny_platform::hotkey::HotkeyListener> {
+    let shortcut = state
+        .store
+        .document()
+        .get("settings")
+        .and_then(|settings| settings.get("revisionHotkey"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if shortcut.is_empty() {
+        return None;
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let listener = match zenny_platform::hotkey::HotkeyListener::register(&shortcut, move || {
+        let _ = sender.send(());
+    }) {
+        Ok(listener) => listener,
+        Err(error) => {
+            state.recording.set_revision_hotkey_error(&error);
+            return None;
+        }
+    };
+    std::thread::spawn(move || {
+        for () in receiver {
+            let _ = state.revise_selection();
         }
     });
     Some(listener)

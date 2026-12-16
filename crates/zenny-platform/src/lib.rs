@@ -7,6 +7,7 @@
 
 pub mod app_data_dir;
 pub mod hotkey;
+pub mod overlay;
 pub mod screen_capture;
 pub mod text_input;
 

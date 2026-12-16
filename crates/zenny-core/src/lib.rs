@@ -5,5 +5,7 @@
 //! side by side while the existing black-box tests keep passing.
 
 pub mod config;
+pub mod llm;
 pub mod service;
+pub mod text;
 pub mod time;

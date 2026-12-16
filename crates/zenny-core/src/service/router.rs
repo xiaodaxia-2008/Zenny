@@ -27,12 +27,14 @@ use zenny_platform::app_data_dir;
 use super::ServiceOptions;
 use super::history::RecognitionHistory;
 use crate::config::{ConfigStore, LlmProviderUpdate};
+use crate::llm::{ChatMessage, LlmClient, LlmConfig};
 
 /// Shared state for every request handler.
 #[derive(Clone)]
 pub(super) struct ServiceState {
     store: Arc<ConfigStore>,
     history: Arc<Mutex<RecognitionHistory>>,
+    llm: LlmClient,
     options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
     allowed_host: String,
@@ -58,6 +60,7 @@ impl ServiceState {
         Self {
             store,
             history,
+            llm: LlmClient::new(),
             options,
             allowed_host: host,
             allowed_localhost: format!("localhost:{port}"),
@@ -81,6 +84,8 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/api/history/delete", post(history_delete))
         .route("/api/history/clear", post(history_clear))
         .route("/api/tools", get(tools))
+        .route("/api/chat", post(chat))
+        .route("/api/polish", post(polish))
         .route("/api/config", get(app_state).post(config_post))
         .route("/api/config/reset", post(config_reset))
         .fallback(not_found)
@@ -619,6 +624,195 @@ fn mutate_history(
     }
 }
 
+// --- LLM ------------------------------------------------------------------
+
+async fn chat(State(state): State<ServiceState>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json_content_type(&headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/json is required"}),
+        );
+    }
+    let args = match parse_json(&body) {
+        Ok(args) => args,
+        Err(response) => return response,
+    };
+    let Some(input) = args.get("messages").and_then(Value::as_array) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "chat requires 1 to 100 messages"}),
+        );
+    };
+    if input.is_empty() || input.len() > 100 {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "chat requires 1 to 100 messages"}),
+        );
+    }
+    let mut messages = Vec::with_capacity(input.len());
+    for message in input {
+        let (Some(role), Some(content)) = (
+            message.get("role").and_then(Value::as_str),
+            message.get("content").and_then(Value::as_str),
+        ) else {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"success": false, "message": "invalid chat message"}),
+            );
+        };
+        messages.push(ChatMessage {
+            role: role.to_owned(),
+            content: content.to_owned(),
+        });
+    }
+    let config = match llm_config(&state, false) {
+        Ok(config) => config,
+        Err(response) => return response,
+    };
+    match state.llm.chat(&config, &messages).await {
+        Ok(result) => json_response(
+            StatusCode::OK,
+            json!({"success": true, "text": result.text, "configUpdated": result.config_updated}),
+        ),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+    }
+}
+
+async fn polish(State(state): State<ServiceState>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json_content_type(&headers) {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/json is required"}),
+        );
+    }
+    let args = match parse_json(&body) {
+        Ok(args) => args,
+        Err(response) => return response,
+    };
+    let Some(text) = args.get("text").and_then(Value::as_str) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "text must be a string"}),
+        );
+    };
+    if args.get("capture_context").and_then(Value::as_bool) == Some(true) {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": "capture_context is not available yet"}),
+        );
+    }
+    let english_only = state
+        .store
+        .document()
+        .get("settings")
+        .and_then(|settings| settings.get("ocrEnglishWordsOnly"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let context = filter_context_text(
+        args.get("context")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        english_only,
+    );
+    let config = match llm_config(&state, true) {
+        Ok(config) => config,
+        Err(response) => return response,
+    };
+    let hotwords = state
+        .store
+        .document()
+        .get("settings")
+        .and_then(|settings| settings.get("hotwords"))
+        .and_then(Value::as_array)
+        .map(|words| {
+            words
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default();
+    match state
+        .llm
+        .polish_text(&config, text, &context, &hotwords)
+        .await
+    {
+        Ok(output) => json_response(
+            StatusCode::OK,
+            json!({"success": true, "text": output.text, "context": context}),
+        ),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+    }
+}
+
+/// Reads the active LLM provider; `with_prompts` also copies the polish prompts.
+fn llm_config(state: &ServiceState, with_prompts: bool) -> Result<LlmConfig, Response> {
+    let document = state.store.document();
+    let missing = |field: &str| {
+        json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": format!("{field} is not configured")}),
+        )
+    };
+    let Some(settings) = document.get("settings") else {
+        return Err(missing("settings"));
+    };
+    let Some(id) = settings.get("llmProviderId").and_then(Value::as_str) else {
+        return Err(missing("settings.llmProviderId"));
+    };
+    let Some(provider) = document
+        .get("llmPresets")
+        .and_then(Value::as_object)
+        .and_then(|presets| presets.get(id))
+    else {
+        return Err(missing("llmPresets"));
+    };
+    let text = |object: &Value, key: &str| {
+        object
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    Ok(LlmConfig {
+        endpoint: text(provider, "endpoint"),
+        model: text(provider, "currentModel"),
+        api_key: text(provider, "apiKey"),
+        system_prompt: if with_prompts {
+            text(settings, "llmSystemPrompt")
+        } else {
+            String::new()
+        },
+        user_prompt: if with_prompts {
+            text(settings, "llmUserPrompt")
+        } else {
+            String::new()
+        },
+        managed_local_service: provider
+            .get("managedLocalService")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
+}
+
+/// An English-only context on a Chinese screen extracts nothing, so fall back
+/// to the full text. The OCR token pipeline is not ported yet.
+fn filter_context_text(text: &str, english_only: bool) -> String {
+    if english_only {
+        let words = crate::text::extract_english_words(text);
+        if !words.is_empty() {
+            return words;
+        }
+    }
+    text.to_owned()
+}
+
 // --- shared helpers -------------------------------------------------------
 
 fn resolve_model_dir(state: &ServiceState, name: &str) -> PathBuf {
@@ -1141,5 +1335,95 @@ mod tests {
         assert_eq!(unknown.body["message"], "not found");
         let wrong_method = call(&router, axum::http::Method::DELETE, "/api/state", None).await;
         assert_eq!(wrong_method.status, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    /// Starts an OpenAI-compatible mock on an ephemeral port and returns its
+    /// chat-completions URL.
+    async fn mock_llm(reply: &'static str) -> String {
+        use axum::Json;
+        use axum::routing::post;
+
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move || async move {
+                Json(serde_json::json!({"choices": [{"message": {"content": reply}}]}))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        format!("http://{address}/v1/chat/completions")
+    }
+
+    #[tokio::test]
+    async fn chats_through_the_configured_llm_endpoint() {
+        let endpoint = mock_llm("hello from the model").await;
+        let (state, _dir) = state_with(
+            serde_json::json!({
+                "settings": {"llmProviderId": "llm"},
+                "llmPresets": {"llm": {"endpoint": endpoint, "currentModel": "test-model"}}
+            }),
+            ServiceOptions::default(),
+        );
+        let router = build_router(state);
+        let reply = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/chat",
+            Some(serde_json::json!({"messages": [{"role": "user", "content": "hi"}]})),
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::OK);
+        assert_eq!(reply.body["text"], "hello from the model");
+        assert_eq!(reply.body["configUpdated"], false);
+    }
+
+    #[tokio::test]
+    async fn polishes_text_through_the_configured_llm_endpoint() {
+        let endpoint = mock_llm("\"polished text\"").await;
+        let (state, _dir) = state_with(
+            serde_json::json!({
+                "settings": {
+                    "llmProviderId": "llm",
+                    "llmSystemPrompt": "fix: {{input}}",
+                    "llmUserPrompt": "{{input}}|{{context}}|{{hotwords}}",
+                    "hotwords": ["Zenny"],
+                    "ocrEnglishWordsOnly": false
+                },
+                "llmPresets": {"llm": {"endpoint": endpoint, "currentModel": "test-model"}}
+            }),
+            ServiceOptions::default(),
+        );
+        let router = build_router(state);
+        let reply = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/polish",
+            Some(serde_json::json!({"text": "polised", "context": "Zenny readme"})),
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::OK);
+        assert_eq!(reply.body["text"], "polished text");
+        assert_eq!(reply.body["context"], "Zenny readme");
+    }
+
+    #[tokio::test]
+    async fn polish_rejects_context_capture_until_ocr_lands() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let reply = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/polish",
+            Some(serde_json::json!({"text": "hello", "capture_context": true})),
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(
+            reply.body["message"],
+            "capture_context is not available yet"
+        );
     }
 }

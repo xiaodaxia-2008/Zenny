@@ -30,8 +30,8 @@ impl HotkeyListener {
             }
         });
         ready_rx
-            .recv()
-            .map_err(|_| "hotkey thread failed".to_owned())??;
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(|_| "hotkey thread did not respond".to_owned())??;
         Ok(Self {
             stop,
             worker: Some(worker),
@@ -202,6 +202,7 @@ mod tests {
         assert!(parse_shortcut("Ctrl+A+B").is_err());
     }
 
+
     #[test]
     #[ignore = "X11 grab hangs under Xvfb; needs a real display"]
     fn grabs_a_key_when_a_display_is_available() {
@@ -214,4 +215,6 @@ mod tests {
         drop(listener);
     }
 }
+
+
 

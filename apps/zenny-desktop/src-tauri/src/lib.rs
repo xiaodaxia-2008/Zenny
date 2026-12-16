@@ -30,6 +30,7 @@ struct DesktopState {
     recording: RecordingState,
     asr: AsrCache,
     installer: ModelInstaller,
+    overlay: std::sync::Mutex<Option<zenny_platform::overlay::VoiceOverlay>>,
 }
 
 fn models_root() -> PathBuf {
@@ -539,6 +540,7 @@ fn recording_status_value(state: &DesktopState) -> Value {
 
 fn start_recording(state: &DesktopState) -> Result<Value, String> {
     state.recording.start()?;
+    show_overlay(state, "🎙", "Recording…", true);
     Ok(serde_json::json!({"recording": true}))
 }
 
@@ -562,6 +564,13 @@ fn stop_recording(state: &DesktopState) -> Result<Value, String> {
         );
     }
     state.recording.set_result(&text, "");
+    show_overlay(
+        state,
+        "✓",
+        if text.is_empty() { "(no text)" } else { &text },
+        false,
+    );
+    hide_overlay(state, 1500);
     Ok(serde_json::json!({"recording": false, "text": text}))
 }
 
@@ -707,6 +716,31 @@ async fn chat(messages: Vec<Value>) -> Result<Value, String> {
         "text": reply.text,
         "configUpdated": reply.config_updated,
     }))
+}
+
+/// Shows the native status overlay, creating it on first use.
+fn show_overlay(state: &DesktopState, title: &str, detail: &str, busy: bool) {
+    let mut guard = state
+        .overlay
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if guard.is_none() {
+        *guard = zenny_platform::overlay::VoiceOverlay::new().ok();
+    }
+    if let Some(overlay) = guard.as_ref() {
+        overlay.show(zenny_platform::overlay::OverlayContent::new(title, detail, busy));
+    }
+}
+
+/// Schedules hiding the overlay.
+fn hide_overlay(state: &DesktopState, after_ms: i32) {
+    let guard = state
+        .overlay
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(overlay) = guard.as_ref() {
+        overlay.hide_after(after_ms);
+    }
 }
 
 /// Executes one assistant tool call against the configuration and history.
@@ -1366,4 +1400,5 @@ mod tests {
         );
     }
 }
+
 

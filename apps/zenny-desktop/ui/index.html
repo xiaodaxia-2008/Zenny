@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zenny</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: "Segoe UI", system-ui, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 2rem;
+        background: #1e1e20;
+        color: #e8e8ec;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 0 0 0.5rem;
+      }
+      .meta {
+        color: #9a9aa3;
+        font-size: 0.85rem;
+        margin-bottom: 1.5rem;
+      }
+      pre {
+        background: #2d2d30;
+        border: 1px solid #52525a;
+        border-radius: 10px;
+        padding: 1rem;
+        overflow: auto;
+        font-size: 0.8rem;
+        line-height: 1.4;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Zenny</h1>
+    <div class="meta" id="meta">loading…</div>
+    <pre id="state">–</pre>
+    <script>
+      const { invoke } = window.__TAURI__.core;
+      (async () => {
+        try {
+          document.getElementById("meta").textContent = await invoke("app_data_directory");
+          document.getElementById("state").textContent = JSON.stringify(
+            await invoke("app_state"),
+            null,
+            2,
+          );
+        } catch (error) {
+          document.getElementById("state").textContent = String(error);
+        }
+      })();
+    </script>
+  </body>
+</html>

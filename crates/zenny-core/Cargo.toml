@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Links the prebuilt sherpa-onnx libraries when they are available.
+sherpa-onnx = []
+
 [dependencies]
 zenny-platform = { workspace = true }
 serde = { workspace = true }

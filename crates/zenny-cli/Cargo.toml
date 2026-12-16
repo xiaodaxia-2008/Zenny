@@ -11,7 +11,7 @@ name = "zenny"
 path = "src/main.rs"
 
 [dependencies]
-zenny-core = { workspace = true }
+zenny-core = { workspace = true, features = ["sherpa-onnx"] }
 zenny-platform = { workspace = true }
 serde_json = { workspace = true }
 clap = { version = "4.6.10", features = ["derive"] }

@@ -2,6 +2,7 @@
 
 pub mod artifact;
 pub mod geometry;
+pub mod preprocess;
 pub mod recognition;
 pub mod stopwords;
 

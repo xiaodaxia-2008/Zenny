@@ -654,6 +654,22 @@ fn clear_history_impl(path: &Path) -> Result<(), String> {
     modify_history_at(path, |history| history.clear())
 }
 
+/// Replaces the text of one history entry.
+#[tauri::command]
+fn update_history_entry(id: i64, text: String) -> Result<(), String> {
+    update_history_entry_impl(&history_path(), id, &text)
+}
+
+fn update_history_entry_impl(path: &Path, id: i64, text: &str) -> Result<(), String> {
+    if id <= 0 {
+        return Err("history id must be positive".to_owned());
+    }
+    if text.is_empty() {
+        return Err("history text must not be empty".to_owned());
+    }
+    modify_history_at(path, |history| history.update(id, text))
+}
+
 /// The per-user data directory (config, history, models).
 #[tauri::command]
 fn app_data_directory() -> String {
@@ -883,6 +899,7 @@ pub fn run() {
             history_entries,
             delete_history_entry,
             clear_history,
+            update_history_entry,
             app_data_directory,
             chat,
             assistant_ask,
@@ -977,6 +994,7 @@ mod tests {
         model_options_value, onboarding_state_at, complete_onboarding_at, open_store_at,
         recording_status_value, select_llm_provider_at, service_status_value, start_service,
         stop_recording, stop_service, update_llm_provider_at, update_settings_impl,
+        update_history_entry_impl,
     };
 
     #[test]
@@ -1299,6 +1317,24 @@ mod tests {
     }
 
     #[test]
+    fn updates_history_entries() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("history.db");
+        let id = {
+            let history = RecognitionHistory::open(&path).unwrap();
+            history.add("old text", "2025-01-01T00:00:00Z").unwrap();
+            history_entries_at(&path, "", 0, 10).unwrap()[0]["id"]
+                .as_i64()
+                .unwrap()
+        };
+        update_history_entry_impl(&path, id, "new text").unwrap();
+        assert_eq!(history_entries_at(&path, "new", 0, 10).unwrap().len(), 1);
+        assert_eq!(history_entries_at(&path, "old", 0, 10).unwrap().len(), 0);
+        assert!(update_history_entry_impl(&path, id, "").is_err());
+        assert!(update_history_entry_impl(&path, 0, "x").is_err());
+    }
+
+    #[test]
     fn maps_the_active_llm_provider() {
         let document = json!({
             "settings": {"llmProviderId": "local"},
@@ -1330,3 +1366,4 @@ mod tests {
         );
     }
 }
+

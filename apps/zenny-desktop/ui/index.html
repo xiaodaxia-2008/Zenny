@@ -659,7 +659,23 @@
               setStatus(historyStatus, String(error), true);
             }
           });
-          row.append(body, remove);
+          const edit = document.createElement("button");
+          edit.type = "button";
+          edit.title = "Edit entry";
+          edit.textContent = "✎";
+          edit.addEventListener("click", async () => {
+            const next = window.prompt("Edit entry", entry.text);
+            if (next === null) {
+              return;
+            }
+            try {
+              await invoke("update_history_entry", { id: entry.id, text: next });
+              await loadHistory();
+            } catch (error) {
+              setStatus(historyStatus, String(error), true);
+            }
+          });
+          row.append(body, edit, remove);
           historyList.append(row);
         }
       }

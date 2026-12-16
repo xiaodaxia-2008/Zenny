@@ -523,6 +523,95 @@ pub mod portal {
         (session == current_session).then_some(id)
     }
 
+    /// What the portal manager needs from a D-Bus connection. The zbus
+    /// adapter is not written yet; tests use a mock.
+    pub trait Transport {
+        /// Calls `CreateSession` and returns the session object path once the
+        /// portal answered the request.
+        fn create_session(&mut self, options: &[(&'static str, String)]) -> Result<String, String>;
+        /// Calls `BindShortcuts` for the session and returns how many were
+        /// bound (the portal may bind fewer than requested).
+        fn bind_shortcuts(
+            &mut self,
+            session: &str,
+            shortcuts: &[Shortcut],
+        ) -> Result<usize, String>;
+    }
+
+    /// Registered shortcuts plus the current portal session, like
+    /// `PortalHotkeyManager` in `portal_hotkey.cpp`.
+    #[derive(Default)]
+    pub struct Manager {
+        entries: Vec<Shortcut>,
+        callbacks: std::collections::HashMap<String, Box<dyn FnMut()>>,
+        session: Option<String>,
+        dirty: bool,
+    }
+
+    impl Manager {
+        /// Adds a shortcut and its callback, rejecting a duplicate id.
+        pub fn register(
+            &mut self,
+            shortcut: Shortcut,
+            callback: impl FnMut() + 'static,
+        ) -> Result<(), String> {
+            if self.entries.iter().any(|entry| entry.id == shortcut.id) {
+                return Err("Wayland global shortcut is already registered".to_owned());
+            }
+            self.callbacks.insert(shortcut.id.clone(), Box::new(callback));
+            self.entries.push(shortcut);
+            self.dirty = true;
+            Ok(())
+        }
+
+        /// Removes a shortcut; a following commit rebinds the session.
+        pub fn unregister(&mut self, id: &str) {
+            if self.entries.iter().position(|entry| entry.id == id).is_some() {
+                self.entries.retain(|entry| entry.id != id);
+                self.callbacks.remove(id);
+                self.dirty = true;
+            }
+        }
+
+        /// Rebinds the session when something changed: closes the old one and
+        /// creates/binds a new one through the transport.
+        pub fn commit(&mut self, transport: &mut impl Transport) -> Result<(), String> {
+            if !self.dirty {
+                return Ok(());
+            }
+            self.dirty = false;
+            self.session = None;
+            if self.entries.is_empty() {
+                return Ok(());
+            }
+            let options = create_session_options("zenny_create_1", "zenny_session_1");
+            let session = transport.create_session(&options)?;
+            transport.bind_shortcuts(&session, &self.entries)?;
+            self.session = Some(session);
+            Ok(())
+        }
+
+        /// Dispatches an `Activated(session, id, ...)` signal.
+        pub fn activate(&mut self, session: &str, id: &str) {
+            let Some(current) = self.session.clone() else {
+                return;
+            };
+            if let Some(id) = activated(session, &current, id)
+                && let Some(callback) = self.callbacks.get_mut(id)
+            {
+                callback();
+            }
+        }
+
+        pub fn session(&self) -> Option<&str> {
+            self.session.as_deref()
+        }
+
+        pub fn entries(&self) -> &[Shortcut] {
+            &self.entries
+        }
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -593,6 +682,111 @@ pub mod portal {
             let session = "/session/1";
             assert_eq!(activated(session, session, "zenny_ctrl_alt_space"), Some("zenny_ctrl_alt_space"));
             assert_eq!(activated("/session/2", session, "zenny_ctrl_alt_space"), None);
+        }
+
+        struct MockTransport {
+            sessions: Vec<Vec<(&'static str, String)>>,
+            binds: Vec<(String, Vec<String>)>,
+            session: Result<String, String>,
+        }
+
+        impl Default for MockTransport {
+            fn default() -> Self {
+                Self {
+                    sessions: Vec::new(),
+                    binds: Vec::new(),
+                    session: Ok("/session/1".to_owned()),
+                }
+            }
+        }
+
+        impl Transport for MockTransport {
+            fn create_session(
+                &mut self,
+                options: &[(&'static str, String)],
+            ) -> Result<String, String> {
+                self.sessions.push(options.to_vec());
+                self.session.clone()
+            }
+
+            fn bind_shortcuts(
+                &mut self,
+                session: &str,
+                shortcuts: &[Shortcut],
+            ) -> Result<usize, String> {
+                self.binds.push((
+                    session.to_owned(),
+                    shortcuts.iter().map(|entry| entry.id.clone()).collect(),
+                ));
+                Ok(shortcuts.len())
+            }
+        }
+
+        #[test]
+        fn commits_once_and_dispatches_activations() {
+            use std::sync::Arc;
+            use std::sync::atomic::{AtomicUsize, Ordering};
+
+            let mut manager = Manager::default();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let counter = Arc::clone(&hits);
+            manager
+                .register(
+                    Shortcut::new("zenny_ctrl_alt_space", "", "CTRL+ALT+space"),
+                    move || {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                manager
+                    .register(Shortcut::new("zenny_ctrl_alt_space", "", "x"), || {})
+                    .unwrap_err(),
+                "Wayland global shortcut is already registered"
+            );
+
+            let mut transport = MockTransport {
+                session: Ok("/session/1".to_owned()),
+                ..Default::default()
+            };
+            manager.commit(&mut transport).unwrap();
+            assert_eq!(manager.session(), Some("/session/1"));
+            assert_eq!(transport.sessions.len(), 1);
+            assert_eq!(
+                transport.sessions[0],
+                create_session_options("zenny_create_1", "zenny_session_1")
+            );
+            assert_eq!(transport.binds[0].0, "/session/1");
+            assert_eq!(transport.binds[0].1, vec!["zenny_ctrl_alt_space"]);
+
+            // Nothing changed: no new portal calls.
+            manager.commit(&mut transport).unwrap();
+            assert_eq!(transport.sessions.len(), 1);
+
+            manager.activate("/other-session", "zenny_ctrl_alt_space");
+            assert_eq!(hits.load(Ordering::SeqCst), 0);
+            manager.activate("/session/1", "zenny_ctrl_alt_space");
+            assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+            manager.unregister("zenny_ctrl_alt_space");
+            manager.commit(&mut transport).unwrap();
+            assert_eq!(manager.session(), None);
+            assert_eq!(transport.sessions.len(), 1);
+        }
+
+        #[test]
+        fn keeps_no_session_when_creation_fails() {
+            let mut manager = Manager::default();
+            manager
+                .register(Shortcut::new("id", "", "CTRL+A"), || {})
+                .unwrap();
+            let mut transport = MockTransport {
+                session: Err("no portal".to_owned()),
+                ..Default::default()
+            };
+            assert_eq!(manager.commit(&mut transport).unwrap_err(), "no portal");
+            assert_eq!(manager.session(), None);
+            assert!(transport.binds.is_empty());
         }
     }
 }

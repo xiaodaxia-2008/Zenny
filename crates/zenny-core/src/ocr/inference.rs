@@ -7,7 +7,7 @@ use ort::session::Session;
 use ort::value::Tensor;
 
 use super::crop::crop_quad;
-use super::geometry::{OcrDetection, detect_ocr_regions};
+use super::geometry::{OcrDetection, OcrPoint, detect_ocr_regions};
 use super::preprocess::{RgbImage, decode_image, detector_input, recognizer_input};
 use super::recognition::{ctc_greedy_decode, load_dictionary};
 
@@ -74,7 +74,36 @@ impl OcrEngine {
         let (_, data) = outputs["fetch_name_0"]
             .try_extract_tensor::<f32>()
             .map_err(|error| error.to_string())?;
-        detect_ocr_regions(data, DETECTOR_SIZE as i32, DETECTOR_SIZE as i32)
+        // DBNet output is a probability map; some exports leave the final
+        // sigmoid out, so apply it when the values are clearly logits.
+        let (minimum, maximum) = data
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(low, high), value| {
+                (low.min(*value), high.max(*value))
+            });
+        let probabilities: Vec<f32> = if minimum < 0.0 || maximum > 1.0 {
+            data.iter()
+                .map(|value| 1.0 / (1.0 + (-value).exp()))
+                .collect()
+        } else {
+            data.to_vec()
+        };
+        let regions =
+            detect_ocr_regions(&probabilities, DETECTOR_SIZE as i32, DETECTOR_SIZE as i32)?;
+        // The canvas holds the scaled image in its top-left content rectangle;
+        // map the quads back to source image coordinates.
+        let scale_x = image.width as f32 / input.content_width as f32;
+        let scale_y = image.height as f32 / input.content_height as f32;
+        Ok(regions
+            .into_iter()
+            .map(|region| OcrDetection {
+                quad: region.quad.map(|point| OcrPoint {
+                    x: point.x * scale_x,
+                    y: point.y * scale_y,
+                }),
+                score: region.score,
+            })
+            .collect())
     }
 
     /// Recognizes one upright text-line crop.

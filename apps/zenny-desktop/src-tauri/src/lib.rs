@@ -152,6 +152,39 @@ fn install_cancel(state: tauri::State<'_, DesktopState>) {
     state.installer.cancel();
 }
 
+/// Build and runtime facts for the diagnostics page.
+fn diagnostics_value() -> Value {
+    let data = data_dir();
+    let config = config_path();
+    let history = history_path();
+    let models: Vec<String> = std::fs::read_dir(models_root())
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().is_dir())
+                .filter_map(|entry| entry.file_name().to_string_lossy().into_owned().into())
+                .collect()
+        })
+        .unwrap_or_default();
+    serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "dataDir": data.display().to_string(),
+        "configFile": config.display().to_string(),
+        "configExists": config.is_file(),
+        "historyFile": history.display().to_string(),
+        "historyBytes": std::fs::metadata(&history).map(|meta| meta.len()).unwrap_or(0),
+        "models": models,
+        "asrLinked": zenny_core::asr::sherpa_onnx_linked(),
+    })
+}
+
+#[tauri::command]
+fn diagnostics() -> Value {
+    diagnostics_value()
+}
+
 /// Options for the in-process ASR/model lookup.
 fn service_options() -> ServiceOptions {
     ServiceOptions {
@@ -490,7 +523,8 @@ pub fn run() {
             model_options,
             install_model_command,
             install_status,
-            install_cancel
+            install_cancel,
+            diagnostics
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
@@ -558,9 +592,9 @@ mod tests {
 
     use super::{
         DesktopState, app_data_directory, assistant_prompt, chat_messages_from_value,
-        clear_history_impl, delete_history_entry_impl, history_entries_at, install_model,
-        install_status_value, llm_config_from_document, model_options_value, open_store_at,
-        recording_status_value, stop_recording, update_settings_impl,
+        clear_history_impl, delete_history_entry_impl, diagnostics_value, history_entries_at,
+        install_model, install_status_value, llm_config_from_document, model_options_value,
+        open_store_at, recording_status_value, stop_recording, update_settings_impl,
     };
 
     #[test]
@@ -665,6 +699,16 @@ mod tests {
         assert!(options["asr"].as_array().unwrap().len() >= 3);
         assert!(options["llm"].as_array().unwrap().len() >= 10);
         assert!(options["asr"][0]["id"].is_string());
+    }
+
+    #[test]
+    fn reports_diagnostics() {
+        let diagnostics = diagnostics_value();
+        assert!(!diagnostics["dataDir"].as_str().unwrap().is_empty());
+        assert_eq!(diagnostics["os"], std::env::consts::OS);
+        assert!(diagnostics["asrLinked"].is_boolean());
+        assert!(diagnostics["models"].is_array());
+        assert!(diagnostics["version"].is_string());
     }
 
     #[test]

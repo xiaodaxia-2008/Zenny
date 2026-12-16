@@ -14,6 +14,11 @@ use std::path::PathBuf;
 use crate::audio::decode_pcm16_wav;
 use crate::audio::mp3::decode_mp3_to_pcm16;
 
+/// Whether this build links sherpa-onnx (ASR, TTS and diarization available).
+pub const fn sherpa_onnx_linked() -> bool {
+    cfg!(sherpa_onnx)
+}
+
 /// The subset of the C++ `AsrConfig` needed by the offline SenseVoice path.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct AsrConfig {

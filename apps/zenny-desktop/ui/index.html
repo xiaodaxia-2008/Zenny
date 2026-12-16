@@ -187,8 +187,7 @@
         align-items: center;
         gap: 0.6rem;
         margin: 0.5rem 0 1rem;
-      }
-      .dot {
+      }      .dot {
         width: 10px;
         height: 10px;
         border-radius: 50%;
@@ -207,6 +206,20 @@
         margin: 0.3rem 0 0;
         white-space: pre-wrap;
         font-size: 0.88rem;
+      }
+      .diagnostics {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 0.4rem 1rem;
+        font-size: 0.85rem;
+        margin-top: 1rem;
+      }
+      .diagnostics dt {
+        color: var(--muted);
+      }
+      .diagnostics dd {
+        margin: 0;
+        word-break: break-word;
       }
       .history {
         display: flex;
@@ -265,6 +278,7 @@
         <button id="tab-record" type="button">Record</button>
         <button id="tab-models" type="button">Models</button>
         <button id="tab-chat" type="button">Chat</button>
+        <button id="tab-diagnostics" type="button">Diagnostics</button>
       </nav>
     </header>
     <main>
@@ -371,6 +385,13 @@
           <span class="status" id="install-status"></span>
         </div>
         <div class="history" id="models-list"></div>
+      </section>
+      <section id="page-diagnostics">
+        <div class="actions" style="margin-top: 0">
+          <button class="ghost" id="diagnostics-reload" type="button">Refresh</button>
+          <span class="status" id="diagnostics-status"></span>
+        </div>
+        <dl class="diagnostics" id="diagnostics-list"></dl>
       </section>
       <section id="page-chat">
         <div class="chat-log" id="chat-log"></div>
@@ -537,7 +558,7 @@
       });
 
       function selectTab(name) {
-        for (const tab of ["settings", "history", "record", "models", "chat"]) {
+        for (const tab of ["settings", "history", "record", "models", "chat", "diagnostics"]) {
           document.getElementById(`tab-${tab}`).classList.toggle("active", tab === name);
           document.getElementById(`page-${tab}`).classList.toggle("active", tab === name);
         }
@@ -552,6 +573,8 @@
           recordTimer = setInterval(refreshRecording, 1000);
         } else if (name === "models") {
           loadModels();
+        } else if (name === "diagnostics") {
+          loadDiagnostics();
         }
       }
       document.getElementById("tab-settings").addEventListener("click", () => selectTab("settings"));
@@ -559,6 +582,40 @@
       document.getElementById("tab-record").addEventListener("click", () => selectTab("record"));
       document.getElementById("tab-models").addEventListener("click", () => selectTab("models"));
       document.getElementById("tab-chat").addEventListener("click", () => selectTab("chat"));
+      document.getElementById("tab-diagnostics").addEventListener("click", () => selectTab("diagnostics"));
+
+      const diagnosticsList = document.getElementById("diagnostics-list");
+      const diagnosticsStatus = document.getElementById("diagnostics-status");
+
+      async function loadDiagnostics() {
+        try {
+          const data = await invoke("diagnostics");
+          diagnosticsList.replaceChildren();
+          const rows = [
+            ["Version", data.version],
+            ["Platform", `${data.os} ${data.arch}`],
+            ["Data directory", data.dataDir],
+            ["Config file", `${data.configFile}${data.configExists ? "" : " (missing)"}`],
+            ["History", `${data.historyFile} (${data.historyBytes} bytes)`],
+            ["ASR support", data.asrLinked ? "linked" : "not linked in this desktop build"],
+            ["Models", data.models.length ? data.models.join(", ") : "(none installed)"],
+          ];
+          for (const [label, value] of rows) {
+            const term = document.createElement("dt");
+            term.textContent = label;
+            const detail = document.createElement("dd");
+            detail.textContent = String(value);
+            diagnosticsList.append(term, detail);
+          }
+          diagnosticsStatus.textContent = "";
+        } catch (error) {
+          diagnosticsStatus.textContent = String(error);
+        }
+      }
+
+      document
+        .getElementById("diagnostics-reload")
+        .addEventListener("click", loadDiagnostics);
 
       const modelsList = document.getElementById("models-list");
       const installStatus = document.getElementById("install-status");

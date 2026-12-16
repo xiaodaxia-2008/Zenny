@@ -80,3 +80,92 @@ void zenny_free_text(char *text)
 {
     free(text);
 }
+
+/* ---- speaker embedding ---- */
+
+void *zenny_speaker_create(const char *model, int threads)
+{
+    SherpaOnnxSpeakerEmbeddingExtractorConfig config;
+    memset(&config, 0, sizeof(config));
+    config.model = model;
+    config.num_threads = threads > 0 ? threads : 1;
+    config.provider = "cpu";
+    return (void *)SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
+}
+
+void zenny_speaker_destroy(void *extractor)
+{
+    SherpaOnnxDestroySpeakerEmbeddingExtractor(
+        (const SherpaOnnxSpeakerEmbeddingExtractor *)extractor);
+}
+
+int zenny_speaker_dim(void *extractor)
+{
+    return SherpaOnnxSpeakerEmbeddingExtractorDim(
+        (const SherpaOnnxSpeakerEmbeddingExtractor *)extractor);
+}
+
+/* Copies the embedding into `out`; returns the number of floats written. */
+int zenny_speaker_extract(void *extractor, const float *samples, int count,
+                         int sample_rate, float *out, int out_size)
+{
+    const SherpaOnnxSpeakerEmbeddingExtractor *handle =
+        (const SherpaOnnxSpeakerEmbeddingExtractor *)extractor;
+    const SherpaOnnxOnlineStream *stream =
+        SherpaOnnxSpeakerEmbeddingExtractorCreateStream(handle);
+    if (!stream) {
+        return 0;
+    }
+    SherpaOnnxOnlineStreamAcceptWaveform(stream, sample_rate, samples, count);
+    SherpaOnnxOnlineStreamInputFinished(stream);
+    int written = 0;
+    if (SherpaOnnxSpeakerEmbeddingExtractorIsReady(handle, stream)) {
+        const float *embedding =
+            SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(handle, stream);
+        if (embedding) {
+            const int dimension = zenny_speaker_dim(extractor);
+            written = dimension < out_size ? dimension : out_size;
+            memcpy(out, embedding, sizeof(float) * (size_t)written);
+            SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(embedding);
+        }
+    }
+    SherpaOnnxDestroyOnlineStream(stream);
+    return written;
+}
+
+void *zenny_speaker_manager_create(int dimension)
+{
+    return (void *)SherpaOnnxCreateSpeakerEmbeddingManager(dimension);
+}
+
+void zenny_speaker_manager_destroy(void *manager)
+{
+    SherpaOnnxDestroySpeakerEmbeddingManager(
+        (const SherpaOnnxSpeakerEmbeddingManager *)manager);
+}
+
+int zenny_speaker_manager_add(void *manager, const char *name,
+                              const float *embedding)
+{
+    return SherpaOnnxSpeakerEmbeddingManagerAdd(
+               (const SherpaOnnxSpeakerEmbeddingManager *)manager, name,
+               embedding) != 0;
+}
+
+/* Copies the matching speaker name into `out`; returns 1 when found. */
+int zenny_speaker_manager_search(void *manager, const float *embedding,
+                                 float threshold, char *out, int out_size)
+{
+    const char *name = SherpaOnnxSpeakerEmbeddingManagerSearch(
+        (const SherpaOnnxSpeakerEmbeddingManager *)manager, embedding,
+        threshold);
+    if (!name) {
+        return 0;
+    }
+    const int length = (int)strlen(name);
+    const int copied = length < out_size - 1 ? length : out_size - 1;
+    memcpy(out, name, (size_t)copied);
+    out[copied] = '\0';
+    SherpaOnnxSpeakerEmbeddingManagerFreeSearch(name);
+    return 1;
+}

@@ -15,6 +15,7 @@ pub mod llm;
 pub mod model_installer;
 pub mod ocr;
 pub mod service;
+pub mod speaker;
 pub mod text;
 pub mod time;
 pub mod tts;

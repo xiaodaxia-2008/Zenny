@@ -110,6 +110,7 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
         Arc::new(Mutex::new(history)),
         Arc::new(AsrCache::default()),
         Arc::new(RecordingState::default()),
+        Arc::new(Mutex::new(None)),
         Arc::new(options),
         port,
     );

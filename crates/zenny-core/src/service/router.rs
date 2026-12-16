@@ -46,6 +46,7 @@ pub(super) struct ServiceState {
     installer: ModelInstaller,
     asr: Arc<AsrCache>,
     recording: Arc<RecordingState>,
+    speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
     options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
     allowed_host: String,
@@ -59,6 +60,7 @@ impl ServiceState {
         history: Arc<Mutex<RecognitionHistory>>,
         asr: Arc<AsrCache>,
         recording: Arc<RecordingState>,
+        speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
         options: Arc<ServiceOptions>,
         port: u16,
     ) -> Self {
@@ -77,6 +79,7 @@ impl ServiceState {
             installer: ModelInstaller::default(),
             asr,
             recording,
+            speaker,
             options,
             allowed_host: host,
             allowed_localhost: format!("localhost:{port}"),
@@ -113,6 +116,7 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/api/recording", get(recording_status))
         .route("/api/recording/start", post(recording_start))
         .route("/api/recording/stop", post(recording_stop))
+        .route("/api/diarize", post(diarize))
         .route("/v1/audio/speech", post(openai_speech))
         .route("/api/config", get(app_state).post(config_post))
         .route("/api/config/reset", post(config_reset))
@@ -1029,6 +1033,81 @@ async fn recording_stop(State(state): State<ServiceState>) -> Response {
     }
 }
 
+// --- diarization ----------------------------------------------------------
+
+async fn diarize(State(state): State<ServiceState>, headers: HeaderMap, body: Bytes) -> Response {
+    let content_type = header_text(&headers, header::CONTENT_TYPE);
+    if !content_type.starts_with("audio/")
+        && content_type != "application/octet-stream"
+        && content_type != "video/mp4"
+    {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "an audio content type is required"}),
+        );
+    }
+    let (samples, rate) = match crate::asr::decode_recognition_audio(&body) {
+        Ok(decoded) => decoded,
+        Err(error) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"success": false, "message": error}),
+            );
+        }
+    };
+    let floats: Vec<f32> = samples
+        .iter()
+        .map(|sample| f32::from(*sample) / 32_768.0)
+        .collect();
+    let resampled = crate::audio::mono_resample(&floats, 1, rate as u32, 16_000);
+    let worker = state.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        let model_dir = resolve_model_dir(&worker.options, "sherpa-onnx-campplus-zh-cn-16k-common");
+        let mut guard = worker
+            .speaker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.is_none() {
+            *guard = Some(crate::speaker::SpeakerEmbedding::create(
+                &model_dir.join("3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"),
+                2,
+            )?);
+        }
+        let segments = guard
+            .as_ref()
+            .expect("created above")
+            .diarize(&resampled, 16_000, 0.55);
+        Ok::<_, String>(segments)
+    })
+    .await;
+    match outcome {
+        Ok(Ok(segments)) => {
+            let segments: Vec<Value> = segments
+                .into_iter()
+                .map(|segment| {
+                    json!({
+                        "startMs": segment.start_ms,
+                        "endMs": segment.end_ms,
+                        "speakerId": segment.speaker_id,
+                    })
+                })
+                .collect();
+            json_response(
+                StatusCode::OK,
+                json!({"success": true, "segments": segments}),
+            )
+        }
+        Ok(Err(error)) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error.to_string()}),
+        ),
+    }
+}
+
 // --- ASR ------------------------------------------------------------------
 
 async fn transcribe(
@@ -1471,6 +1550,7 @@ mod tests {
             std::sync::Arc::new(std::sync::Mutex::new(history)),
             std::sync::Arc::new(AsrCache::default()),
             std::sync::Arc::new(crate::service::recording::RecordingState::default()),
+            std::sync::Arc::new(std::sync::Mutex::new(None)),
             std::sync::Arc::new(options),
             8767,
         );
@@ -1980,6 +2060,32 @@ mod tests {
         .await;
         assert_eq!(format.status, axum::http::StatusCode::BAD_REQUEST);
         assert_eq!(format.body["message"], "invalid input or response_format");
+    }
+
+    #[tokio::test]
+    async fn diarize_requires_audio_and_reports_a_missing_model() {
+        let models = TempDir::new().unwrap();
+        let options = ServiceOptions {
+            fallback_models_dir: Some(models.path().join("models")),
+            ..Default::default()
+        };
+        let (state, _dir) = state_with(serde_json::json!({"settings": {}}), options);
+        let router = build_router(state);
+        let no_type = call(&router, axum::http::Method::POST, "/api/diarize", None).await;
+        assert_eq!(
+            no_type.status,
+            axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+        let wav = crate::audio::encode_pcm16_wav(&[0u8; 320], 16_000, 1).unwrap();
+        let request = Request::builder()
+            .method(axum::http::Method::POST)
+            .uri("/api/diarize")
+            .header("host", "127.0.0.1:8767")
+            .header("content-type", "audio/wav")
+            .body(Body::from(wav))
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

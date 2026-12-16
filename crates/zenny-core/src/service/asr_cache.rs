@@ -62,7 +62,7 @@ impl AsrCache {
 
 /// Maps the configuration document onto the SenseVoice recognizer settings,
 /// like `makeAsrConfig` in `src/core/asr_config.cpp`.
-fn asr_config(document: &Value, options: &ServiceOptions) -> Result<AsrConfig, String> {
+pub fn asr_config(document: &Value, options: &ServiceOptions) -> Result<AsrConfig, String> {
     let settings = document
         .get("settings")
         .ok_or_else(|| "settings is missing".to_owned())?;

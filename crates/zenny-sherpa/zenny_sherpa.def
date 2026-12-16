@@ -1,0 +1,8 @@
+LIBRARY zenny_sherpa
+EXPORTS
+    zenny_sherpa_linked
+    zenny_sherpa_create
+    zenny_sherpa_transcribe
+    zenny_sherpa_free_text
+    zenny_sherpa_destroy
+    zenny_sherpa_last_error

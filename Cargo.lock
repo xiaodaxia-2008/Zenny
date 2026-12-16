@@ -2829,6 +2829,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zenny-sherpa"
+version = "0.1.0"
+dependencies = [
+ "zenny-core",
+]
+
+[[package]]
 name = "zerofrom"
 version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"

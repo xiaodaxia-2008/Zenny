@@ -10,10 +10,13 @@ members = [
     "crates/zenny-core",
     "crates/zenny-platform",
     "crates/zenny-cli",
+    "crates/zenny-sherpa",
 ]
 # apps/zenny-desktop/src-tauri is its own workspace: Tauri links the static
 # VCRuntime, while the prebuilt sherpa-onnx libraries used by zenny-cli are
 # built against the dynamic C++ runtime, so the two cannot share one image.
+# crates/zenny-sherpa bridges them: it builds sherpa-onnx into a DLL that the
+# desktop shell loads at runtime.
 
 [workspace.package]
 version = "0.1.0"

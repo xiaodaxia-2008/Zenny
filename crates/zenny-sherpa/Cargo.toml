@@ -1,0 +1,16 @@
+[package]
+name = "zenny-sherpa"
+description = "C ABI bridge to sherpa-onnx for shells that cannot link it statically (the Tauri desktop app)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "zenny_sherpa"
+crate-type = ["cdylib"]
+
+[dependencies]
+# Links the prebuilt sherpa-onnx libraries into this DLL, keeping the C++
+# runtime out of the host executable's image.
+zenny-core = { workspace = true, features = ["sherpa-onnx"] }

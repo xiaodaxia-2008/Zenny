@@ -20,6 +20,8 @@ use zenny_core::service::asr_cache::AsrCache;
 use zenny_core::service::history::RecognitionHistory;
 use zenny_core::service::recording::RecordingState;
 
+mod sherpa_dll;
+
 fn data_dir() -> PathBuf {
     zenny_platform::app_data_dir()
 }
@@ -31,6 +33,8 @@ struct DesktopState {
     asr: AsrCache,
     installer: ModelInstaller,
     overlay: std::sync::Mutex<Option<zenny_platform::overlay::VoiceOverlay>>,
+    /// The sherpa-onnx bridge DLL, loaded on first use (see `sherpa_dll`).
+    sherpa: std::sync::OnceLock<Option<sherpa_dll::Sherpa>>,
 }
 
 fn models_root() -> PathBuf {
@@ -227,7 +231,7 @@ fn diagnostics_value() -> Value {
         "historyFile": history.display().to_string(),
         "historyBytes": std::fs::metadata(&history).map(|meta| meta.len()).unwrap_or(0),
         "models": models,
-        "asrLinked": zenny_core::asr::sherpa_onnx_linked(),
+        "asrLinked": zenny_core::asr::sherpa_onnx_linked() || sherpa_dll::available(),
     })
 }
 
@@ -575,12 +579,26 @@ fn start_recording(state: &DesktopState) -> Result<Value, String> {
 fn stop_recording(state: &DesktopState) -> Result<Value, String> {
     let captured = state.recording.stop()?;
     let store = open_store()?;
-    let text = state.asr.transcribe_pcm(
+    let text = match state.asr.transcribe_pcm(
         &store,
         &service_options(),
         &captured.samples,
         captured.sample_rate as i32,
-    )?;
+    ) {
+        Ok(text) => text,
+        // The shell does not link sherpa-onnx itself: fall back to the bridge
+        // DLL when it is present, otherwise report the original error.
+        Err(error) => match state.sherpa.get_or_init(sherpa_dll::Sherpa::load) {
+            Some(sherpa) => {
+                let config = zenny_core::service::asr_cache::asr_config(
+                    &store.document(),
+                    &service_options(),
+                )?;
+                sherpa.transcribe_pcm(&config, &captured.samples, captured.sample_rate as i32)?
+            }
+            None => return Err(error),
+        },
+    };
     if !text.is_empty()
         && let Ok(history) = RecognitionHistory::open(&history_path())
     {
@@ -1484,6 +1502,31 @@ mod tests {
             llm_config_from_document(&empty).unwrap_err(),
             "settings is missing"
         );
+    }
+
+    /// Needs the bridge DLL (`cargo build -p zenny-sherpa`) and the installed
+    /// SenseVoice model with its test wav.
+    #[test]
+    #[ignore = "needs the sherpa bridge DLL and the SenseVoice model"]
+    fn transcribes_through_the_sherpa_bridge_dll() {
+        let sherpa = super::sherpa_dll::Sherpa::load().expect("bridge DLL loads");
+        let models = super::models_root();
+        let model_dir = models.join("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17");
+        let wav = std::fs::read(model_dir.join("test_wavs").join("zh.wav")).expect("test wav");
+        let (samples, rate) = zenny_core::asr::decode_recognition_audio(&wav).unwrap();
+        let config = zenny_core::asr::AsrConfig {
+            model_dir,
+            sense_voice_model: "model.int8.onnx".to_owned(),
+            tokens: "tokens.txt".to_owned(),
+            language: "zh".to_owned(),
+            use_itn: true,
+            sample_rate: 16_000,
+            feature_dim: 80,
+            num_threads: 2,
+        };
+        let text = sherpa.transcribe_pcm(&config, &samples, rate).unwrap();
+        eprintln!("bridge transcription: {text}");
+        assert!(!text.trim().is_empty());
     }
 }
 

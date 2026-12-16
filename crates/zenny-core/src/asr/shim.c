@@ -169,3 +169,81 @@ int zenny_speaker_manager_search(void *manager, const float *embedding,
     SherpaOnnxSpeakerEmbeddingManagerFreeSearch(name);
     return 1;
 }
+
+/* ---- online (streaming) ASR ---- */
+
+void *zenny_online_paraformer_create(const char *encoder, const char *decoder,
+                                     const char *tokens, int threads,
+                                     int sample_rate, int feature_dim,
+                                     const char *modeling_unit)
+{
+    SherpaOnnxOnlineRecognizerConfig config;
+    memset(&config, 0, sizeof(config));
+    config.feat_config.sample_rate = sample_rate;
+    config.feat_config.feature_dim = feature_dim;
+    config.model_config.paraformer.encoder = encoder;
+    config.model_config.paraformer.decoder = decoder;
+    config.model_config.tokens = tokens;
+    config.model_config.provider = "cpu";
+    config.model_config.num_threads = threads;
+    config.model_config.modeling_unit = modeling_unit;
+    config.decoding_method = "greedy_search";
+    config.max_active_paths = 4;
+    return (void *)SherpaOnnxCreateOnlineRecognizer(&config);
+}
+
+void zenny_online_destroy(void *recognizer)
+{
+    SherpaOnnxDestroyOnlineRecognizer(
+        (const SherpaOnnxOnlineRecognizer *)recognizer);
+}
+
+void *zenny_online_stream_create(void *recognizer)
+{
+    return (void *)SherpaOnnxCreateOnlineStream(
+        (const SherpaOnnxOnlineRecognizer *)recognizer);
+}
+
+void zenny_online_stream_destroy(void *stream)
+{
+    SherpaOnnxDestroyOnlineStream((const SherpaOnnxOnlineStream *)stream);
+}
+
+void zenny_online_accept(void *stream, const float *samples, int count,
+                         int sample_rate)
+{
+    SherpaOnnxOnlineStreamAcceptWaveform(
+        (const SherpaOnnxOnlineStream *)stream, sample_rate, samples, count);
+}
+
+int zenny_online_ready(void *recognizer, void *stream)
+{
+    return SherpaOnnxIsOnlineStreamReady(
+        (const SherpaOnnxOnlineRecognizer *)recognizer,
+        (const SherpaOnnxOnlineStream *)stream);
+}
+
+void zenny_online_decode(void *recognizer, void *stream)
+{
+    SherpaOnnxDecodeOnlineStream(
+        (const SherpaOnnxOnlineRecognizer *)recognizer,
+        (const SherpaOnnxOnlineStream *)stream);
+}
+
+char *zenny_online_result(void *recognizer, void *stream)
+{
+    const SherpaOnnxOnlineRecognizerResult *result =
+        SherpaOnnxGetOnlineStreamResult(
+            (const SherpaOnnxOnlineRecognizer *)recognizer,
+            (const SherpaOnnxOnlineStream *)stream);
+    char *text = result ? copy_string(result->text) : NULL;
+    if (result) {
+        SherpaOnnxDestroyOnlineRecognizerResult(result);
+    }
+    return text;
+}
+
+void zenny_online_input_finished(void *stream)
+{
+    SherpaOnnxOnlineStreamInputFinished((const SherpaOnnxOnlineStream *)stream);
+}

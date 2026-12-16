@@ -33,6 +33,7 @@ use super::asr_cache::AsrCache;
 use super::history::RecognitionHistory;
 use super::recording::RecordingState;
 use super::resolve_model_dir;
+use super::streaming::StreamingCache;
 use crate::config::{ConfigStore, LlmProviderUpdate};
 use crate::llm::{ChatMessage, LlmClient, LlmConfig};
 use crate::model_installer::{ModelInstallRequest, ModelInstaller};
@@ -46,6 +47,7 @@ pub(super) struct ServiceState {
     pub(super) installer: ModelInstaller,
     pub(super) asr: Arc<AsrCache>,
     pub(super) recording: Arc<RecordingState>,
+    pub(super) streaming: Arc<StreamingCache>,
     pub(super) speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
     pub(super) options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
@@ -55,11 +57,13 @@ pub(super) struct ServiceState {
 }
 
 impl ServiceState {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         store: Arc<ConfigStore>,
         history: Arc<Mutex<RecognitionHistory>>,
         asr: Arc<AsrCache>,
         recording: Arc<RecordingState>,
+        streaming: Arc<StreamingCache>,
         speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
         options: Arc<ServiceOptions>,
         port: u16,
@@ -79,6 +83,7 @@ impl ServiceState {
             installer: ModelInstaller::default(),
             asr,
             recording,
+            streaming,
             speaker,
             options,
             allowed_host: host,
@@ -184,6 +189,10 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/api/polish", post(polish))
         .route("/api/speech", post(speech))
         .route("/api/transcribe", post(transcribe))
+        .route("/api/transcribe/stream/start", post(stream_start))
+        .route("/api/transcribe/stream/audio", post(stream_audio))
+        .route("/api/transcribe/stream/finish", post(stream_finish))
+        .route("/api/transcribe/stream/cancel", post(stream_cancel))
         .route("/v1/audio/transcriptions", post(transcriptions))
         .route("/api/recording", get(recording_status))
         .route("/api/recording/start", post(recording_start))
@@ -1021,6 +1030,89 @@ fn filter_context_text(text: &str, english_only: bool) -> Result<String, String>
     crate::text::extract_ocr_words(text)
 }
 
+// --- streaming transcription ----------------------------------------------
+
+async fn stream_start(State(state): State<ServiceState>) -> Response {
+    match state.streaming.start(&state.store, &state.options) {
+        Ok(()) => json_response(
+            StatusCode::OK,
+            json!({"success": true, "sample_rate": 16000, "channels": 1, "format": "pcm_s16le"}),
+        ),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+    }
+}
+
+async fn stream_audio(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if header_text(&headers, header::CONTENT_TYPE) != "application/octet-stream" {
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({"success": false, "message": "application/octet-stream is required"}),
+        );
+    }
+    let worker = state.clone();
+    match tokio::task::spawn_blocking(move || worker.streaming.accept(&body)).await {
+        Ok(Ok(text)) => json_response(
+            StatusCode::OK,
+            json!({"success": true, "text": text, "final": false}),
+        ),
+        Ok(Err(error)) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error.to_string()}),
+        ),
+    }
+}
+
+async fn stream_finish(State(state): State<ServiceState>) -> Response {
+    let worker = state.clone();
+    match tokio::task::spawn_blocking(move || worker.streaming.finish()).await {
+        Ok(Ok(text)) => {
+            if !text.is_empty() {
+                let history = state
+                    .history
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let _ = history.add(
+                    &text,
+                    &crate::time::format_utc(std::time::SystemTime::now()),
+                );
+            }
+            json_response(
+                StatusCode::OK,
+                json!({"success": true, "text": text, "final": true}),
+            )
+        }
+        Ok(Err(error)) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error.to_string()}),
+        ),
+    }
+}
+
+async fn stream_cancel(State(state): State<ServiceState>) -> Response {
+    match state.streaming.cancel() {
+        Ok(()) => json_response(StatusCode::OK, json!({"success": true})),
+        Err(error) => json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"success": false, "message": error}),
+        ),
+    }
+}
+
 // --- recording ------------------------------------------------------------
 
 async fn recording_status(State(state): State<ServiceState>) -> Response {
@@ -1594,6 +1686,7 @@ mod tests {
             std::sync::Arc::new(std::sync::Mutex::new(history)),
             std::sync::Arc::new(AsrCache::default()),
             std::sync::Arc::new(crate::service::recording::RecordingState::default()),
+            std::sync::Arc::new(crate::service::streaming::StreamingCache::default()),
             std::sync::Arc::new(std::sync::Mutex::new(None)),
             std::sync::Arc::new(options),
             8767,
@@ -2130,6 +2223,46 @@ mod tests {
             .unwrap();
         let response = router.oneshot(request).await.unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn streaming_requires_a_session_and_a_streaming_model() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let wrong_type = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/transcribe/stream/audio",
+            None,
+        )
+        .await;
+        assert_eq!(
+            wrong_type.status,
+            axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+        let cancel = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/transcribe/stream/cancel",
+            None,
+        )
+        .await;
+        assert_eq!(cancel.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(cancel.body["message"], "no active streaming session");
+        let start = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/transcribe/stream/start",
+            None,
+        )
+        .await;
+        assert_eq!(start.status, axum::http::StatusCode::BAD_REQUEST);
+        assert!(
+            start.body["message"]
+                .as_str()
+                .unwrap()
+                .contains("unsupported ASR model type")
+        );
     }
 
     #[tokio::test]

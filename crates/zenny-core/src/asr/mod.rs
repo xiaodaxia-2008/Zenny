@@ -53,6 +53,8 @@ impl Drop for Recognizer {
 
 #[cfg(sherpa_onnx)]
 mod shim {
+    #![allow(clippy::too_many_arguments)]
+
     use std::ffi::{c_char, c_float, c_int, c_void};
 
     unsafe extern "C" {
@@ -73,6 +75,28 @@ mod shim {
             sample_rate: c_int,
         ) -> *mut c_char;
         pub fn zenny_free_text(text: *mut c_char);
+        pub fn zenny_online_paraformer_create(
+            encoder: *const c_char,
+            decoder: *const c_char,
+            tokens: *const c_char,
+            threads: c_int,
+            sample_rate: c_int,
+            feature_dim: c_int,
+            modeling_unit: *const c_char,
+        ) -> *mut c_void;
+        pub fn zenny_online_destroy(recognizer: *mut c_void);
+        pub fn zenny_online_stream_create(recognizer: *mut c_void) -> *mut c_void;
+        pub fn zenny_online_stream_destroy(stream: *mut c_void);
+        pub fn zenny_online_accept(
+            stream: *mut c_void,
+            samples: *const c_float,
+            count: c_int,
+            sample_rate: c_int,
+        );
+        pub fn zenny_online_ready(recognizer: *mut c_void, stream: *mut c_void) -> c_int;
+        pub fn zenny_online_decode(recognizer: *mut c_void, stream: *mut c_void);
+        pub fn zenny_online_result(recognizer: *mut c_void, stream: *mut c_void) -> *mut c_char;
+        pub fn zenny_online_input_finished(stream: *mut c_void);
     }
 }
 
@@ -180,6 +204,233 @@ pub fn decode_recognition_audio(data: &[u8]) -> Result<(Vec<i16>, i32), String> 
     Err("unsupported audio format".to_owned())
 }
 
+/// Configuration for the streaming (online) Paraformer recognizer.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct StreamingConfig {
+    pub model_dir: PathBuf,
+    pub encoder: String,
+    pub decoder: String,
+    pub tokens: String,
+    pub sample_rate: i32,
+    pub feature_dim: i32,
+    pub num_threads: i32,
+    pub modeling_unit: String,
+}
+
+/// One active streaming session; dropping it cancels the session.
+pub struct StreamingAsr {
+    #[cfg(sherpa_onnx)]
+    recognizer: OnlineRecognizer,
+    #[cfg(sherpa_onnx)]
+    stream: OnlineStream,
+    stream_rate: i32,
+    stream_samples: u64,
+    max_samples: Option<u64>,
+}
+
+#[cfg(sherpa_onnx)]
+struct OnlineRecognizer(*mut std::ffi::c_void);
+
+#[cfg(sherpa_onnx)]
+unsafe impl Send for OnlineRecognizer {}
+
+#[cfg(sherpa_onnx)]
+impl Drop for OnlineRecognizer {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { shim::zenny_online_destroy(self.0) };
+        }
+    }
+}
+
+#[cfg(sherpa_onnx)]
+struct OnlineStream(*mut std::ffi::c_void);
+
+#[cfg(sherpa_onnx)]
+unsafe impl Send for OnlineStream {}
+
+#[cfg(sherpa_onnx)]
+impl Drop for OnlineStream {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { shim::zenny_online_stream_destroy(self.0) };
+        }
+    }
+}
+
+impl StreamingAsr {
+    /// Loads the online Paraformer model and opens one stream.
+    pub fn start(
+        config: &StreamingConfig,
+        max_duration: Option<std::time::Duration>,
+    ) -> Result<Self, String> {
+        #[cfg(sherpa_onnx)]
+        {
+            let encoder = config.model_dir.join(&config.encoder);
+            let decoder = config.model_dir.join(&config.decoder);
+            let tokens = config.model_dir.join(&config.tokens);
+            for (label, path) in [
+                ("encoderFile", &encoder),
+                ("decoderFile", &decoder),
+                ("tokensFile", &tokens),
+            ] {
+                if !path.is_file() {
+                    return Err(format!(
+                        "missing ASR model file {label}: {}",
+                        path.display()
+                    ));
+                }
+            }
+            let to_c = |path: &std::path::Path| {
+                std::ffi::CString::new(path.to_string_lossy().as_bytes())
+                    .map_err(|_| "invalid ASR model path".to_owned())
+            };
+            let encoder = to_c(&encoder)?;
+            let decoder = to_c(&decoder)?;
+            let tokens = to_c(&tokens)?;
+            let modeling_unit = std::ffi::CString::new(config.modeling_unit.as_bytes())
+                .map_err(|_| "invalid ASR modeling unit".to_owned())?;
+            let pointer = unsafe {
+                shim::zenny_online_paraformer_create(
+                    encoder.as_ptr(),
+                    decoder.as_ptr(),
+                    tokens.as_ptr(),
+                    config.num_threads.max(1),
+                    config.sample_rate,
+                    config.feature_dim,
+                    modeling_unit.as_ptr(),
+                )
+            };
+            if pointer.is_null() {
+                return Err("failed to initialize Paraformer recognizer".to_owned());
+            }
+            let recognizer = OnlineRecognizer(pointer);
+            let stream = OnlineStream(unsafe { shim::zenny_online_stream_create(recognizer.0) });
+            if stream.0.is_null() {
+                return Err("failed to create ASR stream".to_owned());
+            }
+            Ok(Self {
+                recognizer,
+                stream,
+                stream_rate: 0,
+                stream_samples: 0,
+                max_samples: max_duration
+                    .map(|duration| config.sample_rate.max(0) as u64 * duration.as_secs()),
+            })
+        }
+        #[cfg(not(sherpa_onnx))]
+        {
+            let _ = (config, max_duration);
+            Err("sherpa-onnx support is not linked in this build".to_owned())
+        }
+    }
+
+    /// Accepts a chunk of 16 kHz mono PCM16 and returns the partial text.
+    pub fn accept(&mut self, pcm: &[u8]) -> Result<String, String> {
+        if pcm.is_empty() || !pcm.len().is_multiple_of(2) || pcm.len() > 16000 * 2 * 30 {
+            return Err("stream chunk must be 16 kHz mono PCM16 and at most 30 seconds".to_owned());
+        }
+        let samples: Vec<i16> = pcm
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| i16::from_le_bytes(*pair))
+            .collect();
+        self.accept_samples(&samples, 16_000)
+    }
+
+    /// Accepts mono samples at `rate` (8-192 kHz) and returns the partial text.
+    pub fn accept_samples(&mut self, samples: &[i16], rate: i32) -> Result<String, String> {
+        if !(8000..=192_000).contains(&rate) || samples.is_empty() {
+            return Err("invalid streaming PCM format".to_owned());
+        }
+        if samples.len() > rate as usize * 30 {
+            return Err("stream chunk exceeds 30 seconds".to_owned());
+        }
+        if self.stream_rate != 0 && self.stream_rate != rate {
+            return Err("PCM format changed during ASR session".to_owned());
+        }
+        if self
+            .max_samples
+            .is_some_and(|max| self.stream_samples + samples.len() as u64 > max)
+        {
+            return Err("stream exceeds 10 minutes".to_owned());
+        }
+        let floats: Vec<f32> = samples
+            .iter()
+            .map(|sample| f32::from(*sample) / 32_768.0)
+            .collect();
+        #[cfg(sherpa_onnx)]
+        {
+            unsafe {
+                shim::zenny_online_accept(
+                    self.stream.0,
+                    floats.as_ptr(),
+                    floats.len() as i32,
+                    rate,
+                );
+            }
+            self.stream_rate = rate;
+            self.stream_samples += samples.len() as u64;
+            Ok(self.decode_ready())
+        }
+        #[cfg(not(sherpa_onnx))]
+        {
+            let _ = (floats, rate);
+            Err("sherpa-onnx support is not linked in this build".to_owned())
+        }
+    }
+
+    /// Flushes the lookahead window with trailing silence and returns the
+    /// final text, ending the session.
+    pub fn finish(self) -> Result<String, String> {
+        #[cfg(sherpa_onnx)]
+        {
+            let mut this = self;
+            let rate = if this.stream_rate > 0 {
+                this.stream_rate
+            } else {
+                16_000
+            };
+            // Feed one second of trailing silence so streaming models flush
+            // their lookahead window and do not drop the final syllable.
+            let silence = vec![0.0f32; rate as usize];
+            unsafe {
+                shim::zenny_online_accept(
+                    this.stream.0,
+                    silence.as_ptr(),
+                    silence.len() as i32,
+                    rate,
+                );
+                shim::zenny_online_input_finished(this.stream.0);
+            }
+            Ok(this.decode_ready())
+        }
+        #[cfg(not(sherpa_onnx))]
+        {
+            Err("sherpa-onnx support is not linked in this build".to_owned())
+        }
+    }
+
+    #[cfg(sherpa_onnx)]
+    fn decode_ready(&mut self) -> String {
+        unsafe {
+            while shim::zenny_online_ready(self.recognizer.0, self.stream.0) != 0 {
+                shim::zenny_online_decode(self.recognizer.0, self.stream.0);
+            }
+            let text = shim::zenny_online_result(self.recognizer.0, self.stream.0);
+            if text.is_null() {
+                return String::new();
+            }
+            let result = std::ffi::CStr::from_ptr(text)
+                .to_string_lossy()
+                .into_owned();
+            shim::zenny_free_text(text);
+            result
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::decode_recognition_audio;
@@ -212,6 +463,48 @@ mod tests {
     /// SHERPA_ONNX_LIB_DIR=... cargo test -p zenny-core --lib \
     ///     transcribes_synthesized_speech -- --ignored --nocapture
     /// ```
+    /// Streaming end-to-end check with the real Paraformer model and Edge TTS.
+    ///
+    /// ```text
+    /// SHERPA_ONNX_LIB_DIR=... cargo test -p zenny-core --lib \
+    ///     streams_synthesized_speech -- --ignored --nocapture
+    /// ```
+    #[cfg(sherpa_onnx)]
+    #[tokio::test]
+    #[ignore = "needs the streaming Paraformer model and network access"]
+    async fn streams_synthesized_speech() {
+        let model_dir = zenny_platform::app_data_dir()
+            .join("models")
+            .join("sherpa-onnx-streaming-paraformer-bilingual-zh-en-punct-int8");
+        assert!(
+            model_dir.is_dir(),
+            "install the streaming model at {}",
+            model_dir.display()
+        );
+        let mp3 = crate::tts::synthesize("今天天气很好", "zh-CN-XiaoxiaoNeural", 1.0)
+            .await
+            .expect("edge tts synthesizes");
+        let pcm = crate::audio::mp3::decode_mp3_to_pcm16(&mp3, 16_000).expect("mp3 decodes");
+        let config = super::StreamingConfig {
+            model_dir,
+            encoder: "encoder.int8.onnx".to_owned(),
+            decoder: "decoder.int8.onnx".to_owned(),
+            tokens: "tokens.txt".to_owned(),
+            sample_rate: 16_000,
+            feature_dim: 80,
+            num_threads: 2,
+            modeling_unit: "cjkchar".to_owned(),
+        };
+        let mut recognizer = super::StreamingAsr::start(&config, None).expect("recognizer loads");
+        let bytes: Vec<u8> = pcm.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+        for chunk in bytes.chunks(3200) {
+            recognizer.accept(chunk).expect("chunk accepted");
+        }
+        let text = recognizer.finish().expect("stream finishes");
+        println!("streamed: {text}");
+        assert!(!text.trim().is_empty());
+    }
+
     #[cfg(sherpa_onnx)]
     #[tokio::test]
     #[ignore = "needs the SenseVoice model and network access"]

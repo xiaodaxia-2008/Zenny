@@ -9,6 +9,7 @@ pub mod asr_cache;
 pub mod history;
 pub mod recording;
 mod router;
+pub mod streaming;
 
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use asr_cache::AsrCache;
 use history::RecognitionHistory;
 use recording::RecordingState;
 use router::{ServiceState, build_router};
+use streaming::StreamingCache;
 
 /// Startup options, mirroring the C++ `ServiceOptions` subset that does not
 /// need audio, hotkey or overlay hosts.
@@ -110,6 +112,7 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
         Arc::new(Mutex::new(history)),
         Arc::new(AsrCache::default()),
         Arc::new(RecordingState::default()),
+        Arc::new(StreamingCache::default()),
         Arc::new(Mutex::new(None)),
         Arc::new(options),
         port,

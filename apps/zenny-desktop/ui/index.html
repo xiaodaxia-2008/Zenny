@@ -997,6 +997,22 @@
                 }
               });
               row.append(button);
+            } else {
+              const remove = document.createElement("button");
+              remove.type = "button";
+              remove.textContent = "Remove";
+              remove.addEventListener("click", async () => {
+                if (!window.confirm("Remove " + model.name + "?")) {
+                  return;
+                }
+                try {
+                  await invoke("uninstall_model", { id: model.id });
+                  await loadModels();
+                } catch (error) {
+                  installStatus.textContent = String(error);
+                }
+              });
+              row.append(remove);
             }
             modelsList.append(row);
           }
@@ -1183,3 +1199,4 @@
     </script>
   </body>
 </html>
+

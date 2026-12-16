@@ -911,6 +911,41 @@ fn modify_history_at(
     change(&history).map_err(|error| error.to_string())
 }
 
+/// Removes an installed model directory after validating it stays inside the
+/// models root.
+fn uninstall_model_at(
+    document: &Value,
+    models_root: &std::path::Path,
+    id: &str,
+) -> Result<(), String> {
+    let preset = document
+        .get("asrPresets")
+        .and_then(Value::as_object)
+        .and_then(|presets| presets.get(id))
+        .ok_or_else(|| "unknown ASR provider".to_owned())?;
+    let directory = preset
+        .get("modelDirName")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "model preset has no directory".to_owned())?;
+    if directory.is_empty()
+        || directory.contains(['/', '\\'])
+        || directory == "."
+        || directory == ".."
+    {
+        return Err("invalid model directory".to_owned());
+    }
+    let path = models_root.join(directory);
+    if !path.is_dir() {
+        return Err("model is not installed".to_owned());
+    }
+    std::fs::remove_dir_all(&path).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn uninstall_model(id: String) -> Result<(), String> {
+    let document = open_store()?.document();
+    uninstall_model_at(&document, &models_root(), &id)
+}
 fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -944,6 +979,7 @@ pub fn run() {
             install_model_command,
             install_status,
             install_cancel,
+            uninstall_model,
             diagnostics,
             log_files,
             log_tail,
@@ -1023,7 +1059,7 @@ mod tests {
     use super::{
         DesktopState, MAX_LOG_BYTES, app_data_directory, assistant_prompt,
         chat_messages_from_value, clear_history_impl, delete_history_entry_impl,
-        diagnostics_value, execute_tool, history_entries_at, install_model, install_status_value,
+        diagnostics_value, execute_tool, history_entries_at, install_model, install_status_value, uninstall_model_at,
         llm_config_from_document, llm_providers_value_at, log_files_at, log_tail_at,
         model_options_value, onboarding_state_at, complete_onboarding_at, open_store_at,
         recording_status_value, select_llm_provider_at, service_status_value, start_service,
@@ -1115,6 +1151,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn uninstalls_models() {
+        let dir = TempDir::new().unwrap();
+        let models = dir.path().join("models");
+        std::fs::create_dir_all(models.join("tiny")).unwrap();
+        let document = serde_json::json!({"asrPresets": {"tiny": {"modelDirName": "tiny"}}});
+        uninstall_model_at(&document, &models, "tiny").unwrap();
+        assert!(!models.join("tiny").exists());
+        assert_eq!(
+            uninstall_model_at(&document, &models, "tiny").unwrap_err(),
+            "model is not installed"
+        );
+        assert_eq!(
+            uninstall_model_at(&document, &models, "missing").unwrap_err(),
+            "unknown ASR provider"
+        );
+        let unsafe_preset =
+            serde_json::json!({"asrPresets": {"evil": {"modelDirName": "../escape"}}});
+        assert_eq!(
+            uninstall_model_at(&unsafe_preset, &models, "evil").unwrap_err(),
+            "invalid model directory"
+        );
+    }
     #[test]
     fn reports_the_install_status() {
         let state = DesktopState::default();
@@ -1400,5 +1459,6 @@ mod tests {
         );
     }
 }
+
 
 

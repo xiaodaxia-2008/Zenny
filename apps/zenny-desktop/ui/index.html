@@ -479,6 +479,7 @@
       <section id="page-diagnostics">
         <div class="actions" style="margin-top: 0">
           <button class="ghost" id="diagnostics-reload" type="button">Refresh</button>
+          <button class="ghost" id="diagnostics-copy" type="button">Copy</button>
           <span class="status" id="diagnostics-status"></span>
         </div>
         <dl class="diagnostics" id="diagnostics-list"></dl>
@@ -963,6 +964,16 @@
       document
         .getElementById("diagnostics-reload")
         .addEventListener("click", loadDiagnostics);
+      document
+        .getElementById("diagnostics-copy")
+        .addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(diagnosticsList.innerText);
+            setStatus(diagnosticsStatus, "Copied.");
+          } catch (error) {
+            setStatus(diagnosticsStatus, String(error), true);
+          }
+        });
 
       const modelsList = document.getElementById("models-list");
       const installStatus = document.getElementById("install-status");

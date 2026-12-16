@@ -533,17 +533,21 @@ fn onboarding_state() -> Result<Value, String> {
 
 #[tauri::command]
 fn complete_onboarding(
+    app: tauri::AppHandle,
     asr_provider_id: String,
     llm_provider_id: String,
     trigger_hotkey: String,
 ) -> Result<Value, String> {
-    complete_onboarding_at(
+    let result = complete_onboarding_at(
         &config_path(),
         &onboarding_marker(),
         &asr_provider_id,
         &llm_provider_id,
         &trigger_hotkey,
-    )
+    )?;
+    // The chosen trigger hotkey becomes active immediately.
+    refresh_shortcuts(&app);
+    Ok(result)
 }
 
 /// Options for the in-process ASR/model lookup.
@@ -618,6 +622,58 @@ fn stop_recording(state: &DesktopState) -> Result<Value, String> {
     Ok(serde_json::json!({"recording": false, "text": text}))
 }
 
+/// Starts or stops the recording the hotkey toggles. Blocking work runs on
+/// the async runtime's blocking pool so the UI thread stays free.
+fn toggle_recording(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<DesktopState>();
+        let recording = state.recording.snapshot().recording;
+        let result = if recording {
+            stop_recording(&state)
+        } else {
+            start_recording(&state)
+        };
+        if let Err(error) = result {
+            show_overlay(&state, "!", &error, false);
+            hide_overlay(&state, 2500);
+        }
+    });
+}
+
+/// Registers the assistant and recording shortcuts from the saved settings,
+/// replacing any previous registration (`Ctrl+Alt+Q` opens the assistant,
+/// `settings.triggerHotkey` toggles recording).
+fn refresh_shortcuts(app: &tauri::AppHandle) {
+    let manager = app.global_shortcut();
+    let _ = manager.unregister_all();
+    if let Err(error) = manager.on_shortcut("Ctrl+Alt+Q", |app, _shortcut, event| {
+        if event.state() == ShortcutState::Pressed {
+            let _ = app.emit("assistant-trigger", ());
+            if let Some(window) = app.get_webview_window("assistant") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }
+    }) {
+        eprintln!("cannot register the assistant shortcut: {error}");
+    }
+    let hotkey = open_store()
+        .ok()
+        .and_then(|store| store.state().trigger_hotkey)
+        .unwrap_or_default();
+    if hotkey.trim().is_empty() {
+        return;
+    }
+    if let Err(error) = manager.on_shortcut(hotkey.as_str(), |app, _shortcut, event| {
+        if event.state() == ShortcutState::Pressed {
+            toggle_recording(app);
+        }
+    }) {
+        eprintln!("cannot register {hotkey}: {error}");
+    }
+}
+
 #[tauri::command]
 fn recording_status(state: tauri::State<'_, DesktopState>) -> Value {
     recording_status_value(&state)
@@ -662,8 +718,11 @@ fn app_state() -> Result<Value, String> {
 
 /// Validates and applies a settings patch, returning the new state.
 #[tauri::command]
-fn update_settings(patch: Value) -> Result<Value, String> {
-    update_settings_impl(&config_path(), patch)
+fn update_settings(app: tauri::AppHandle, patch: Value) -> Result<Value, String> {
+    let result = update_settings_impl(&config_path(), patch)?;
+    // The trigger hotkey may have changed: re-register the shortcuts.
+    refresh_shortcuts(&app);
+    Ok(result)
 }
 
 fn update_settings_impl(path: &Path, patch: Value) -> Result<Value, String> {
@@ -1076,18 +1135,7 @@ pub fn run() {
                 .visible(false)
                 .resizable(false)
                 .build()?;
-            app.global_shortcut().on_shortcut(
-                "Ctrl+Alt+Q",
-                |app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        let _ = app.emit("assistant-trigger", ());
-                        if let Some(window) = app.get_webview_window("assistant") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                },
-            )?;
+            refresh_shortcuts(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())

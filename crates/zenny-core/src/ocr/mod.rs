@@ -3,6 +3,8 @@
 pub mod artifact;
 pub mod crop;
 pub mod geometry;
+#[cfg(feature = "ocr")]
+pub mod inference;
 pub mod preprocess;
 pub mod recognition;
 pub mod stopwords;

@@ -10,7 +10,7 @@ pub struct TextOutputOptions {
 }
 
 pub fn set_clipboard_text(_text: &str) -> Result<(), String> {
-    Err("text output is not supported on this platform yet".to_owned())
+    Err("direct text input is not supported on macOS".to_owned())
 }
 
 pub fn clipboard_text() -> Option<String> {
@@ -18,17 +18,18 @@ pub fn clipboard_text() -> Option<String> {
 }
 
 pub fn type_text(_text: &str) -> Result<(), String> {
-    Err("text output is not supported on this platform yet".to_owned())
+    Err("direct text input is not supported on macOS".to_owned())
 }
 
 pub fn paste_shortcut() -> Result<(), String> {
-    Err("text output is not supported on this platform yet".to_owned())
+    Err("direct text input is not supported on macOS".to_owned())
 }
 
 pub fn send_enter_key() -> Result<(), String> {
-    Err("text output is not supported on this platform yet".to_owned())
+    Err("direct text input is not supported on macOS".to_owned())
 }
 
 pub fn output_text(_text: &str, _options: TextOutputOptions) -> Result<(), String> {
-    Err("text output is not supported on this platform yet".to_owned())
+    Err("direct text input is not supported on macOS".to_owned())
 }
+

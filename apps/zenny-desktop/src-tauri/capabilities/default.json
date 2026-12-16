@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Default capability for the Zenny windows",
+  "windows": ["main", "assistant"],
+  "permissions": ["core:default"]
+}

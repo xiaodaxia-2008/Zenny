@@ -88,48 +88,10 @@ impl LlmClient {
         config: &LlmConfig,
         messages: &[ChatMessage],
     ) -> Result<ChatResult, String> {
-        if config.endpoint.is_empty() || config.model.is_empty() {
-            return Err("LLM endpoint or model is not configured".to_owned());
-        }
-        if messages.is_empty() || messages.len() > 100 {
-            return Err("chat requires 1 to 100 messages".to_owned());
-        }
-        let mut history = Vec::new();
-        let mut total = 0usize;
-        for (index, message) in messages.iter().enumerate() {
-            if (message.role != "user" && message.role != "assistant")
-                || message.content.is_empty()
-                || message.content.len() > 32_000
-            {
-                return Err("invalid chat message".to_owned());
-            }
-            total += message.content.len();
-            if total > 200_000 {
-                return Err("invalid chat message".to_owned());
-            }
-            if message.role == "user" && message.content.chars().count() > 100 {
-                return Err("user message must not exceed 100 characters".to_owned());
-            }
-            if index + 1 != messages.len() {
-                history.push(json!({"role": message.role, "content": message.content}));
-            }
-        }
-        let last = messages.last().expect("checked non-empty");
-        if last.role != "user" {
-            return Err("last chat message must be from the user".to_owned());
-        }
-        let system_prompt = if config.system_prompt.is_empty() {
-            DEFAULT_ASSISTANT_PROMPT
-        } else {
-            &config.system_prompt
-        };
-        let mut chat_messages = vec![json!({"role": "system", "content": system_prompt})];
-        chat_messages.extend(history);
-        chat_messages.push(json!({"role": "user", "content": last.content}));
         let mut payload = json!({
             "model": config.model,
             "stream": false,
-            "messages": chat_messages,
+            "messages": prepare_chat(config, messages)?,
         });
         if config.managed_local_service {
             payload["chat_template_kwargs"] = json!({"enable_thinking": false});
@@ -143,6 +105,61 @@ impl LlmClient {
         let document: Value =
             serde_json::from_str(&body).map_err(|error| format!("LLM response error: {error}"))?;
         let mut text = message_content(&document)?;
+        strip_reasoning_prefix(&mut text);
+        Ok(ChatResult {
+            text: text.trim().to_owned(),
+            config_updated: false,
+        })
+    }
+
+    /// Streams a chat completion, calling `on_delta` for every content delta
+    /// and returning the concatenated reply.
+    pub async fn chat_stream(
+        &self,
+        config: &LlmConfig,
+        messages: &[ChatMessage],
+        mut on_delta: impl FnMut(&str),
+    ) -> Result<ChatResult, String> {
+        let mut payload = json!({
+            "model": config.model,
+            "stream": true,
+            "messages": prepare_chat(config, messages)?,
+        });
+        if config.managed_local_service {
+            payload["chat_template_kwargs"] = json!({"enable_thinking": false});
+        }
+        let mut response = self
+            .post_stream(&config.endpoint, &config.api_key, &payload)
+            .await?;
+        let mut buffer = String::new();
+        let mut text = String::new();
+        'outer: while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| format!("LLM request failed: {error}"))?
+        {
+            buffer.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(newline) = buffer.find('\n') {
+                let line: String = buffer.drain(..=newline).collect();
+                let Some(data) = line.trim().strip_prefix("data:") else {
+                    continue;
+                };
+                let data = data.trim();
+                if data == "[DONE]" {
+                    break 'outer;
+                }
+                let Ok(value) = serde_json::from_str::<Value>(data) else {
+                    continue;
+                };
+                if let Some(delta) = value
+                    .pointer("/choices/0/delta/content")
+                    .and_then(Value::as_str)
+                {
+                    text.push_str(delta);
+                    on_delta(delta);
+                }
+            }
+        }
         strip_reasoning_prefix(&mut text);
         Ok(ChatResult {
             text: text.trim().to_owned(),
@@ -237,6 +254,78 @@ impl LlmClient {
             .map_err(|error| format!("LLM request failed (HTTP {status}): {error}"))?;
         Ok((status, body))
     }
+    async fn post_stream(
+        &self,
+        endpoint: &str,
+        api_key: &str,
+        payload: &Value,
+    ) -> Result<reqwest::Response, String> {
+        let mut request = self
+            .http
+            .post(endpoint)
+            .header("Content-Type", "application/json")
+            .timeout(Duration::from_secs(60));
+        for (name, value) in provider_headers(endpoint) {
+            request = request.header(name, value);
+        }
+        if !api_key.is_empty() {
+            request = request.bearer_auth(api_key);
+        }
+        let response = request
+            .json(payload)
+            .send()
+            .await
+            .map_err(|error| format!("LLM request failed (HTTP 0): {error}"))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("LLM request failed (HTTP {}): ", status.as_u16()));
+        }
+        Ok(response)
+    }
+}
+
+/// Validates the conversation and builds the OpenAI message list, shared by
+/// the blocking and streaming chat calls.
+fn prepare_chat(config: &LlmConfig, messages: &[ChatMessage]) -> Result<Vec<Value>, String> {
+    if config.endpoint.is_empty() || config.model.is_empty() {
+        return Err("LLM endpoint or model is not configured".to_owned());
+    }
+    if messages.is_empty() || messages.len() > 100 {
+        return Err("chat requires 1 to 100 messages".to_owned());
+    }
+    let mut history = Vec::new();
+    let mut total = 0usize;
+    for (index, message) in messages.iter().enumerate() {
+        if (message.role != "user" && message.role != "assistant")
+            || message.content.is_empty()
+            || message.content.len() > 32_000
+        {
+            return Err("invalid chat message".to_owned());
+        }
+        total += message.content.len();
+        if total > 200_000 {
+            return Err("invalid chat message".to_owned());
+        }
+        if message.role == "user" && message.content.chars().count() > 100 {
+            return Err("user message must not exceed 100 characters".to_owned());
+        }
+        if index + 1 != messages.len() {
+            history.push(json!({"role": message.role, "content": message.content}));
+        }
+    }
+    let last = messages.last().expect("checked non-empty");
+    if last.role != "user" {
+        return Err("last chat message must be from the user".to_owned());
+    }
+    let system_prompt = if config.system_prompt.is_empty() {
+        DEFAULT_ASSISTANT_PROMPT
+    } else {
+        &config.system_prompt
+    };
+    let mut chat_messages = vec![json!({"role": "system", "content": system_prompt})];
+    chat_messages.extend(history);
+    chat_messages.push(json!({"role": "user", "content": last.content}));
+    Ok(chat_messages)
 }
 
 const DEFAULT_ASSISTANT_PROMPT: &str = "You are Zenny's built-in assistant. Help the user with Zenny's settings, \
@@ -390,5 +479,44 @@ mod tests {
             substitute("{{input}} | {{context}} | {{hotwords}}", "a", "b", "c"),
             "a | b | c"
         );
+    }
+
+    #[tokio::test]
+    async fn streams_chat_deltas_from_sse() {
+        use axum::Router;
+        use axum::routing::post;
+
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                (
+                    [("content-type", "text/event-stream")],
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"hel\"}}]}\n\n\
+                     data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n\
+                     data: [DONE]\n\n",
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let config = super::LlmConfig {
+            endpoint: format!("http://{address}/v1/chat/completions"),
+            model: "test".to_owned(),
+            ..Default::default()
+        };
+        let messages = [super::ChatMessage {
+            role: "user".to_owned(),
+            content: "hi".to_owned(),
+        }];
+        let mut deltas = Vec::new();
+        let result = super::LlmClient::new()
+            .chat_stream(&config, &messages, |delta| deltas.push(delta.to_owned()))
+            .await
+            .unwrap();
+        assert_eq!(deltas, ["hel", "lo"]);
+        assert_eq!(result.text, "hello");
     }
 }

@@ -7,6 +7,7 @@
 
 pub mod asr_cache;
 pub mod history;
+pub mod overlay;
 pub mod recording;
 mod router;
 pub mod streaming;
@@ -22,6 +23,7 @@ use zenny_platform::app_data_dir;
 use crate::config::{ConfigStore, DEFAULT_CONFIG_JSON};
 use asr_cache::AsrCache;
 use history::RecognitionHistory;
+use overlay::OverlayHandle;
 use recording::RecordingState;
 use router::{ServiceState, build_router};
 use streaming::StreamingCache;
@@ -108,6 +110,17 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
         .local_addr()
         .map_err(|error| error.to_string())?
         .port();
+    let overlay = if options.no_hotkey {
+        OverlayHandle::disabled()
+    } else {
+        match zenny_platform::overlay::VoiceOverlay::new() {
+            Ok(overlay) => OverlayHandle::new(Arc::new(overlay)),
+            Err(error) => {
+                eprintln!("[zenny] overlay unavailable: {error}");
+                OverlayHandle::disabled()
+            }
+        }
+    };
     let state = ServiceState::new(
         store,
         Arc::new(Mutex::new(history)),
@@ -116,6 +129,7 @@ pub async fn serve(options: ServiceOptions) -> Result<(), String> {
         Arc::new(StreamingCache::default()),
         Arc::new(tts::TtsCache::default()),
         Arc::new(Mutex::new(None)),
+        overlay,
         Arc::new(options),
         port,
     );

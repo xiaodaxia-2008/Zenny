@@ -31,6 +31,7 @@ use zenny_platform::app_data_dir;
 use super::ServiceOptions;
 use super::asr_cache::AsrCache;
 use super::history::RecognitionHistory;
+use super::overlay::OverlayHandle;
 use super::recording::RecordingState;
 use super::resolve_model_dir;
 use super::streaming::StreamingCache;
@@ -51,6 +52,7 @@ pub(super) struct ServiceState {
     pub(super) streaming: Arc<StreamingCache>,
     pub(super) tts: Arc<TtsCache>,
     pub(super) speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
+    pub(super) overlay: OverlayHandle,
     pub(super) options: Arc<ServiceOptions>,
     /// `127.0.0.1:<port>` (or the IPv6 form) accepted in the Host header.
     allowed_host: String,
@@ -68,6 +70,7 @@ impl ServiceState {
         streaming: Arc<StreamingCache>,
         tts: Arc<TtsCache>,
         speaker: Arc<Mutex<Option<crate::speaker::SpeakerEmbedding>>>,
+        overlay: OverlayHandle,
         options: Arc<ServiceOptions>,
         port: u16,
     ) -> Self {
@@ -89,6 +92,7 @@ impl ServiceState {
             streaming,
             tts,
             speaker,
+            overlay,
             options,
             allowed_host: host,
             allowed_localhost: format!("localhost:{port}"),
@@ -98,13 +102,27 @@ impl ServiceState {
     /// Stops the active recording, transcribes it and stores the text in the
     /// history. Blocking (model inference); call it from a blocking task.
     pub(super) fn stop_and_transcribe(&self) -> Result<String, String> {
-        let captured = self.recording.stop()?;
-        let text = self.asr.transcribe_pcm(
+        let captured = match self.recording.stop() {
+            Ok(captured) => captured,
+            Err(error) => {
+                self.overlay.show("!", &error, false);
+                self.overlay.hide_after(2500);
+                return Err(error);
+            }
+        };
+        let text = match self.asr.transcribe_pcm(
             &self.store,
             &self.options,
             &captured.samples,
             captured.sample_rate as i32,
-        )?;
+        ) {
+            Ok(text) => text,
+            Err(error) => {
+                self.overlay.show("!", &error, false);
+                self.overlay.hide_after(2500);
+                return Err(error);
+            }
+        };
         if !text.is_empty() {
             let history = self
                 .history
@@ -115,6 +133,16 @@ impl ServiceState {
                 &crate::time::format_utc(std::time::SystemTime::now()),
             );
         }
+        self.overlay.show(
+            "✓",
+            if text.is_empty() {
+                "(no text)"
+            } else {
+                text.as_str()
+            },
+            false,
+        );
+        self.overlay.hide_after(1500);
         Ok(text)
     }
 
@@ -122,9 +150,11 @@ impl ServiceState {
     /// transcribe and deliver the text to the active window.
     pub(super) fn handle_hotkey_press(&self) {
         if !self.recording.snapshot().recording {
-            if let Err(error) = self.recording.start() {
-                self.recording
-                    .set_result("", &format!("recording: {error}"));
+            match self.recording.start() {
+                Ok(()) => self.overlay.show("🎙", "Recording…", true),
+                Err(error) => self
+                    .recording
+                    .set_result("", &format!("recording: {error}")),
             }
             return;
         }
@@ -1136,7 +1166,10 @@ async fn recording_status(State(state): State<ServiceState>) -> Response {
 
 async fn recording_start(State(state): State<ServiceState>) -> Response {
     match state.recording.start() {
-        Ok(()) => json_response(StatusCode::OK, json!({"success": true, "message": ""})),
+        Ok(()) => {
+            state.overlay.show("🎙", "Recording…", true);
+            json_response(StatusCode::OK, json!({"success": true, "message": ""}))
+        }
         Err(error) => json_response(
             StatusCode::CONFLICT,
             json!({"success": false, "message": error}),
@@ -1745,6 +1778,7 @@ mod tests {
     use crate::service::ServiceOptions;
     use crate::service::asr_cache::AsrCache;
     use crate::service::history::RecognitionHistory;
+    use crate::service::overlay::OverlayHandle;
 
     struct Reply {
         status: axum::http::StatusCode,
@@ -1753,6 +1787,14 @@ mod tests {
     }
 
     fn state_with(defaults: serde_json::Value, options: ServiceOptions) -> (ServiceState, TempDir) {
+        state_with_overlay(defaults, options, OverlayHandle::disabled())
+    }
+
+    fn state_with_overlay(
+        defaults: serde_json::Value,
+        options: ServiceOptions,
+        overlay: OverlayHandle,
+    ) -> (ServiceState, TempDir) {
         let dir = TempDir::new().unwrap();
         let store = ConfigStore::from_defaults(defaults, dir.path().join("config.json"));
         store.load().unwrap();
@@ -1765,6 +1807,7 @@ mod tests {
             std::sync::Arc::new(crate::service::streaming::StreamingCache::default()),
             std::sync::Arc::new(crate::service::tts::TtsCache::default()),
             std::sync::Arc::new(std::sync::Mutex::new(None)),
+            overlay,
             std::sync::Arc::new(options),
             8767,
         );
@@ -2375,6 +2418,55 @@ mod tests {
             return;
         }
         assert!(snapshot.recording);
+    }
+
+    #[derive(Default)]
+    struct RecordingOverlay {
+        events: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl crate::service::overlay::OverlaySink for RecordingOverlay {
+        fn show(&self, content: zenny_platform::overlay::OverlayContent) {
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("show:{}:{}", content.title, content.detail));
+        }
+
+        fn hide_after(&self, milliseconds: i32) {
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("hide_after:{milliseconds}"));
+        }
+    }
+
+    #[tokio::test]
+    async fn stopping_without_recording_reports_to_the_overlay() {
+        let overlay = std::sync::Arc::new(RecordingOverlay::default());
+        let (state, _dir) = state_with_overlay(
+            serde_json::json!({"settings": {}}),
+            ServiceOptions::default(),
+            OverlayHandle::new(overlay.clone()),
+        );
+        let router = build_router(state);
+        let reply = call(
+            &router,
+            axum::http::Method::POST,
+            "/api/recording/stop",
+            None,
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        let events = overlay.events.lock().unwrap().clone();
+        assert!(
+            events.iter().any(|event| event.contains("not recording")),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().any(|event| event.starts_with("hide_after")),
+            "{events:?}"
+        );
     }
 
     #[tokio::test]

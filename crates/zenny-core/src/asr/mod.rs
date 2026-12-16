@@ -12,7 +12,6 @@
 use std::path::PathBuf;
 
 use crate::audio::decode_pcm16_wav;
-use crate::audio::mp3::decode_mp3_to_pcm16;
 
 /// Whether this build links sherpa-onnx (ASR, TTS and diarization available).
 pub const fn sherpa_onnx_linked() -> bool {
@@ -195,15 +194,16 @@ impl AsrService {
     }
 }
 
-/// Decodes the formats the Rust build understands: PCM16 WAV and MP3.
-/// (The C++ version also falls back to FFmpeg for m4a and friends.)
+/// Decodes the formats the Rust build understands: PCM16 WAV first (exact
+/// passthrough), then every container/codec enabled for Symphonia (MP3,
+/// OGG/Vorbis, FLAC, AAC/M4A, ALAC, …), replacing the C++ FFmpeg fallback.
 pub fn decode_recognition_audio(data: &[u8]) -> Result<(Vec<i16>, i32), String> {
     if let Ok(wav) = decode_pcm16_wav(data) {
         let (pairs, _) = wav.data.as_chunks::<2>();
         let samples = pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
         return Ok((samples, wav.sample_rate as i32));
     }
-    if let Ok(samples) = decode_mp3_to_pcm16(data, 16_000) {
+    if let Ok(samples) = crate::audio::mp3::decode_to_pcm16(data, 16_000) {
         return Ok((samples, 16_000));
     }
     Err("unsupported audio format".to_owned())

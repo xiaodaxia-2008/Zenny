@@ -1,5 +1,9 @@
-//! MP3 decoding through Symphonia, replacing the native decoder used by the
-//! C++ build for Edge TTS output.
+//! Audio decoding through Symphonia, replacing the native decoders (and the
+//! FFmpeg fallback) used by the C++ build.
+//!
+//! The enabled codecs are listed in `crates/zenny-core/Cargo.toml`; the probe
+//! detects the container from the bytes, so callers do not need to know the
+//! format.
 
 use std::io::Cursor;
 
@@ -13,12 +17,18 @@ use symphonia::core::probe::Hint;
 
 /// Decodes MP3 bytes to mono 16-bit PCM at `target_rate`.
 pub fn decode_mp3_to_pcm16(data: &[u8], target_rate: u32) -> Result<Vec<i16>, String> {
+    decode_to_pcm16(data, target_rate)
+}
+
+/// Decodes any supported format (MP3, OGG/Vorbis, FLAC, AAC/M4A, ALAC, WAV,
+/// …) to mono 16-bit PCM at `target_rate`.
+pub fn decode_to_pcm16(data: &[u8], target_rate: u32) -> Result<Vec<i16>, String> {
     if data.is_empty() {
         return Err("empty audio".to_owned());
     }
     let stream = MediaSourceStream::new(Box::new(Cursor::new(data.to_vec())), Default::default());
-    let mut hint = Hint::new();
-    hint.with_extension("mp3");
+    // No extension hint: the bytes are probed on their own.
+    let hint = Hint::new();
     let probed = symphonia::default::get_probe()
         .format(
             &hint,
@@ -70,4 +80,41 @@ pub fn decode_mp3_to_pcm16(data: &[u8], target_rate: u32) -> Result<Vec<i16>, St
     }
     let resampled = crate::audio::mono_resample(&samples, 1, rate, target_rate);
     Ok(crate::audio::float_to_pcm16(&resampled))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_to_pcm16;
+
+    /// Half a second of a 440 Hz sine, 16 kHz mono, made with
+    /// `ffmpeg -f lavfi -i "sine=frequency=440:duration=0.5" -ar 16000 -ac 1`.
+    const FLAC: &[u8] = include_bytes!("testdata/tone.flac");
+    const OGG: &[u8] = include_bytes!("testdata/tone.ogg");
+    const M4A: &[u8] = include_bytes!("testdata/tone.m4a");
+
+    #[test]
+    fn decodes_lossless_flac() {
+        let samples = decode_to_pcm16(FLAC, 16_000).unwrap();
+        assert_eq!(samples.len(), 8_000);
+        assert!(samples.iter().any(|sample| *sample != 0));
+    }
+
+    #[test]
+    fn decodes_ogg_vorbis() {
+        let samples = decode_to_pcm16(OGG, 16_000).unwrap();
+        assert!((7_000..9_500).contains(&samples.len()), "{}", samples.len());
+        assert!(samples.iter().any(|sample| *sample != 0));
+    }
+
+    #[test]
+    fn decodes_aac_in_mp4() {
+        let samples = decode_to_pcm16(M4A, 16_000).unwrap();
+        assert!((7_000..9_500).contains(&samples.len()), "{}", samples.len());
+        assert!(samples.iter().any(|sample| *sample != 0));
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(decode_to_pcm16(b"not audio", 16_000).is_err());
+    }
 }

@@ -11,8 +11,8 @@ pub(crate) use windows::wait_for_modifiers;
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    TextOutputOptions, clipboard_text, output_text, paste_shortcut, send_enter_key,
-    set_clipboard_text, type_text,
+    TextOutputOptions, clipboard_text, output_text, paste_shortcut, send_copy_shortcut,
+    send_enter_key, set_clipboard_text, type_text,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{

@@ -161,6 +161,33 @@ pub fn paste_shortcut() -> Result<(), String> {
     run(program, &args)
 }
 
+/// Sends the copy shortcut to the focused window.
+///
+pub fn send_copy_shortcut() -> Result<(), String> {
+    let kind = current_session()?;
+    let (program, args) = match kind {
+        SessionKind::Wayland => (
+            "ydotool",
+            vec![
+                "key".to_owned(),
+                "29:1".to_owned(),
+                "46:1".to_owned(),
+                "46:0".to_owned(),
+                "29:0".to_owned(),
+            ],
+        ),
+        SessionKind::X11 => (
+            "xdotool",
+            vec![
+                "key".to_owned(),
+                "--clearmodifiers".to_owned(),
+                "ctrl+c".to_owned(),
+            ],
+        ),
+    };
+    run(program, &args)
+}
+
 /// Sends Enter to the focused window.
 pub fn send_enter_key() -> Result<(), String> {
     let kind = current_session()?;

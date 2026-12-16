@@ -203,6 +203,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "X11 grab hangs under Xvfb; needs a real display"]
     fn grabs_a_key_when_a_display_is_available() {
         if std::env::var_os("DISPLAY").is_none() {
             eprintln!("skipping: no X11 display");
@@ -213,3 +214,4 @@ mod tests {
         drop(listener);
     }
 }
+

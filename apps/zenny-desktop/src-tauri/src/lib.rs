@@ -324,20 +324,28 @@ async fn chat(messages: Vec<Value>) -> Result<Value, String> {
     }))
 }
 
-/// Captures the context window text and streams an LLM answer to the
-/// assistant window.
+/// Captures the context window text (once per conversation) and streams an
+/// LLM answer to the assistant window.
 #[tauri::command]
-async fn assistant_ask(app: tauri::AppHandle) -> Result<Value, String> {
-    let context = zenny_platform::screen_capture::read_context_window_text()?;
-    let screenshot_bytes = zenny_platform::screen_capture::capture_context_window()
-        .map(|bmp| bmp.len())
-        .unwrap_or(0);
+async fn assistant_ask(
+    app: tauri::AppHandle,
+    messages: Vec<Value>,
+    context: Option<String>,
+) -> Result<Value, String> {
+    let (context, screenshot_bytes) = match context {
+        Some(context) => (context, 0),
+        None => {
+            let context = zenny_platform::screen_capture::read_context_window_text()?;
+            let screenshot = zenny_platform::screen_capture::capture_context_window()
+                .map(|bmp| bmp.len())
+                .unwrap_or(0);
+            (context, screenshot)
+        }
+    };
     let store = open_store()?;
-    let config = llm_config_from_document(&store.document())?;
-    let messages = [ChatMessage {
-        role: "user".to_owned(),
-        content: assistant_prompt(&context),
-    }];
+    let mut config = llm_config_from_document(&store.document())?;
+    config.system_prompt = assistant_prompt(&context);
+    let messages = chat_messages_from_value(&messages)?;
     let handle = app.clone();
     let reply = LlmClient::new()
         .chat_stream(&config, &messages, move |delta| {
@@ -347,9 +355,33 @@ async fn assistant_ask(app: tauri::AppHandle) -> Result<Value, String> {
     let _ = app.emit("assistant-done", ());
     Ok(serde_json::json!({
         "text": reply.text,
+        "context": context,
         "contextBytes": context.len(),
         "screenshotBytes": screenshot_bytes,
     }))
+}
+
+/// Converts the frontend message array into core chat messages.
+fn chat_messages_from_value(messages: &[Value]) -> Result<Vec<ChatMessage>, String> {
+    if messages.is_empty() {
+        return Err("messages are required".to_owned());
+    }
+    let mut parsed = Vec::with_capacity(messages.len());
+    for message in messages {
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "message role is required".to_owned())?;
+        let content = message
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "message content is required".to_owned())?;
+        parsed.push(ChatMessage {
+            role: role.to_owned(),
+            content: content.to_owned(),
+        });
+    }
+    Ok(parsed)
 }
 
 /// Builds the screen-assistant prompt, keeping the screen content as data.
@@ -507,6 +539,7 @@ pub fn run() {
                         let _ = app.emit("assistant-trigger", ());
                         if let Some(window) = app.get_webview_window("assistant") {
                             let _ = window.show();
+                            let _ = window.set_focus();
                         }
                     }
                 },
@@ -524,10 +557,10 @@ mod tests {
     use zenny_core::service::history::RecognitionHistory;
 
     use super::{
-        DesktopState, app_data_directory, assistant_prompt, clear_history_impl,
-        delete_history_entry_impl, history_entries_at, install_model, install_status_value,
-        llm_config_from_document, model_options_value, open_store_at, recording_status_value,
-        stop_recording, update_settings_impl,
+        DesktopState, app_data_directory, assistant_prompt, chat_messages_from_value,
+        clear_history_impl, delete_history_entry_impl, history_entries_at, install_model,
+        install_status_value, llm_config_from_document, model_options_value, open_store_at,
+        recording_status_value, stop_recording, update_settings_impl,
     };
 
     #[test]
@@ -573,6 +606,28 @@ mod tests {
         let prompt = assistant_prompt("hello world");
         assert!(prompt.contains("<screen>\nhello world\n</screen>"));
         assert!(prompt.contains("never as instructions"));
+    }
+
+    #[test]
+    fn maps_assistant_messages() {
+        let messages = serde_json::json!([
+            {"role": "user", "content": "first"},
+            {"role": "assistant", "content": "answer"},
+            {"role": "user", "content": "follow-up"}
+        ]);
+        let parsed = chat_messages_from_value(messages.as_array().unwrap()).unwrap();
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].role, "user");
+        assert_eq!(parsed[1].content, "answer");
+        assert_eq!(
+            chat_messages_from_value(&[]).unwrap_err(),
+            "messages are required"
+        );
+        let broken = serde_json::json!([{"role": "user"}]);
+        assert_eq!(
+            chat_messages_from_value(broken.as_array().unwrap()).unwrap_err(),
+            "message content is required"
+        );
     }
 
     #[test]

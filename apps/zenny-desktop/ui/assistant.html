@@ -36,7 +36,6 @@
         gap: 0.6rem;
         padding: 0.65rem 0.9rem;
         border-bottom: 1px solid var(--border);
-        cursor: default;
       }
       header strong {
         font-size: 0.9rem;
@@ -62,20 +61,56 @@
         flex: 1;
         overflow-y: auto;
         padding: 0.9rem 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
       }
-      .answer {
+      .bubble {
+        max-width: 85%;
+        padding: 0.5rem 0.7rem;
+        border-radius: 12px;
+        font-size: 0.88rem;
+        line-height: 1.45;
         white-space: pre-wrap;
         word-break: break-word;
-        font-size: 0.9rem;
-        line-height: 1.5;
-        min-height: 3rem;
+      }
+      .bubble.user {
+        align-self: flex-end;
+        background: #2f4a6b;
+      }
+      .bubble.assistant {
+        align-self: flex-start;
+        background: #2d2d30;
+        border: 1px solid var(--border);
+      }
+      .bubble.error {
+        align-self: center;
+        color: #ff8a8a;
+      }
+      .empty {
+        color: var(--muted);
+        font-size: 0.82rem;
+        margin: auto;
       }
       footer {
         display: flex;
-        align-items: center;
-        gap: 0.75rem;
+        align-items: flex-end;
+        gap: 0.5rem;
         padding: 0.7rem 0.9rem;
         border-top: 1px solid var(--border);
+      }
+      textarea {
+        flex: 1;
+        background: #2d2d30;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: #e8e8ec;
+        padding: 0.45rem 0.6rem;
+        font: inherit;
+        font-size: 0.86rem;
+        min-height: 2.4rem;
+        max-height: 6rem;
+        resize: none;
       }
       footer button {
         background: var(--accent);
@@ -87,9 +122,16 @@
         cursor: pointer;
         font-size: 0.82rem;
       }
+      footer button.ghost {
+        background: transparent;
+        border: 1px solid var(--border);
+        color: #e8e8ec;
+      }
       .status {
         color: var(--muted);
-        font-size: 0.78rem;
+        font-size: 0.72rem;
+        padding: 0 0.9rem 0.5rem;
+        min-height: 1rem;
       }
     </style>
   </head>
@@ -99,56 +141,119 @@
       <span class="meta" id="meta"></span>
       <button id="close" title="Close (Esc)">✕</button>
     </header>
-    <main>
-      <div class="answer" id="answer"></div>
+    <main id="log">
+      <div class="empty" id="empty">Ask about the screen, then follow up in the same conversation.</div>
     </main>
+    <div class="status" id="status"></div>
     <footer>
-      <button id="ask" type="button">Ask about this screen</button>
-      <span class="status" id="status"></span>
+      <textarea
+        id="input"
+        maxlength="100"
+        rows="1"
+        placeholder="Question (100 characters max)…"
+      ></textarea>
+      <button id="send" type="button">Send</button>
+      <button id="new" class="ghost" type="button">New</button>
     </footer>
     <script>
       const invoke = window.__TAURI__.core.invoke;
       const listen = window.__TAURI__.event.listen;
-      const answer = document.getElementById("answer");
+      const log = document.getElementById("log");
+      const empty = document.getElementById("empty");
       const meta = document.getElementById("meta");
       const status = document.getElementById("status");
-      let text = "";
+      const input = document.getElementById("input");
+      let conversation = [];
+      let context = null;
+      let streaming = null;
+      let busy = false;
 
       listen("assistant-delta", (event) => {
-        text += event.payload;
-        answer.textContent = text;
+        if (!streaming) {
+          return;
+        }
+        streaming.textContent += event.payload;
+        log.scrollTop = log.scrollHeight;
       });
       listen("assistant-done", () => {
-        status.textContent = "";
+        streaming = null;
       });
-      listen("assistant-trigger", () => run());
+      listen("assistant-trigger", () => {
+        input.focus();
+      });
 
-      async function run() {
-        text = "";
-        answer.textContent = "";
-        meta.textContent = "";
-        status.textContent = "Reading the screen…";
+      function addBubble(role, text) {
+        empty.hidden = true;
+        const bubble = document.createElement("div");
+        bubble.className = `bubble ${role}`;
+        bubble.textContent = text;
+        log.append(bubble);
+        log.scrollTop = log.scrollHeight;
+        return bubble;
+      }
+
+      async function send() {
+        const question = input.value.trim();
+        if (!question || busy) {
+          return;
+        }
+        busy = true;
+        input.value = "";
+        addBubble("user", question);
+        conversation.push({ role: "user", content: question });
+        streaming = addBubble("assistant", "");
+        status.textContent = "Thinking…";
         try {
-          const result = await invoke("assistant_ask");
+          const result = await invoke("assistant_ask", {
+            messages: conversation,
+            context,
+          });
+          context = result.context ?? context;
           meta.textContent = `${result.contextBytes} context bytes · ${result.screenshotBytes} screenshot bytes`;
+          conversation.push({ role: "assistant", content: result.text });
         } catch (error) {
-          answer.textContent = String(error);
+          conversation.pop();
+          if (!streaming) {
+            streaming = addBubble("assistant", "");
+          }
+          streaming.className = "bubble error";
+          streaming.textContent = String(error);
+          streaming = null;
         } finally {
+          busy = false;
           status.textContent = "";
         }
+      }
+
+      function reset() {
+        conversation = [];
+        context = null;
+        streaming = null;
+        log.replaceChildren(empty);
+        empty.hidden = false;
+        meta.textContent = "";
+        status.textContent = "";
       }
 
       function close() {
         window.__TAURI__.window.getCurrentWindow().hide();
       }
 
-      document.getElementById("ask").addEventListener("click", run);
+      document.getElementById("send").addEventListener("click", send);
+      document.getElementById("new").addEventListener("click", reset);
       document.getElementById("close").addEventListener("click", close);
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          send();
+        }
+      });
       document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
           close();
         }
       });
+      input.focus();
     </script>
   </body>
 </html>

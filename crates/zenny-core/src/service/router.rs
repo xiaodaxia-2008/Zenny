@@ -5,15 +5,9 @@
 //! C++ checks in the same order: Host header, browser Origin, bearer auth for
 //! `/v1/*`, then the route.
 //!
-//! Not ported yet (they need ASR/OCR/TTS/recording): `/api/chat`, `/api/polish`,
-//! `/api/speech`, `/api/recording*`, `/api/transcribe*`, `/api/ocr*`,
-//! `/api/diarize`, `/v1/audio/*`, `/v1/ocr` and model installation. They answer
-//! `404 not found` until their phase lands.
-
-//! Not ported yet (they need OCR, the Melo TTS engine or the platform layer):
-//! `/api/ocr*`, `/api/ocr/context`, `/api/diarize`, `/v1/ocr`,
-//! `/v1/images/ocr`, the `/api/transcribe/stream/*` endpoints and text
-//! insertion/hotkeys. They answer `404 not found` until their phase lands.
+//! The ASR, OCR, TTS, recording, streaming, diarization and model
+//! installation endpoints are wired here too; the platform-dependent parts
+//! (text insertion, hotkeys, the overlay) come from `zenny-platform`.
 
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};

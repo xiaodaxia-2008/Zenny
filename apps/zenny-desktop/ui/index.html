@@ -1027,6 +1027,20 @@
             }
             modelsList.append(row);
           }
+          for (const model of options.ocr ?? []) {
+            const row = document.createElement("div");
+            row.className = "entry";
+            const body = document.createElement("div");
+            const name = document.createElement("div");
+            name.className = "text";
+            name.textContent = model.name;
+            const meta = document.createElement("div");
+            meta.className = "meta";
+            meta.textContent = `${model.id} · ${model.installed ? "installed" : "not installed"}`;
+            body.append(name, meta);
+            row.append(body);
+            modelsList.append(row);
+          }
         } catch (error) {
           installStatus.textContent = String(error);
         }

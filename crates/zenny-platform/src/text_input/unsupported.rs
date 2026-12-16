@@ -32,4 +32,3 @@ pub fn send_enter_key() -> Result<(), String> {
 pub fn output_text(_text: &str, _options: TextOutputOptions) -> Result<(), String> {
     Err("direct text input is not supported on macOS".to_owned())
 }
-

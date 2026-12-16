@@ -8,4 +8,3 @@ pub fn revise_active_selection(
 ) -> Result<(), String> {
     Err("selection revision is not supported on macOS".to_owned())
 }
-

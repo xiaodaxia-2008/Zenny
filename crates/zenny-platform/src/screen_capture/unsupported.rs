@@ -7,5 +7,3 @@ pub fn capture_context_window() -> Result<Vec<u8>, String> {
 pub fn read_context_window_text() -> Result<String, String> {
     Err("UIA context text is not supported on macOS".to_owned())
 }
-
-

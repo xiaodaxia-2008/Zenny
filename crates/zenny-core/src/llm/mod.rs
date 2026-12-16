@@ -5,8 +5,11 @@
 //! response cleanup (reasoning prefix, whitespace, wrapping quotes) and usage
 //! parsing.
 //!
-//! Not yet ported: the assistant tool loop (`get_app_state`, `search_history`,
-//! `update_config`), incremental streaming and the token statistics file.
+//! Not yet ported: the assistant tool loop itself (`get_app_state`,
+//! `search_history`, `update_config` execution), incremental streaming and the
+//! token statistics file. The tool schemas live in [`tools`].
+
+pub mod tools;
 
 use std::collections::HashSet;
 use std::sync::OnceLock;

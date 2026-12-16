@@ -10,6 +10,7 @@ pub mod audio;
 pub mod cancel;
 pub mod config;
 pub mod download;
+pub mod http;
 pub mod llm;
 pub mod model_installer;
 pub mod ocr;

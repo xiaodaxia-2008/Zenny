@@ -105,6 +105,7 @@ pub(super) fn build_router(state: ServiceState) -> Router {
         .route("/api/polish", post(polish))
         .route("/api/speech", post(speech))
         .route("/api/transcribe", post(transcribe))
+        .route("/v1/audio/transcriptions", post(transcriptions))
         .route("/v1/audio/speech", post(openai_speech))
         .route("/api/config", get(app_state).post(config_post))
         .route("/api/config/reset", post(config_reset))
@@ -985,6 +986,136 @@ async fn transcribe(
     }
 }
 
+async fn transcriptions(
+    State(state): State<ServiceState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let content_type = header_text(&headers, header::CONTENT_TYPE);
+    let Ok(boundary) = crate::http::multipart::multipart_boundary(&content_type) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"error": {"message": "Expected multipart/form-data"}}),
+        );
+    };
+    let fields = crate::http::multipart::parse_multipart(&body, &boundary);
+    let mut file: Option<&crate::http::multipart::MultipartField> = None;
+    let mut format = "json".to_owned();
+    let mut language = String::new();
+    if let Ok(fields) = &fields {
+        for field in fields {
+            match field.name.as_str() {
+                "file" => file = Some(field),
+                "response_format" => {
+                    format = String::from_utf8_lossy(&field.data).into_owned();
+                }
+                "language" => {
+                    language = String::from_utf8_lossy(&field.data).into_owned();
+                }
+                _ => {}
+            }
+        }
+    }
+    let Some(file) = file.filter(|field| !field.data.is_empty()) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({"error": {"message": "Missing or invalid audio file"}}),
+        );
+    };
+    let (samples, rate) = match crate::asr::decode_recognition_audio(&file.data) {
+        Ok(decoded) => decoded,
+        Err(error) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"success": false, "message": error}),
+            );
+        }
+    };
+    let duration = samples.len() as f64 / f64::from(rate);
+    let worker = state.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        worker
+            .asr
+            .transcribe_pcm(&worker.store, &worker.options, &samples, rate)
+    })
+    .await;
+    let text = match outcome {
+        Ok(Ok(text)) => text,
+        Ok(Err(error)) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"success": false, "message": error}),
+            );
+        }
+        Err(error) => {
+            return json_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"success": false, "message": error.to_string()}),
+            );
+        }
+    };
+    if !text.is_empty() {
+        let history = state
+            .history
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _ = history.add(
+            &text,
+            &crate::time::format_utc(std::time::SystemTime::now()),
+        );
+    }
+    if language.is_empty() {
+        language = preset_languages(&state);
+    }
+    transcription_response(&format, &text, &language, duration)
+}
+
+/// Builds the `json`, `text` or `verbose_json` transcription response.
+fn transcription_response(format: &str, text: &str, language: &str, duration: f64) -> Response {
+    if format == "text" {
+        return (
+            StatusCode::OK,
+            [(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/plain; charset=utf-8"),
+            )],
+            text.to_owned(),
+        )
+            .into_response();
+    }
+    if format == "verbose_json" {
+        return json_response(
+            StatusCode::OK,
+            json!({
+                "task": "transcribe",
+                "language": language,
+                "duration": duration,
+                "text": text,
+                "segments": [],
+            }),
+        );
+    }
+    json_response(StatusCode::OK, json!({"text": text}))
+}
+
+/// The `languages` hint of the active ASR preset, used by `verbose_json`.
+fn preset_languages(state: &ServiceState) -> String {
+    let document = state.store.document();
+    let id = document
+        .get("settings")
+        .and_then(|settings| settings.get("asrProviderId"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    document
+        .get("asrPresets")
+        .and_then(Value::as_object)
+        .and_then(|presets| presets.get(id))
+        .and_then(|preset| preset.get("languages"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
 // --- TTS ------------------------------------------------------------------
 
 async fn speech(State(state): State<ServiceState>, headers: HeaderMap, body: Bytes) -> Response {
@@ -1757,6 +1888,146 @@ mod tests {
         .await;
         assert_eq!(format.status, axum::http::StatusCode::BAD_REQUEST);
         assert_eq!(format.body["message"], "invalid input or response_format");
+    }
+
+    fn multipart_body(boundary: &str, parts: &[(&str, Option<&str>, &[u8])]) -> Vec<u8> {
+        let mut body = Vec::new();
+        for (name, filename, data) in parts {
+            body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+            match filename {
+                Some(filename) => body.extend_from_slice(
+                    format!(
+                        "Content-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\n"
+                    )
+                    .as_bytes(),
+                ),
+                None => body.extend_from_slice(
+                    format!("Content-Disposition: form-data; name=\"{name}\"\r\n").as_bytes(),
+                ),
+            }
+            body.extend_from_slice(b"\r\n");
+            body.extend_from_slice(data);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        body
+    }
+
+    async fn call_bytes(
+        router: &axum::Router,
+        uri: &str,
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> Reply {
+        let request = Request::builder()
+            .method(axum::http::Method::POST)
+            .uri(uri)
+            .header("host", "127.0.0.1:8767")
+            .header("content-type", content_type)
+            .body(Body::from(body))
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = if bytes.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null)
+        };
+        Reply {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    #[tokio::test]
+    async fn transcriptions_requires_multipart_form_data() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let reply = call(
+            &router,
+            axum::http::Method::POST,
+            "/v1/audio/transcriptions",
+            None,
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(
+            reply.body["error"]["message"],
+            "Expected multipart/form-data"
+        );
+    }
+
+    #[tokio::test]
+    async fn transcriptions_requires_the_file_field() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let body = multipart_body(
+            "boundary42",
+            &[("response_format", None, b"json".as_slice())],
+        );
+        let reply = call_bytes(
+            &router,
+            "/v1/audio/transcriptions",
+            "multipart/form-data; boundary=boundary42",
+            body,
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(
+            reply.body["error"]["message"],
+            "Missing or invalid audio file"
+        );
+    }
+
+    #[tokio::test]
+    async fn transcriptions_rejects_unsupported_audio() {
+        let (state, _dir) = default_state();
+        let router = build_router(state);
+        let body = multipart_body(
+            "boundary42",
+            &[(
+                "file",
+                Some("notes.txt"),
+                b"definitely not audio".as_slice(),
+            )],
+        );
+        let reply = call_bytes(
+            &router,
+            "/v1/audio/transcriptions",
+            "multipart/form-data; boundary=boundary42",
+            body,
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(reply.body["message"], "unsupported audio format");
+    }
+
+    #[tokio::test]
+    async fn transcription_formats_match_the_openai_shapes() {
+        let text = super::transcription_response("text", "hello", "zh", 1.5);
+        assert_eq!(
+            text.headers()[axum::http::header::CONTENT_TYPE],
+            "text/plain; charset=utf-8"
+        );
+        let bytes = text.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&bytes[..], b"hello");
+
+        let verbose = super::transcription_response("verbose_json", "hello", "zh", 1.5);
+        let bytes = verbose.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["task"], "transcribe");
+        assert_eq!(body["language"], "zh");
+        assert_eq!(body["duration"], 1.5);
+        assert_eq!(body["text"], "hello");
+        assert_eq!(body["segments"], serde_json::json!([]));
+
+        let plain = super::transcription_response("json", "hello", "", 0.0);
+        let bytes = plain.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body, serde_json::json!({"text": "hello"}));
     }
 
     /// Starts an OpenAI-compatible mock on an ephemeral port and returns its

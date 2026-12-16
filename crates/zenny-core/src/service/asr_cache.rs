@@ -26,6 +26,19 @@ impl AsrCache {
         options: &ServiceOptions,
         data: &[u8],
     ) -> Result<String, String> {
+        let (samples, rate) = crate::asr::decode_recognition_audio(data)?;
+        self.transcribe_pcm(store, options, &samples, rate)
+    }
+
+    /// Transcribes mono 16-bit PCM, loading the recognizer when necessary.
+    /// Blocking; call it from a blocking task.
+    pub fn transcribe_pcm(
+        &self,
+        store: &ConfigStore,
+        options: &ServiceOptions,
+        samples: &[i16],
+        rate: i32,
+    ) -> Result<String, String> {
         let document = store.document();
         let config = asr_config(&document, options)?;
         let signature = serde_json::to_string(&config).map_err(|error| error.to_string())?;
@@ -43,7 +56,7 @@ impl AsrCache {
             .as_ref()
             .expect("recognizer loaded above")
             .1
-            .transcribe_audio(data)
+            .transcribe_pcm(samples, rate)
     }
 }
 

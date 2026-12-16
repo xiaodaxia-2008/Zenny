@@ -221,6 +221,28 @@
         margin: 0;
         word-break: break-word;
       }
+      .log-view {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+        margin-top: 1.5rem;
+      }
+      .log-view select {
+        max-width: 16rem;
+      }
+      #log-output {
+        flex-basis: 100%;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.7rem;
+        max-height: 40vh;
+        overflow: auto;
+        font-size: 0.78rem;
+        margin: 0;
+        white-space: pre-wrap;
+      }
       .history {
         display: flex;
         flex-direction: column;
@@ -392,6 +414,11 @@
           <span class="status" id="diagnostics-status"></span>
         </div>
         <dl class="diagnostics" id="diagnostics-list"></dl>
+        <div class="log-view">
+          <select id="log-file"></select>
+          <button class="ghost" id="log-tail" type="button">Tail</button>
+          <pre id="log-output"></pre>
+        </div>
       </section>
       <section id="page-chat">
         <div class="chat-log" id="chat-log"></div>
@@ -608,10 +635,50 @@
             diagnosticsList.append(term, detail);
           }
           diagnosticsStatus.textContent = "";
+          loadLogs();
         } catch (error) {
           diagnosticsStatus.textContent = String(error);
         }
       }
+
+      async function loadLogs() {
+        try {
+          const files = await invoke("log_files");
+          const select = document.getElementById("log-file");
+          select.replaceChildren();
+          if (!files.length) {
+            const option = document.createElement("option");
+            option.textContent = "(no log files)";
+            select.append(option);
+            return;
+          }
+          for (const file of files) {
+            const option = document.createElement("option");
+            option.value = file;
+            option.textContent = file;
+            select.append(option);
+          }
+        } catch (error) {
+          diagnosticsStatus.textContent = String(error);
+        }
+      }
+
+      async function tailLog() {
+        const name = document.getElementById("log-file").value;
+        if (!name || name.startsWith("(")) {
+          return;
+        }
+        const output = document.getElementById("log-output");
+        try {
+          const lines = await invoke("log_tail", { name, lines: 200 });
+          output.textContent = lines.join("\n");
+          output.scrollTop = output.scrollHeight;
+        } catch (error) {
+          output.textContent = String(error);
+        }
+      }
+
+      document.getElementById("log-tail").addEventListener("click", tailLog);
 
       document
         .getElementById("diagnostics-reload")

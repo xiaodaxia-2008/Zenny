@@ -185,6 +185,74 @@ fn diagnostics() -> Value {
     diagnostics_value()
 }
 
+/// Largest slice read from a log file before taking the tail.
+const MAX_LOG_BYTES: u64 = 256 * 1024;
+
+/// Log files in the data directory, sorted.
+fn log_files_at(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().is_file())
+                .filter_map(|entry| entry.file_name().to_string_lossy().into_owned().into())
+                .filter(|name: &String| name.ends_with(".log"))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// Last `lines` lines of a log file, reading at most `MAX_LOG_BYTES`.
+fn log_tail_at(dir: &Path, name: &str, lines: usize) -> Result<Vec<String>, String> {
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains(['/', '\\'])
+        || !name.ends_with(".log")
+    {
+        return Err("invalid log file name".to_owned());
+    }
+    let lines = lines.clamp(1, 2000);
+    let mut file = std::fs::File::open(dir.join(name)).map_err(|error| error.to_string())?;
+    let length = file.metadata().map_err(|error| error.to_string())?.len();
+    let start = length.saturating_sub(MAX_LOG_BYTES);
+    if start > 0 {
+        use std::io::Seek;
+        file.seek(std::io::SeekFrom::Start(start))
+            .map_err(|error| error.to_string())?;
+    }
+    let mut bytes = Vec::new();
+    {
+        use std::io::Read;
+        file.read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut text = text.as_ref();
+    if start > 0
+        && let Some(index) = text.find('\n')
+    {
+        // Drop the partial line the seek landed in.
+        text = &text[index + 1..];
+    }
+    let all: Vec<&str> = text.lines().collect();
+    Ok(all[all.len().saturating_sub(lines)..]
+        .iter()
+        .map(|line| (*line).to_owned())
+        .collect())
+}
+
+#[tauri::command]
+fn log_files() -> Vec<String> {
+    log_files_at(&data_dir())
+}
+
+#[tauri::command]
+fn log_tail(name: String, lines: usize) -> Result<Vec<String>, String> {
+    log_tail_at(&data_dir(), &name, lines)
+}
+
 /// Options for the in-process ASR/model lookup.
 fn service_options() -> ServiceOptions {
     ServiceOptions {
@@ -524,7 +592,9 @@ pub fn run() {
             install_model_command,
             install_status,
             install_cancel,
-            diagnostics
+            diagnostics,
+            log_files,
+            log_tail
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
@@ -591,10 +661,11 @@ mod tests {
     use zenny_core::service::history::RecognitionHistory;
 
     use super::{
-        DesktopState, app_data_directory, assistant_prompt, chat_messages_from_value,
-        clear_history_impl, delete_history_entry_impl, diagnostics_value, history_entries_at,
-        install_model, install_status_value, llm_config_from_document, model_options_value,
-        open_store_at, recording_status_value, stop_recording, update_settings_impl,
+        DesktopState, MAX_LOG_BYTES, app_data_directory, assistant_prompt,
+        chat_messages_from_value, clear_history_impl, delete_history_entry_impl,
+        diagnostics_value, history_entries_at, install_model, install_status_value,
+        llm_config_from_document, log_files_at, log_tail_at, model_options_value, open_store_at,
+        recording_status_value, stop_recording, update_settings_impl,
     };
 
     #[test]
@@ -709,6 +780,31 @@ mod tests {
         assert!(diagnostics["asrLinked"].is_boolean());
         assert!(diagnostics["models"].is_array());
         assert!(diagnostics["version"].is_string());
+    }
+
+    #[test]
+    fn tails_log_files_with_bounds() {
+        let dir = TempDir::new().unwrap();
+        let mut content = String::new();
+        for index in 0..100 {
+            content.push_str(&format!("line {index}\n"));
+        }
+        std::fs::write(dir.path().join("zenny.log"), &content).unwrap();
+        assert_eq!(
+            log_tail_at(dir.path(), "zenny.log", 5).unwrap(),
+            ["line 95", "line 96", "line 97", "line 98", "line 99"]
+        );
+        assert!(log_files_at(dir.path()).contains(&"zenny.log".to_owned()));
+        for name in ["../config.json", "config.json", "a/b.log", ".hidden.log"] {
+            assert_eq!(
+                log_tail_at(dir.path(), name, 5).unwrap_err(),
+                "invalid log file name",
+                "{name}"
+            );
+        }
+        let filler = "x".repeat(MAX_LOG_BYTES as usize + 1000);
+        std::fs::write(dir.path().join("big.log"), format!("{filler}\nlast line\n")).unwrap();
+        assert_eq!(log_tail_at(dir.path(), "big.log", 2).unwrap(), ["last line"]);
     }
 
     #[test]

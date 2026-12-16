@@ -135,6 +135,53 @@
       .status.error {
         color: #ff8a8a;
       }
+      .chat-log {
+        display: flex;
+        flex-direction: column;
+        gap: 0.6rem;
+        margin-top: 0.75rem;
+        min-height: 180px;
+        max-height: 55vh;
+        overflow-y: auto;
+      }
+      .bubble {
+        max-width: 80%;
+        padding: 0.55rem 0.75rem;
+        border-radius: 12px;
+        font-size: 0.88rem;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .bubble.user {
+        align-self: flex-end;
+        background: #2f4a6b;
+      }
+      .bubble.assistant {
+        align-self: flex-start;
+        background: var(--panel);
+        border: 1px solid var(--border);
+      }
+      .bubble.error {
+        align-self: center;
+        color: #ff8a8a;
+        background: transparent;
+      }
+      .composer {
+        display: flex;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+        align-items: flex-end;
+      }
+      .composer textarea {
+        flex: 1;
+        min-height: 2.6rem;
+        max-height: 8rem;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 0.75rem;
+        margin-top: 0.35rem;
+      }
       .history {
         display: flex;
         flex-direction: column;
@@ -189,6 +236,7 @@
       <nav class="tabs">
         <button id="tab-settings" class="active" type="button">Settings</button>
         <button id="tab-history" type="button">History</button>
+        <button id="tab-chat" type="button">Chat</button>
       </nav>
     </header>
     <main>
@@ -272,6 +320,22 @@
         <div class="history" id="history-list"></div>
         <div class="empty" id="history-empty" hidden>No entries.</div>
         <div class="status" id="history-status"></div>
+      </section>
+      <section id="page-chat">
+        <div class="chat-log" id="chat-log"></div>
+        <div class="empty" id="chat-empty">
+          Start a conversation. Replies come from the configured LLM provider.
+        </div>
+        <div class="composer">
+          <textarea
+            id="chat-input"
+            maxlength="100"
+            placeholder="Message (100 characters max)…"
+          ></textarea>
+          <button class="primary" id="chat-send" type="button">Send</button>
+          <button class="ghost" id="chat-reset" type="button">New</button>
+        </div>
+        <div class="hint" id="chat-status"></div>
       </section>
     </main>
     <script>
@@ -422,7 +486,7 @@
       });
 
       function selectTab(name) {
-        for (const tab of ["settings", "history"]) {
+        for (const tab of ["settings", "history", "chat"]) {
           document.getElementById(`tab-${tab}`).classList.toggle("active", tab === name);
           document.getElementById(`page-${tab}`).classList.toggle("active", tab === name);
         }
@@ -432,6 +496,58 @@
       }
       document.getElementById("tab-settings").addEventListener("click", () => selectTab("settings"));
       document.getElementById("tab-history").addEventListener("click", () => selectTab("history"));
+      document.getElementById("tab-chat").addEventListener("click", () => selectTab("chat"));
+
+      const conversation = [];
+      const chatLog = document.getElementById("chat-log");
+      const chatInput = document.getElementById("chat-input");
+      const chatStatus = document.getElementById("chat-status");
+      const chatEmpty = document.getElementById("chat-empty");
+
+      function renderMessage(role, text) {
+        chatEmpty.hidden = true;
+        const bubble = document.createElement("div");
+        bubble.className = `bubble ${role}`;
+        bubble.textContent = text;
+        chatLog.append(bubble);
+        chatLog.scrollTop = chatLog.scrollHeight;
+      }
+
+      async function sendChat() {
+        const text = chatInput.value.trim();
+        if (!text) {
+          return;
+        }
+        chatInput.value = "";
+        conversation.push({ role: "user", content: text });
+        renderMessage("user", text);
+        setStatus(chatStatus, "Thinking…");
+        try {
+          const reply = await invoke("chat", { messages: conversation });
+          conversation.push({ role: "assistant", content: reply.text });
+          renderMessage("assistant", reply.text);
+          setStatus(chatStatus, "");
+        } catch (error) {
+          conversation.pop();
+          chatInput.value = text;
+          renderMessage("error", String(error));
+          setStatus(chatStatus, String(error), true);
+        }
+      }
+
+      document.getElementById("chat-send").addEventListener("click", sendChat);
+      chatInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          sendChat();
+        }
+      });
+      document.getElementById("chat-reset").addEventListener("click", () => {
+        conversation.length = 0;
+        chatLog.replaceChildren();
+        chatEmpty.hidden = false;
+        setStatus(chatStatus, "");
+      });
 
       reloadSettings();
     </script>

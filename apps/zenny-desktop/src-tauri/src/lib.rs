@@ -11,6 +11,7 @@ use tauri::Manager;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use zenny_core::config::ConfigStore;
+use zenny_core::llm::{ChatMessage, LlmClient, LlmConfig};
 use zenny_core::service::history::RecognitionHistory;
 
 fn data_dir() -> PathBuf {
@@ -97,6 +98,67 @@ fn app_data_directory() -> String {
     data_dir().display().to_string()
 }
 
+/// Sends the conversation to the configured LLM provider.
+#[tauri::command]
+async fn chat(messages: Vec<Value>) -> Result<Value, String> {
+    let store = open_store()?;
+    let config = llm_config_from_document(&store.document())?;
+    let mut parsed = Vec::with_capacity(messages.len());
+    for message in messages {
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "message role is required".to_owned())?;
+        let content = message
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "message content is required".to_owned())?;
+        parsed.push(ChatMessage {
+            role: role.to_owned(),
+            content: content.to_owned(),
+        });
+    }
+    let reply = LlmClient::new().chat(&config, &parsed).await?;
+    Ok(serde_json::json!({
+        "text": reply.text,
+        "configUpdated": reply.config_updated,
+    }))
+}
+
+/// Reads the active LLM provider from a configuration document.
+fn llm_config_from_document(document: &Value) -> Result<LlmConfig, String> {
+    let settings = document
+        .get("settings")
+        .ok_or_else(|| "settings is missing".to_owned())?;
+    let id = settings
+        .get("llmProviderId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "settings.llmProviderId is missing".to_owned())?;
+    let provider = document
+        .get("llmPresets")
+        .and_then(Value::as_object)
+        .and_then(|presets| presets.get(id))
+        .ok_or_else(|| format!("unknown LLM provider: {id}"))?;
+    let text = |object: &Value, key: &str| {
+        object
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    Ok(LlmConfig {
+        endpoint: text(provider, "endpoint"),
+        model: text(provider, "currentModel"),
+        api_key: text(provider, "apiKey"),
+        system_prompt: String::new(),
+        user_prompt: String::new(),
+        managed_local_service: provider
+            .get("managedLocalService")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
+}
+
 fn history_entries_at(
     path: &Path,
     query: &str,
@@ -149,7 +211,8 @@ pub fn run() {
             history_entries,
             delete_history_entry,
             clear_history,
-            app_data_directory
+            app_data_directory,
+            chat
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
@@ -191,8 +254,8 @@ mod tests {
     use zenny_core::service::history::RecognitionHistory;
 
     use super::{
-        app_data_directory, delete_history_entry_impl, clear_history_impl, history_entries_at,
-        open_store_at, update_settings_impl,
+        app_data_directory, clear_history_impl, delete_history_entry_impl, history_entries_at,
+        llm_config_from_document, open_store_at, update_settings_impl,
     };
 
     #[test]
@@ -231,5 +294,37 @@ mod tests {
     #[test]
     fn resolves_the_data_directory() {
         assert!(!app_data_directory().is_empty());
+    }
+
+    #[test]
+    fn maps_the_active_llm_provider() {
+        let document = json!({
+            "settings": {"llmProviderId": "local"},
+            "llmPresets": {
+                "local": {
+                    "endpoint": "http://127.0.0.1:8765/v1/chat/completions",
+                    "currentModel": "Qwen3.5-2B-Q4_K_M",
+                    "apiKey": "secret",
+                    "managedLocalService": true
+                }
+            }
+        });
+        let config = llm_config_from_document(&document).unwrap();
+        assert_eq!(config.endpoint, "http://127.0.0.1:8765/v1/chat/completions");
+        assert_eq!(config.model, "Qwen3.5-2B-Q4_K_M");
+        assert_eq!(config.api_key, "secret");
+        assert!(config.managed_local_service);
+        assert!(config.system_prompt.is_empty());
+
+        let missing = json!({"settings": {"llmProviderId": "nope"}, "llmPresets": {}});
+        assert_eq!(
+            llm_config_from_document(&missing).unwrap_err(),
+            "unknown LLM provider: nope"
+        );
+        let empty = json!({});
+        assert_eq!(
+            llm_config_from_document(&empty).unwrap_err(),
+            "settings is missing"
+        );
     }
 }

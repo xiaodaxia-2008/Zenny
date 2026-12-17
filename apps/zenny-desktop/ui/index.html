@@ -777,29 +777,43 @@
         </div>
       </section>
       <section id="page-rules">
-        <p class="hint">
-          Applied to recognized text in order: each pattern is replaced by its
-          replacement.
-        </p>
-        <div id="rules-list"></div>
-        <div class="actions">
-          <button class="ghost" id="rules-add" type="button">Add rule</button>
-          <button class="primary" id="rules-save" type="button">Save</button>
-          <span class="status" id="rules-status"></span>
+        <div class="card">
+          <h3>Regex Replacements</h3>
+          <p class="hint">One rule per line: pattern =&gt; replacement</p>
+          <textarea id="regex-editor" placeholder="[Cc]\s*加\s*加 => C++"></textarea>
+          <div class="actions">
+            <button class="primary" id="rules-save" type="button">Save</button>
+            <span class="status" id="rules-status"></span>
+          </div>
         </div>
       </section>
       <section id="page-about">
-        <h3>About Zenny</h3>
-        <dl class="diagnostics">
-          <dt>Application</dt>
-          <dd>Zenny 0.1.0</dd>
-          <dt>Description</dt>
-          <dd>Voice &amp; AI Assistant</dd>
-          <dt>Local service</dt>
-          <dd>http://127.0.0.1:8767/v1</dd>
-          <dt>Models</dt>
-          <dd>Stored under the ZenShawn data directory, managed on the Speech page.</dd>
-        </dl>
+        <div class="card">
+          <h3>About</h3>
+          <div class="setting-row">
+            <span class="setting-label">Application</span>
+            <span>Zenny — Voice Input &amp; AI Assistant</span>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Version</span>
+            <span id="about-version">–</span>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Author</span>
+            <span>ZenShawn (xiaodaxia)</span>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Homepage</span>
+            <a href="https://github.com/xiaodaxia-2008/Zenny" target="_blank" rel="noreferrer">https://github.com/xiaodaxia-2008/Zenny</a>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">UI Framework</span>
+            <span>Tauri 2 + Rust (WebView2)</span>
+          </div>
+          <div class="actions right">
+            <button class="ghost" id="about-quit" type="button">Quit</button>
+          </div>
+        </div>
       </section>
       <section id="page-chat">
         <div class="page-header">
@@ -1077,61 +1091,50 @@
           loadProviders();
         } else if (name === "rules") {
           loadRules();
+        } else if (name === "about") {
+          loadAbout();
         }
       }
       for (const tab of Object.keys(tabPages)) {
         document.getElementById(`tab-${tab}`).addEventListener("click", () => selectTab(tab));
       }
 
-      const rulesList = document.getElementById("rules-list");
       const rulesStatus = document.getElementById("rules-status");
-      let rules = [];
-
-      function renderRules() {
-        rulesList.replaceChildren();
-        rules.forEach((rule, index) => {
-          const row = document.createElement("div");
-          row.className = "rule";
-          const pattern = document.createElement("input");
-          pattern.value = rule.pattern;
-          pattern.placeholder = "pattern";
-          pattern.addEventListener("input", () => {
-            rules[index].pattern = pattern.value;
-          });
-          const replacement = document.createElement("input");
-          replacement.value = rule.replacement;
-          replacement.placeholder = "replacement";
-          replacement.addEventListener("input", () => {
-            rules[index].replacement = replacement.value;
-          });
-          const remove = document.createElement("button");
-          remove.type = "button";
-          remove.textContent = "✕";
-          remove.addEventListener("click", () => {
-            rules.splice(index, 1);
-            renderRules();
-          });
-          row.append(pattern, replacement, remove);
-          rulesList.append(row);
-        });
-      }
+      const regexEditor = document.getElementById("regex-editor");
 
       async function loadRules() {
         try {
           const state = await invoke("app_state");
-          rules = (state.regexReplacements ?? []).map((rule) => ({ ...rule }));
-          renderRules();
+          regexEditor.value = (state.regexReplacements ?? [])
+            .map((rule) => `${rule.pattern} => ${rule.replacement}`)
+            .join("\n");
           setStatus(rulesStatus, "");
         } catch (error) {
           setStatus(rulesStatus, String(error), true);
         }
       }
 
-      document.getElementById("rules-add").addEventListener("click", () => {
-        rules.push({ pattern: "", replacement: "" });
-        renderRules();
-      });
       document.getElementById("rules-save").addEventListener("click", async () => {
+        const rules = [];
+        for (const [index, line] of regexEditor.value.split("\n").entries()) {
+          const text = line.trim();
+          if (!text) {
+            continue;
+          }
+          const split = text.indexOf("=>");
+          if (split < 0) {
+            setStatus(
+              rulesStatus,
+              `Invalid regex rule on line ${index + 1}: each line must contain =>`,
+              true,
+            );
+            return;
+          }
+          rules.push({
+            pattern: text.slice(0, split).trim(),
+            replacement: text.slice(split + 2).trim(),
+          });
+        }
         try {
           await invoke("update_settings", { patch: { regexReplacements: rules } });
           setStatus(rulesStatus, "Saved.");
@@ -1139,6 +1142,19 @@
           setStatus(rulesStatus, String(error), true);
         }
       });
+
+      async function loadAbout() {
+        try {
+          const data = await invoke("diagnostics");
+          document.getElementById("about-version").textContent = data.version;
+        } catch (error) {
+          document.getElementById("about-version").textContent = String(error);
+        }
+      }
+
+      document
+        .getElementById("about-quit")
+        .addEventListener("click", () => invoke("app_quit"));
 
       let providers = [];
       const providerStatus = document.getElementById("provider-status");

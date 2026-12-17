@@ -716,6 +716,12 @@ fn app_state() -> Result<Value, String> {
     serde_json::to_value(open_store()?.state()).map_err(|error| error.to_string())
 }
 
+/// Closes the application (the Quit button on the About page).
+#[tauri::command]
+fn app_quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 /// Validates and applies a settings patch, returning the new state.
 #[tauri::command]
 fn update_settings(app: tauri::AppHandle, patch: Value) -> Result<Value, String> {
@@ -1093,7 +1099,8 @@ pub fn run() {
             update_llm_provider,
             select_llm_provider,
             onboarding_state,
-            complete_onboarding
+            complete_onboarding,
+            app_quit
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;

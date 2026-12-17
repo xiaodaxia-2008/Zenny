@@ -465,6 +465,7 @@
         font-size: 0.78rem;
         margin: 0;
         white-space: pre-wrap;
+        white-space: pre-wrap;
       }
       .history {
         display: flex;
@@ -897,9 +898,6 @@
           <button class="ghost" id="chat-reset" type="button">＋ New Chat</button>
         </div>
         <div class="chat-log" id="chat-log"></div>
-        <div class="empty" id="chat-empty">
-          Start a conversation. Replies come from the configured LLM provider.
-        </div>
         <div class="composer">
           <input
             id="chat-input"
@@ -1416,7 +1414,9 @@
         const output = document.getElementById("log-output");
         try {
           const lines = await invoke("log_tail", { name, lines: 200 });
-          output.textContent = lines.join("\n");
+          output.textContent = lines
+            .map((line, index) => `${String(index + 1).padStart(4, " ")} │ ${line}`)
+            .join("\n");
           output.scrollTop = output.scrollHeight;
         } catch (error) {
           output.textContent = String(error);
@@ -1684,8 +1684,16 @@
       const chatLog = document.getElementById("chat-log");
       const chatInput = document.getElementById("chat-input");
       const chatStatus = document.getElementById("chat-status");
-      const chatEmpty = document.getElementById("chat-empty");
       const chatModel = document.getElementById("chat-model");
+
+      const chatWelcome = [
+        "Zenny Assistant — You can ask me to:",
+        "- View or update settings (add hotwords, change hotkeys, switch modes, configure replacement rules)",
+        "- Search or summarize recent voice recognition history",
+        "- Explain Zenny features and the local OpenAI-compatible API (http://127.0.0.1:8767/v1)",
+        "",
+        "Note: Only Zenny-related questions are supported (max 100 characters per message).",
+      ].join("\n");
 
       async function loadChatModel() {
         try {
@@ -1704,7 +1712,6 @@
       }
 
       function renderMessage(role, text) {
-        chatEmpty.hidden = true;
         const bubble = document.createElement("div");
         bubble.className = `bubble ${role}`;
         const label = document.createElement("div");
@@ -1764,7 +1771,7 @@
       document.getElementById("chat-reset").addEventListener("click", () => {
         conversation.length = 0;
         chatLog.replaceChildren();
-        chatEmpty.hidden = false;
+        renderMessage("assistant", chatWelcome);
         setStatus(chatStatus, "");
       });
 
@@ -1884,6 +1891,7 @@
         }
       });
 
+      renderMessage("assistant", chatWelcome);
       reloadSettings();
       initOnboarding();
     </script>

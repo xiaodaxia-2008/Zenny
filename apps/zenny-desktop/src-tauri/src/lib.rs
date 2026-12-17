@@ -488,6 +488,94 @@ fn select_llm_provider(id: String) -> Result<Value, String> {
     select_llm_provider_at(&config_path(), &id)
 }
 
+/// Turns a chat endpoint into its model-list endpoint, like the C++ app.
+fn models_url(endpoint: &str) -> String {
+    let mut endpoint = endpoint.trim().trim_end_matches('/').to_owned();
+    for suffix in ["/chat/completions", "/completions"] {
+        if let Some(stripped) = endpoint.strip_suffix(suffix) {
+            endpoint = stripped.to_owned();
+            break;
+        }
+    }
+    if endpoint.ends_with("/models") {
+        endpoint
+    } else {
+        format!("{endpoint}/models")
+    }
+}
+
+/// Lists the models the configured LLM endpoint offers.
+#[tauri::command]
+async fn fetch_models(endpoint: String, api_key: Option<String>) -> Result<Vec<String>, String> {
+    let client = reqwest::Client::new();
+    let mut request = client.get(models_url(&endpoint));
+    if let Some(key) = api_key.filter(|key| !key.trim().is_empty()) {
+        request = request.bearer_auth(key);
+    }
+    let response = request.send().await.map_err(|error| error.to_string())?;
+    let status = response.status();
+    let body = response.text().await.map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        return Err(format!("{status}: {body}"));
+    }
+    let document: Value = serde_json::from_str(&body).map_err(|error| error.to_string())?;
+    Ok(document
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// Shipped default prompts, for the Restore Default Prompts button.
+#[tauri::command]
+fn default_prompts() -> Result<Value, String> {
+    let store = open_store()?;
+    let defaults = store.defaults();
+    let settings = defaults.get("settings").cloned().unwrap_or(Value::Null);
+    Ok(serde_json::json!({
+        "system": settings.get("llmSystemPrompt").and_then(Value::as_str).unwrap_or_default(),
+        "user": settings.get("llmUserPrompt").and_then(Value::as_str).unwrap_or_default(),
+    }))
+}
+
+fn token_stats_path() -> PathBuf {
+    data_dir().join("token_stats.json")
+}
+
+fn token_stats_value_at(path: &Path) -> Value {
+    let document: Value = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null);
+    let number = |key: &str| document.get(key).and_then(Value::as_u64).unwrap_or(0);
+    serde_json::json!({
+        "requests": number("requests"),
+        "promptTokens": number("promptTokens"),
+        "completionTokens": number("completionTokens"),
+        "totalTokens": number("totalTokens"),
+        "cacheHitTokens": number("cacheHitTokens"),
+    })
+}
+
+#[tauri::command]
+fn token_stats() -> Value {
+    token_stats_value_at(&token_stats_path())
+}
+
+#[tauri::command]
+fn token_stats_reset() -> Result<(), String> {
+    let path = token_stats_path();
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 fn onboarding_marker() -> PathBuf {
     data_dir().join("onboarding-complete")
 }
@@ -1136,6 +1224,10 @@ pub fn run() {
             llm_providers,
             update_llm_provider,
             select_llm_provider,
+            fetch_models,
+            default_prompts,
+            token_stats,
+            token_stats_reset,
             onboarding_state,
             complete_onboarding,
             app_quit,
@@ -1199,6 +1291,7 @@ mod tests {
         chat_messages_from_value, clear_history_impl, delete_history_entry_impl,
         diagnostics_value, execute_tool, history_entries_at, install_model, install_status_value, uninstall_model_at,
         llm_config_from_document, llm_providers_value_at, log_clear_at, log_files_at, log_tail_at,
+        models_url,
         model_options_value, onboarding_state_at, complete_onboarding_at, open_store_at,
         recording_status_value, select_llm_provider_at, service_status_value, start_service,
         stop_recording, stop_service, update_llm_provider_at, update_settings_impl,
@@ -1369,6 +1462,35 @@ mod tests {
         log_clear_at(dir.path()).unwrap();
         assert_eq!(std::fs::read_to_string(dir.path().join("zenny.log")).unwrap(), "");
         assert_eq!(std::fs::read_to_string(dir.path().join("big.log")).unwrap(), "");
+    }
+
+    #[test]
+    fn derives_model_list_urls() {
+        for (endpoint, expected) in [
+            ("https://api.deepseek.com/v1/chat/completions", "https://api.deepseek.com/v1/models"),
+            ("https://api.openai.com/v1/completions/", "https://api.openai.com/v1/models"),
+            ("http://127.0.0.1:8767/v1/models", "http://127.0.0.1:8767/v1/models"),
+            ("https://example.com/v1", "https://example.com/v1/models"),
+        ] {
+            assert_eq!(models_url(endpoint), expected, "{endpoint}");
+        }
+    }
+
+    #[test]
+    fn reads_token_statistics() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("token_stats.json");
+        assert_eq!(super::token_stats_value_at(&path)["requests"], 0);
+        std::fs::write(
+            &path,
+            r#"{"requests":3,"promptTokens":120,"completionTokens":45,"totalTokens":165,"cacheHitTokens":80}"#,
+        )
+        .unwrap();
+        let stats = super::token_stats_value_at(&path);
+        assert_eq!(stats["requests"], 3);
+        assert_eq!(stats["promptTokens"], 120);
+        assert_eq!(stats["totalTokens"], 165);
+        assert_eq!(stats["cacheHitTokens"], 80);
     }
 
     #[test]

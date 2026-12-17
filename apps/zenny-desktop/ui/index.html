@@ -171,6 +171,14 @@
       .setting-row input[type="number"] {
         flex: 1;
       }
+      .row-fill {
+        display: flex;
+        gap: 0.5rem;
+        flex: 1;
+      }
+      .row-fill input {
+        flex: 1;
+      }
       main {
         padding: 1.25rem;
         max-width: 900px;
@@ -755,12 +763,21 @@
             <span class="setting-label">Provider ID</span>
             <input name="llmProviderId" type="text" />
           </div>
+          <div class="setting-row">
+            <span class="setting-label">System Prompt</span>
+            <button class="ghost" id="reset-prompts" type="button">Restore Default Prompts</button>
+          </div>
           <label class="wide">System Prompt
             <textarea name="llmSystemPrompt"></textarea>
           </label>
           <label class="wide">User Prompt Template
             <textarea name="llmUserPrompt"></textarea>
           </label>
+          <div class="setting-row">
+            <span class="setting-label">Token Usage</span>
+            <span class="status" id="token-stats"></span>
+            <button class="ghost" id="reset-token-stats" type="button">Reset Stats</button>
+          </div>
         </div>
         <div class="card">
           <h3>Providers</h3>
@@ -772,7 +789,11 @@
               <input id="provider-endpoint" type="text" />
             </label>
             <label>Model
-              <input id="provider-model" type="text" />
+              <span class="row-fill">
+                <input id="provider-model" type="text" list="model-options" />
+                <datalist id="model-options"></datalist>
+                <button class="ghost" id="fetch-models" type="button">Fetch Models</button>
+              </span>
             </label>
             <label>API key (empty keeps the current one)
               <input id="provider-key" type="password" autocomplete="off" />
@@ -1104,6 +1125,7 @@
           refreshService();
         } else if (name === "llm") {
           loadProviders();
+          loadTokenStats();
         } else if (name === "rules") {
           loadRules();
         } else if (name === "about") {
@@ -1226,6 +1248,54 @@
           setStatus(providerStatus, "Active provider changed.");
         } catch (error) {
           setStatus(providerStatus, String(error), true);
+        }
+      });
+      document.getElementById("fetch-models").addEventListener("click", async () => {
+        const list = document.getElementById("model-options");
+        try {
+          setStatus(providerStatus, "Fetching…");
+          const models = await invoke("fetch_models", {
+            endpoint: document.getElementById("provider-endpoint").value,
+            apiKey: document.getElementById("provider-key").value || null,
+          });
+          list.replaceChildren();
+          for (const model of models) {
+            const option = document.createElement("option");
+            option.value = model;
+            list.append(option);
+          }
+          setStatus(providerStatus, `Fetched ${models.length} models`);
+        } catch (error) {
+          setStatus(providerStatus, String(error), true);
+        }
+      });
+      document.getElementById("reset-prompts").addEventListener("click", async () => {
+        try {
+          const defaults = await invoke("default_prompts");
+          control("llmSystemPrompt").value = defaults.system;
+          control("llmUserPrompt").value = defaults.user;
+          setStatus(settingsStatus, "Default prompts restored; click Save to apply");
+        } catch (error) {
+          setStatus(settingsStatus, String(error), true);
+        }
+      });
+
+      async function loadTokenStats() {
+        const label = document.getElementById("token-stats");
+        try {
+          const stats = await invoke("token_stats");
+          label.textContent = `Token Usage: ${stats.requests} reqs | Input ${stats.promptTokens} | Output ${stats.completionTokens} | Total ${stats.totalTokens} (Cached ${stats.cacheHitTokens})`;
+        } catch (error) {
+          label.textContent = String(error);
+        }
+      }
+
+      document.getElementById("reset-token-stats").addEventListener("click", async () => {
+        try {
+          await invoke("token_stats_reset");
+          await loadTokenStats();
+        } catch (error) {
+          document.getElementById("token-stats").textContent = String(error);
         }
       });
 

@@ -82,6 +82,11 @@ settings.mode.record,录制,Record
 settings.mode.recording,请按键...,Press key...
 settings.mode.hotkeys_reset_button,恢复默认快捷键,Restore Default Hotkeys
 settings.mode.hotkeys_reset,已恢复默认快捷键，点击保存以应用,Default hotkeys restored; click Save to apply
+settings.mode.screenshot_hotkey,截图快捷键,Screenshot Hotkey
+settings.mode.screenshot_ph,例如: Ctrl+Alt+A,e.g. Ctrl+Alt+A
+chat.attachment.screenshot,已附加截图（发送时将一并提问）,Screenshot attached
+chat.attachment.remove,移除,Remove
+chat.screenshot.default_prompt,请描述并分析这张截图的内容。,Please describe and analyze this screenshot.
 
 settings.keywords.section,语音控制关键词,Voice Control Keywords
 settings.keywords.enable,启用语音控制关键词（多个关键词可用逗号分隔）,Enable voice control keywords (separate multiple keywords with commas)

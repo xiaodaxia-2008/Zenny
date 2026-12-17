@@ -49,6 +49,8 @@ struct ChatMessage
 {
     std::string role;
     std::string content;
+    // Optional PNG images attached to this message, base64 encoded.
+    std::vector<std::string> imagesBase64;
 };
 
 struct ChatResult

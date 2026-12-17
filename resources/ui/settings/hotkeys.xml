@@ -28,6 +28,12 @@
           <Button Name="recordRevisionBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_revision"/>
         </HBox>
       </SettingRow>
+      <SettingRow Label="@settings.mode.screenshot_hotkey">
+        <HBox Spacing="8" Slot.Fill="1">
+          <TextInput Name="screenshotHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.screenshot_ph" Slot.Fill="1"/>
+          <Button Name="recordScreenshotBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_screenshot"/>
+        </HBox>
+      </SettingRow>
     </VBox>
   </Border>
 </VBox>

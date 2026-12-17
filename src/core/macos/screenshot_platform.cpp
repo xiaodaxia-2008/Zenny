@@ -1,0 +1,25 @@
+#include "../screenshot.h"
+
+namespace zenny::core
+{
+std::expected<CapturedImage, std::string> captureVirtualScreen()
+{
+    return std::unexpected("screenshot capture is not supported on macOS");
+}
+
+std::expected<void, std::string> setClipboardImage(const CapturedImage &)
+{
+    return std::unexpected("image clipboard is not supported on macOS");
+}
+
+std::expected<void, std::string> setClipboardText(std::string_view)
+{
+    return std::unexpected("clipboard is not supported on macOS");
+}
+
+std::expected<std::filesystem::path, std::string>
+saveScreenshotPng(const CapturedImage &)
+{
+    return std::unexpected("screenshot saving is not supported on macOS");
+}
+} // namespace zenny::core

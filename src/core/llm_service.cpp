@@ -1,6 +1,7 @@
 #include "llm_service.h"
 #include "app_data_dir.h"
 #include "file_replace.h"
+#define AGENT_SDK_ENABLE_MULTIMODAL
 #define AGENT_SDK_CORE_ONLY
 #include <httplib.h>
 #undef ERROR
@@ -456,6 +457,19 @@ chat(HttpClient &http, const LlmConfig &config,
     nlohmann::json history = nlohmann::json::array();
     std::size_t total = 0;
     for (const auto &message : messages) {
+        std::size_t imageBytes = 0;
+        if (message.imagesBase64.size() > 4) {
+            return std::unexpected("a message can carry at most 4 images");
+        }
+        for (const auto &image : message.imagesBase64) {
+            if (image.empty() || image.size() > 24ULL * 1024ULL * 1024ULL) {
+                return std::unexpected("invalid chat image attachment");
+            }
+            imageBytes += image.size();
+        }
+        if (imageBytes > 32ULL * 1024ULL * 1024ULL) {
+            return std::unexpected("chat image attachments are too large");
+        }
         if ((message.role != "user" && message.role != "assistant") ||
             message.content.empty() || message.content.size() > 32000 ||
             (total += message.content.size()) > 200000)
@@ -467,8 +481,20 @@ chat(HttpClient &http, const LlmConfig &config,
                 "user message must not exceed 100 characters");
         }
         if (&message != &messages.back()) {
-            history.push_back(
-                {{"role", message.role}, {"content", message.content}});
+            nlohmann::json entry = {{"role", message.role},
+                                    {"content", message.content}};
+            if (!message.imagesBase64.empty()) {
+                nlohmann::json blocks = nlohmann::json::array();
+                blocks.push_back({{"type", "text"}, {"text", message.content}});
+                for (const auto &image : message.imagesBase64) {
+                    blocks.push_back(
+                        {{"type", "image_url"},
+                         {"image_url",
+                          {{"url", "data:image/png;base64," + image}}}});
+                }
+                entry["content"] = std::move(blocks);
+            }
+            history.push_back(std::move(entry));
         }
     }
     if (messages.back().role != "user") {
@@ -574,6 +600,7 @@ chat(HttpClient &http, const LlmConfig &config,
                     {"enum", {"asr_only", "asr_llm", "asr_llm_ocr"}}}},
                   {"triggerHotkey", {{"type", "string"}}},
                   {"revisionHotkey", {{"type", "string"}}},
+                  {"screenshotHotkey", {{"type", "string"}}},
                   {"useClipboard", {{"type", "boolean"}}},
                   {"copyToClipboard", {{"type", "boolean"}}},
                   {"restoreClipboard", {{"type", "boolean"}}},
@@ -624,37 +651,57 @@ chat(HttpClient &http, const LlmConfig &config,
                                options, config.apiKey,
                                std::make_unique<AgentTransport>(http));
         agent.setHistory("request", history);
+        const auto &lastMessage = messages.back();
+        std::vector<agent_sdk::ContentPart> lastParts;
+        if (!lastMessage.imagesBase64.empty()) {
+            lastParts.push_back(
+                agent_sdk::ContentPart::make_text(lastMessage.content));
+            for (const auto &image : lastMessage.imagesBase64) {
+                lastParts.push_back(
+                    agent_sdk::ContentPart::image_base64(image, "image/png"));
+            }
+        }
         agent_sdk::AgentResult result;
         if (onProgress) {
-            result = agent.runStream(
-                "request", messages.back().content,
-                [&onProgress](const agent_sdk::StreamChunk &chunk) {
-                    if (chunk.type == agent_sdk::StreamChunk::TOOL_CALL) {
-                        const auto toolName =
-                            chunk.data.value("tool_name", std::string{});
-                        const auto args = chunk.data.value(
-                            "arguments", nlohmann::json::object());
-                        onProgress(ChatProgressEvent{
-                            ChatProgressEvent::Kind::ToolCall, toolName,
-                            summarizeToolArgs(toolName, args), true});
-                    }
-                    else if (chunk.type ==
-                             agent_sdk::StreamChunk::TOOL_RESULT) {
-                        const auto toolName =
-                            chunk.data.value("tool_name", std::string{});
-                        const auto toolRes = chunk.data.value(
-                            "result", nlohmann::json::object());
-                        const bool ok = toolRes.is_object()
-                                            ? toolRes.value("ok", true)
-                                            : true;
-                        onProgress(ChatProgressEvent{
-                            ChatProgressEvent::Kind::ToolResult, toolName,
-                            summarizeToolResult(toolName, toolRes), ok});
-                    }
-                });
+            auto progressCallback = [&onProgress](
+                                        const agent_sdk::StreamChunk &chunk) {
+                if (chunk.type == agent_sdk::StreamChunk::TOOL_CALL) {
+                    const auto toolName =
+                        chunk.data.value("tool_name", std::string{});
+                    const auto args =
+                        chunk.data.value("arguments", nlohmann::json::object());
+                    onProgress(ChatProgressEvent{
+                        ChatProgressEvent::Kind::ToolCall, toolName,
+                        summarizeToolArgs(toolName, args), true});
+                }
+                else if (chunk.type == agent_sdk::StreamChunk::TOOL_RESULT) {
+                    const auto toolName =
+                        chunk.data.value("tool_name", std::string{});
+                    const auto toolRes =
+                        chunk.data.value("result", nlohmann::json::object());
+                    const bool ok =
+                        toolRes.is_object() ? toolRes.value("ok", true) : true;
+                    onProgress(ChatProgressEvent{
+                        ChatProgressEvent::Kind::ToolResult, toolName,
+                        summarizeToolResult(toolName, toolRes), ok});
+                }
+            };
+            if (!lastParts.empty()) {
+                result = agent.runStream("request", lastParts,
+                                         std::move(progressCallback));
+            }
+            else {
+                result = agent.runStream("request", lastMessage.content,
+                                         std::move(progressCallback));
+            }
         }
         else {
-            result = agent.run("request", messages.back().content);
+            if (!lastParts.empty()) {
+                result = agent.run("request", lastParts);
+            }
+            else {
+                result = agent.run("request", lastMessage.content);
+            }
         }
         if (!result.ok()) {
             return std::unexpected(result.error ? result.error->message

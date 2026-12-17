@@ -17,6 +17,7 @@
 #include "core/recognition_history.h"
 #include "core/recording_service.h"
 #include "core/screen_capture.h"
+#include "core/screenshot.h"
 #include "core/selection_revision.h"
 #include "core/socket_cloexec.h"
 #include "core/speaker_embedding.h"
@@ -945,6 +946,7 @@ int zenny::core::runService(const ServiceOptions &options,
         std::string streamedText;
 
         auto revisionHotkey = zenny::core::createDesktopHotkey();
+        auto screenshotHotkey = zenny::core::createDesktopHotkey();
         auto voiceOverlay = options.noHotkey
                                 ? nullptr
                                 : (options.createVoiceOverlay
@@ -1007,6 +1009,12 @@ int zenny::core::runService(const ServiceOptions &options,
             if (enText == "Selected text revised") {
                 return "选中文本已修订";
             }
+            if (enText == "Screenshot failed") {
+                return "截图失败";
+            }
+            if (enText == "AI query is not available") {
+                return "AI 提问不可用";
+            }
             return std::string(enText);
         };
         const auto showOverlay = [&](std::string title, std::string detail,
@@ -1025,8 +1033,13 @@ int zenny::core::runService(const ServiceOptions &options,
         };
         std::string hotkeyError;
         std::string revisionHotkeyError;
+        std::string screenshotHotkeyError;
         std::optional<std::string> activeShortcut;
         std::optional<std::string> activeRevisionShortcut;
+        std::optional<std::string> activeScreenshotShortcut;
+        std::atomic_bool screenshotActive{false};
+        auto screenshotOverlay =
+            options.noHotkey ? nullptr : zenny::core::createScreenshotOverlay();
         const auto reviseSelection = [&](std::string_view text)
             -> std::expected<std::string, std::string> {
             try {
@@ -1089,10 +1102,11 @@ int zenny::core::runService(const ServiceOptions &options,
         // store that GNOME Settings reads. A hotkey saved in Zenny is pushed
         // there once, when it changes: no background polling of the desktop
         // state, the app side is simply mirrored into the desktop.
-        const std::array<std::pair<const char *, const char *>, 2>
+        const std::array<std::pair<const char *, const char *>, 3>
             desktopBindingKeys{{
                 {"zenny_voice_toggle", "triggerHotkey"},
                 {"zenny_revision", "revisionHotkey"},
+                {"zenny_screenshot", "screenshotHotkey"},
             }};
         std::map<std::string, std::string> desktopSyncedBindings;
         {
@@ -1193,6 +1207,110 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             std::lock_guard lock(resultMutex);
             revisionHotkeyError = std::move(error);
+        };
+        auto refreshScreenshotHotkey = [&] {
+            if (options.noHotkey) {
+                return;
+            }
+            const auto shortcut =
+                store.state().value("screenshotHotkey", std::string{});
+            if (activeScreenshotShortcut &&
+                *activeScreenshotShortcut == shortcut)
+            {
+                return;
+            }
+            activeScreenshotShortcut = shortcut;
+            std::string error;
+            if (!screenshotHotkey || !screenshotOverlay) {
+                if (!shortcut.empty()) {
+                    error = "screenshot is not supported on this platform";
+                }
+            }
+            else if (!shortcut.empty() &&
+                     (shortcut == store.triggerHotkey() ||
+                      shortcut ==
+                          store.state().value("revisionHotkey", std::string{})))
+            {
+                screenshotHotkey->stop();
+                syncDesktopBinding("zenny_screenshot", {});
+                error = "screenshot hotkey conflicts with another hotkey";
+            }
+            else if (shortcut.empty()) {
+                screenshotHotkey->stop();
+                syncDesktopBinding("zenny_screenshot", {});
+            }
+            else {
+                auto registered = screenshotHotkey->start(
+                    shortcut,
+                    [&] {
+                        if (screenshotActive.exchange(true)) {
+                            return;
+                        }
+                        spdlog::info("[screenshot] Capturing virtual screen");
+                        auto desktop = zenny::core::captureVirtualScreen();
+                        if (!desktop) {
+                            screenshotActive.store(false);
+                            spdlog::error("[screenshot] Capture failed: {}",
+                                          desktop.error());
+                            showOverlay("⚠",
+                                        overlayText("Screenshot failed") +
+                                            ": " + desktop.error(),
+                                        false);
+                            hideOverlayAfter(2500);
+                            return;
+                        }
+                        zenny::core::ScreenshotRequest request;
+                        request.desktop = std::move(*desktop);
+                        request.chinese = isZhOverlay();
+                        request.recognizePng =
+                            [&](const std::vector<std::uint8_t> &png)
+                            -> zenny::core::ScreenshotOcrResult {
+                            const auto recognized = recognizeImage(png);
+                            zenny::core::ScreenshotOcrResult result;
+                            result.text = recognized.text;
+                            result.regions.reserve(recognized.regions.size());
+                            for (const auto &region : recognized.regions) {
+                                result.regions.push_back(
+                                    {region.text, region.x, region.y,
+                                     region.width, region.height});
+                            }
+                            return result;
+                        };
+                        request.askAi = [&](std::string base64Png) {
+                            if (options.onScreenshotAskAi) {
+                                options.onScreenshotAskAi(std::move(base64Png));
+                            }
+                            else {
+                                showOverlay(
+                                    "⚠",
+                                    overlayText("AI query is not available"),
+                                    false);
+                                hideOverlayAfter(2500);
+                            }
+                        };
+                        request.notify = [&](std::string detail, bool error) {
+                            showOverlay(error ? "⚠" : "📷", std::move(detail),
+                                        false);
+                            hideOverlayAfter(2500);
+                        };
+                        request.onFinished = [&] {
+                            screenshotActive.store(false);
+                        };
+                        screenshotOverlay->show(std::move(request));
+                    },
+                    "zenny_screenshot", "Take a screenshot");
+                if (!registered) {
+                    error = registered.error();
+                }
+                else {
+                    syncDesktopBinding("zenny_screenshot", shortcut);
+                }
+            }
+            if (!error.empty()) {
+                spdlog::error("screenshot hotkey: {}", error);
+            }
+            std::lock_guard lock(resultMutex);
+            screenshotHotkeyError = std::move(error);
         };
         const auto completeRecordingAndOutput = [&](std::optional<std::string>
                                                         modeOverride,
@@ -1488,6 +1606,7 @@ int zenny::core::runService(const ServiceOptions &options,
         };
         refreshHotkey();
         refreshRevisionHotkey();
+        refreshScreenshotHotkey();
         if (hotkey) {
             if (const auto committed = hotkey->commit(); !committed) {
                 spdlog::error("hotkeys: {}", committed.error());
@@ -1520,6 +1639,8 @@ int zenny::core::runService(const ServiceOptions &options,
                          formatShortcut("triggerHotkey"));
             spdlog::info("  selection revision:   {}",
                          formatShortcut("revisionHotkey"));
+            spdlog::info("  screenshot:           {}",
+                         formatShortcut("screenshotHotkey"));
         }
         if (!options.transcribeAudio && !options.noHotkey) {
             asrWarmupThread = std::jthread([&] {
@@ -1536,6 +1657,7 @@ int zenny::core::runService(const ServiceOptions &options,
         while (!stopRequested() && !trayExitRequested.load()) {
             refreshHotkey();
             refreshRevisionHotkey();
+            refreshScreenshotHotkey();
             if (hotkey) {
                 if (const auto committed = hotkey->commit(); !committed) {
                     spdlog::error("hotkeys: {}", committed.error());
@@ -1600,8 +1722,8 @@ int zenny::core::runService(const ServiceOptions &options,
                  &options, allowedHost, allowedLocalhost, finished, &recording,
                  &startRecording, &finishRecording, &ensureAsr,
                  &resolveModelDir, &resultMutex, &lastText, &lastError,
-                 &hotkeyError, &revisionHotkeyError, &history,
-                 &saveHistory](tcp::socket socket) {
+                 &hotkeyError, &revisionHotkeyError, &screenshotHotkeyError,
+                 &history, &saveHistory](tcp::socket socket) {
                     try {
                         beast::tcp_stream stream(std::move(socket));
                         stream.expires_after(std::chrono::seconds(5));
@@ -2326,7 +2448,9 @@ int zenny::core::runService(const ServiceOptions &options,
                                           {"error", lastError},
                                           {"hotkey_error", hotkeyError},
                                           {"revision_hotkey_error",
-                                           revisionHotkeyError}};
+                                           revisionHotkeyError},
+                                          {"screenshot_hotkey_error",
+                                           screenshotHotkeyError}};
                             }
                             else if (request.method() == http::verb::post &&
                                      request.target() == "/api/recording/start")
@@ -3180,6 +3304,13 @@ int zenny::core::runService(const ServiceOptions &options,
         }
         if (revisionHotkey) {
             revisionHotkey->stop();
+        }
+        if (screenshotHotkey) {
+            screenshotHotkey->stop();
+        }
+        if (screenshotOverlay) {
+            screenshotOverlay->cancel();
+            screenshotOverlay.reset();
         }
         for (auto &worker : workers) {
             worker.thread.join();

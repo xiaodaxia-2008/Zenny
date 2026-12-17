@@ -77,6 +77,7 @@ add_library(zenny_core STATIC
     ocr_stopwords.cpp
     recognition_history.cpp
     recording_service.cpp
+    screenshot.cpp
     http_client.cpp
     http_request_parser.cpp
     service_runtime.cpp
@@ -118,7 +119,7 @@ target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
 
 if(WIN32)
     set(ZENNY_CORE_PLATFORM windows)
-    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32 ole32 oleaut32 shell32)
+    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32 ole32 oleaut32 shell32 d2d1 dwrite)
 elseif(APPLE)
     set(ZENNY_CORE_PLATFORM macos)
 elseif(UNIX)
@@ -152,6 +153,8 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/system_tray.cpp
         ${ZENNY_CORE_PLATFORM}/voice_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/screen_capture.cpp
+        ${ZENNY_CORE_PLATFORM}/screenshot_platform.cpp
+        ${ZENNY_CORE_PLATFORM}/screenshot_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/tls_roots.cpp)
 endif()
 

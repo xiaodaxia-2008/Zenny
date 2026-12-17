@@ -1,0 +1,363 @@
+#include "../screenshot.h"
+
+#include "../app_data_dir.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <shlobj.h>
+#include <string>
+#include <type_traits>
+#include <vector>
+#include <windows.h>
+
+namespace zenny::core
+{
+namespace
+{
+std::wstring utf8ToWide(std::string_view text)
+{
+    if (text.empty()) {
+        return {};
+    }
+    const int size = MultiByteToWideChar(
+        CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (size <= 0) {
+        return {};
+    }
+    std::wstring result(static_cast<std::size_t>(size), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                        result.data(), size);
+    return result;
+}
+
+std::string wideToUtf8(std::wstring_view text)
+{
+    if (text.empty()) {
+        return {};
+    }
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(),
+                                         static_cast<int>(text.size()), nullptr,
+                                         0, nullptr, nullptr);
+    if (size <= 0) {
+        return {};
+    }
+    std::string result(static_cast<std::size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                        result.data(), size, nullptr, nullptr);
+    return result;
+}
+
+struct HandleDeleter
+{
+    void operator()(HANDLE handle) const
+    {
+        if (handle && handle != INVALID_HANDLE_VALUE) {
+            CloseHandle(handle);
+        }
+    }
+};
+
+struct GdiObjectDeleter
+{
+    void operator()(HGDIOBJ object) const
+    {
+        if (object) {
+            DeleteObject(object);
+        }
+    }
+};
+
+struct DeviceContextDeleter
+{
+    void operator()(HDC dc) const
+    {
+        if (dc) {
+            DeleteDC(dc);
+        }
+    }
+};
+
+std::filesystem::path screenshotDirectory()
+{
+    PWSTR pictures = nullptr;
+    if (SUCCEEDED(
+            SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &pictures)) &&
+        pictures)
+    {
+        std::filesystem::path directory =
+            std::filesystem::path(pictures) / "ZennyScreenshots";
+        CoTaskMemFree(pictures);
+        return directory;
+    }
+    if (pictures) {
+        CoTaskMemFree(pictures);
+    }
+    return appDataDir() / "screenshots";
+}
+} // namespace
+
+std::expected<CapturedImage, std::string> captureVirtualScreen()
+{
+    const int originX = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int originY = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (width <= 0 || height <= 0) {
+        return std::unexpected("cannot determine virtual screen bounds");
+    }
+    if (static_cast<long long>(width) * height > 80000000LL) {
+        return std::unexpected("virtual screen is too large to capture");
+    }
+
+    HDC screen = GetDC(nullptr);
+    if (!screen) {
+        return std::unexpected("cannot open screen device context");
+    }
+
+    struct ScreenRelease
+    {
+        HDC dc;
+
+        ~ScreenRelease()
+        {
+            ReleaseDC(nullptr, dc);
+        }
+    } screenRelease{screen};
+
+    // Memory DC cannot be created without a compatible DC; CreateCompatibleDC
+    // works with the screen DC directly.
+    std::unique_ptr<std::remove_pointer_t<HDC>, DeviceContextDeleter> memory(
+        CreateCompatibleDC(screen));
+    if (!memory) {
+        return std::unexpected("cannot create memory device context");
+    }
+
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+
+    void *bits = nullptr;
+    std::unique_ptr<std::remove_pointer_t<HBITMAP>, GdiObjectDeleter> bitmap(
+        CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0));
+    if (!bitmap || !bits) {
+        return std::unexpected("cannot allocate screenshot bitmap");
+    }
+    HGDIOBJ previous = SelectObject(memory.get(), bitmap.get());
+    if (!previous || previous == HGDI_ERROR) {
+        return std::unexpected("cannot select screenshot bitmap");
+    }
+
+    struct SelectionRestore
+    {
+        HDC dc;
+        HGDIOBJ object;
+
+        ~SelectionRestore()
+        {
+            SelectObject(dc, object);
+        }
+    } restore{memory.get(), previous};
+
+    if (!BitBlt(memory.get(), 0, 0, width, height, screen, originX, originY,
+                SRCCOPY | CAPTUREBLT))
+    {
+        return std::unexpected("screen capture failed");
+    }
+
+    CapturedImage image;
+    image.width = width;
+    image.height = height;
+    image.stride = width * 4;
+    image.originX = originX;
+    image.originY = originY;
+    image.pixels.resize(static_cast<std::size_t>(image.stride) * height);
+    std::memcpy(image.pixels.data(), bits, image.pixels.size());
+    // Many 32-bit screen pixels carry an undefined alpha byte; make it opaque.
+    for (std::size_t i = 3; i < image.pixels.size(); i += 4) {
+        image.pixels[i] = 255;
+    }
+    return image;
+}
+
+std::expected<void, std::string> setClipboardImage(const CapturedImage &image)
+{
+    if (image.empty() || image.stride < image.width * 4) {
+        return std::unexpected("invalid image for clipboard");
+    }
+    auto png = encodePng(image);
+    if (!png) {
+        return std::unexpected(png.error());
+    }
+
+    const std::size_t pixelBytes =
+        static_cast<std::size_t>(image.width) * image.height * 4;
+    BITMAPINFOHEADER header{};
+    header.biSize = sizeof(BITMAPINFOHEADER);
+    header.biWidth = image.width;
+    header.biHeight = image.height;
+    header.biPlanes = 1;
+    header.biBitCount = 32;
+    header.biCompression = BI_RGB;
+    header.biSizeImage = static_cast<DWORD>(pixelBytes);
+
+    HGLOBAL dib =
+        GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + pixelBytes);
+    if (!dib) {
+        return std::unexpected("cannot allocate clipboard image");
+    }
+    auto *dibBytes = static_cast<std::uint8_t *>(GlobalLock(dib));
+    if (!dibBytes) {
+        GlobalFree(dib);
+        return std::unexpected("cannot lock clipboard image");
+    }
+    std::memcpy(dibBytes, &header, sizeof(header));
+    auto *dstPixels = dibBytes + sizeof(header);
+    for (int row = 0; row < image.height; ++row) {
+        const auto *src =
+            image.pixels.data() +
+            static_cast<std::size_t>(image.height - 1 - row) * image.stride;
+        std::memcpy(dstPixels + static_cast<std::size_t>(row) * image.width * 4,
+                    src, static_cast<std::size_t>(image.width) * 4);
+    }
+    GlobalUnlock(dib);
+
+    HGLOBAL pngData = GlobalAlloc(GMEM_MOVEABLE, png->size());
+    if (!pngData) {
+        GlobalFree(dib);
+        return std::unexpected("cannot allocate clipboard PNG");
+    }
+    auto *pngBytes = static_cast<std::uint8_t *>(GlobalLock(pngData));
+    if (!pngBytes) {
+        GlobalFree(pngData);
+        GlobalFree(dib);
+        return std::unexpected("cannot lock clipboard PNG");
+    }
+    std::memcpy(pngBytes, png->data(), png->size());
+    GlobalUnlock(pngData);
+
+    bool opened = false;
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        if (OpenClipboard(nullptr)) {
+            opened = true;
+            break;
+        }
+        Sleep(10);
+    }
+    if (!opened) {
+        GlobalFree(pngData);
+        GlobalFree(dib);
+        return std::unexpected("clipboard is busy");
+    }
+    EmptyClipboard();
+    bool ok = SetClipboardData(CF_DIB, dib) != nullptr;
+    if (ok) {
+        dib = nullptr;
+    }
+    const UINT pngFormat = RegisterClipboardFormatW(L"PNG");
+    if (pngFormat != 0 && SetClipboardData(pngFormat, pngData)) {
+        pngData = nullptr;
+        ok = true;
+    }
+    CloseClipboard();
+    if (pngData) {
+        GlobalFree(pngData);
+    }
+    if (dib) {
+        GlobalFree(dib);
+    }
+    if (!ok) {
+        return std::unexpected("cannot write image to clipboard");
+    }
+    return {};
+}
+
+std::expected<void, std::string> setClipboardText(std::string_view utf8)
+{
+    const std::wstring wide = utf8ToWide(utf8);
+    const std::size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+    HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!data) {
+        return std::unexpected("cannot allocate clipboard text");
+    }
+    auto *target = static_cast<wchar_t *>(GlobalLock(data));
+    if (!target) {
+        GlobalFree(data);
+        return std::unexpected("cannot lock clipboard text");
+    }
+    std::memcpy(target, wide.c_str(), bytes);
+    GlobalUnlock(data);
+
+    bool opened = false;
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        if (OpenClipboard(nullptr)) {
+            opened = true;
+            break;
+        }
+        Sleep(10);
+    }
+    if (!opened) {
+        GlobalFree(data);
+        return std::unexpected("clipboard is busy");
+    }
+    EmptyClipboard();
+    const bool ok = SetClipboardData(CF_UNICODETEXT, data) != nullptr;
+    CloseClipboard();
+    if (!ok) {
+        GlobalFree(data);
+        return std::unexpected("cannot write text to clipboard");
+    }
+    return {};
+}
+
+std::expected<std::filesystem::path, std::string>
+saveScreenshotPng(const CapturedImage &image)
+{
+    auto png = encodePng(image);
+    if (!png) {
+        return std::unexpected(png.error());
+    }
+    const auto directory = screenshotDirectory();
+    std::error_code ec;
+    std::filesystem::create_directories(directory, ec);
+    if (ec) {
+        return std::unexpected("cannot create screenshot directory: " +
+                               ec.message());
+    }
+    SYSTEMTIME time{};
+    GetLocalTime(&time);
+    char name[64]{};
+    std::snprintf(name, sizeof(name),
+                  "screenshot_%04u%02u%02u_%02u%02u%02u_%03u", time.wYear,
+                  time.wMonth, time.wDay, time.wHour, time.wMinute,
+                  time.wSecond, time.wMilliseconds);
+    std::filesystem::path path = directory / (std::string(name) + ".png");
+    int suffix = 1;
+    while (std::filesystem::exists(path, ec)) {
+        path = directory /
+               (std::string(name) + "_" + std::to_string(suffix++) + ".png");
+    }
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output) {
+        return std::unexpected("cannot open screenshot file for writing");
+    }
+    output.write(reinterpret_cast<const char *>(png->data()),
+                 static_cast<std::streamsize>(png->size()));
+    output.close();
+    if (!output) {
+        return std::unexpected("cannot write screenshot file");
+    }
+    return path;
+}
+} // namespace zenny::core

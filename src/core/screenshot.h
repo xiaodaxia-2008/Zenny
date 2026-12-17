@@ -1,0 +1,90 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace zenny::core
+{
+struct CapturedImage
+{
+    int width = 0;
+    int height = 0;
+    int stride = 0;
+    // Top-left origin, BGRA, one byte per channel.
+    std::vector<std::uint8_t> pixels;
+    // Virtual-screen origin of the captured area in physical pixels.
+    int originX = 0;
+    int originY = 0;
+
+    bool empty() const
+    {
+        return width <= 0 || height <= 0 || pixels.empty();
+    }
+};
+
+struct ScreenshotOcrRegion
+{
+    std::string text;
+    float x = 0;
+    float y = 0;
+    float width = 0;
+    float height = 0;
+};
+
+struct ScreenshotOcrResult
+{
+    std::string text;
+    std::vector<ScreenshotOcrRegion> regions;
+};
+
+// Captures every monitor of the virtual desktop into one BGRA image.
+std::expected<CapturedImage, std::string> captureVirtualScreen();
+
+// Writes a PNG into the system clipboard (DIB + PNG formats).
+std::expected<void, std::string> setClipboardImage(const CapturedImage &image);
+std::expected<void, std::string> setClipboardText(std::string_view utf8);
+
+// Saves the image as a PNG under the user's Pictures folder.
+std::expected<std::filesystem::path, std::string>
+saveScreenshotPng(const CapturedImage &image);
+
+CapturedImage cropImage(const CapturedImage &source, int x, int y, int width,
+                        int height);
+std::expected<std::vector<std::uint8_t>, std::string>
+encodePng(const CapturedImage &image);
+std::string base64Encode(const std::uint8_t *data, std::size_t size);
+
+struct ScreenshotRequest
+{
+    CapturedImage desktop;
+    bool chinese = true;
+    // Runs on a worker thread; recognizes text from the selected area PNG.
+    std::function<ScreenshotOcrResult(const std::vector<std::uint8_t> &)>
+        recognizePng;
+    // Called after the user asks AI about the selected screenshot.
+    std::function<void(std::string base64Png)> askAi;
+    // Shows a short toast after an action finishes (copy / save / errors).
+    std::function<void(std::string detail, bool error)> notify;
+    // Called once the overlay is hidden, either after an action or cancel.
+    std::function<void()> onFinished;
+};
+
+class ScreenshotOverlay
+{
+public:
+    virtual ~ScreenshotOverlay() = default;
+    // Shows the frozen desktop and lets the user select and edit an area.
+    virtual void show(ScreenshotRequest request) = 0;
+    virtual void cancel() = 0;
+};
+
+// Returns nullptr on platforms without a native screenshot overlay.
+std::unique_ptr<ScreenshotOverlay> createScreenshotOverlay();
+} // namespace zenny::core

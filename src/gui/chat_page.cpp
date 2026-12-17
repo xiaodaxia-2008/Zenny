@@ -116,6 +116,7 @@ ChatPage::~ChatPage()
 {
     Raction_unbind("chat.clear");
     Raction_unbind("chat.send");
+    Raction_unbind("chat.remove_attachment");
     if (m_worker.joinable()) {
         m_worker.request_stop();
         m_worker.join();
@@ -145,6 +146,12 @@ void ChatPage::buildUi()
     m_messagesBox = Rwidget_find(m_root, "messagesBox");
     m_input = Rwidget_find(m_root, "chatInput");
     m_sendButton = Rwidget_find(m_root, "sendButton");
+    m_attachmentBar = Rwidget_find(m_root, "attachmentBar");
+    m_attachmentLabel = Rwidget_find(m_root, "attachmentLabel");
+    m_attachmentRemoveBtn = Rwidget_find(m_root, "attachmentRemoveBtn");
+    if (m_attachmentBar != R_INVALID_ID) {
+        Rwidget_set_visibility(m_attachmentBar, R_COLLAPSED);
+    }
 
     styleThemeCard(m_headerBorder);
     styleThemeCard(m_contentBorder);
@@ -162,6 +169,50 @@ void ChatPage::buildUi()
             static_cast<ChatPage *>(userData)->submitCurrentInput();
         },
         this);
+    Raction_bind(
+        "chat.remove_attachment",
+        [](Rid, const char *, void *userData) {
+            static_cast<ChatPage *>(userData)->removeAttachment();
+        },
+        this);
+}
+
+void ChatPage::attachScreenshot(std::string base64Png)
+{
+    if (base64Png.empty()) {
+        return;
+    }
+    m_pendingImageBase64 = std::move(base64Png);
+    updateAttachmentBar();
+    if (m_input != R_INVALID_ID) {
+        Rwidget_focus(m_input);
+    }
+}
+
+void ChatPage::removeAttachment()
+{
+    m_pendingImageBase64.clear();
+    updateAttachmentBar();
+    if (m_input != R_INVALID_ID) {
+        Rwidget_focus(m_input);
+    }
+}
+
+void ChatPage::updateAttachmentBar()
+{
+    if (m_attachmentBar == R_INVALID_ID) {
+        return;
+    }
+    if (m_pendingImageBase64.empty()) {
+        Rwidget_set_visibility(m_attachmentBar, R_COLLAPSED);
+    }
+    else {
+        if (m_attachmentLabel != R_INVALID_ID) {
+            Rlabel_set_text(m_attachmentLabel,
+                            Rtr("chat.attachment.screenshot"));
+        }
+        Rwidget_set_visibility(m_attachmentBar, R_VISIBLE);
+    }
 }
 
 core::LlmConfig ChatPage::loadLlmConfig() const
@@ -288,18 +339,47 @@ void ChatPage::submitCurrentInput()
 
     const char *raw = Rtext_input_get_text(m_input);
     std::string text = raw ? raw : "";
+    std::string image = std::move(m_pendingImageBase64);
+    m_pendingImageBase64.clear();
+    updateAttachmentBar();
     const auto firstNonSpace = text.find_first_not_of(" \t\r\n");
     if (firstNonSpace == std::string::npos) {
-        return;
+        if (image.empty()) {
+            return;
+        }
+        text = Rtr("chat.screenshot.default_prompt");
     }
-    const auto lastNonSpace = text.find_last_not_of(" \t\r\n");
-    text = text.substr(firstNonSpace, lastNonSpace - firstNonSpace + 1);
+    else {
+        const auto lastNonSpace = text.find_last_not_of(" \t\r\n");
+        text = text.substr(firstNonSpace, lastNonSpace - firstNonSpace + 1);
+    }
 
     Rtext_input_set_text(m_input, "");
     appendMessageBubble("user", text);
-    m_history.push_back(core::ChatMessage{"user", text});
+    core::ChatMessage userMessage{"user", text};
+    if (!image.empty()) {
+        userMessage.imagesBase64.push_back(std::move(image));
+    }
+    m_history.push_back(std::move(userMessage));
 
     const auto config = loadLlmConfig();
+    bool hasImages = false;
+    for (const auto &message : m_history) {
+        if (!message.imagesBase64.empty()) {
+            hasImages = true;
+            break;
+        }
+    }
+    core::LlmConfig chatConfig = config;
+    if (hasImages && chatConfig.systemPrompt.empty()) {
+        chatConfig.systemPrompt =
+            "You are a helpful AI assistant. The user has attached one or "
+            "more screenshots (images) and asks questions about them. Answer "
+            "based on the image content accurately, including explanations, "
+            "translation, extracting key information, or code analysis. If "
+            "the image does not contain enough information, say so clearly.";
+    }
+    const core::LlmConfig &requestConfig = chatConfig;
     if (config.endpoint.empty() || config.model.empty()) {
         appendMessageBubble("system", Rtr("chat.error.no_config"), true);
         return;
@@ -341,11 +421,12 @@ void ChatPage::submitCurrentInput()
     setBusy(true);
     auto historyCopy = m_history;
 
-    m_worker = std::jthread([this, config, history = std::move(historyCopy)](
-                                std::stop_token) {
+    m_worker = std::jthread([this, requestConfig,
+                             history =
+                                 std::move(historyCopy)](std::stop_token) {
         core::CprHttpClient http;
         auto result = core::chat(
-            http, config, history, m_api.get(),
+            http, requestConfig, history, m_api.get(),
             [this](const core::ChatProgressEvent &ev) {
                 std::lock_guard lock(m_replyMutex);
                 if (ev.kind == core::ChatProgressEvent::Kind::ToolCall) {
@@ -464,6 +545,8 @@ void ChatPage::clearConversation()
     if (m_busy) {
         return;
     }
+    m_pendingImageBase64.clear();
+    updateAttachmentBar();
     m_history.clear();
     if (m_thinkingCard != R_INVALID_ID) {
         m_thinkingCard = R_INVALID_ID;

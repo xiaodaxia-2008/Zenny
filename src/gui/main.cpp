@@ -8,8 +8,8 @@
 #include "single_instance.h"
 #include "theme_manager.h"
 #include "tray_controller.h"
-#include "window_appearance.h"
 #include "window_activation.h"
+#include "window_appearance.h"
 #include "xml_loader.h"
 
 #include "../core/app_data_dir.h"
@@ -23,6 +23,7 @@
 #include <atomic>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace
@@ -219,8 +220,7 @@ int main()
     Rlocale_load_csv("i18n/strings.csv");
 
     const auto themePrefsPath = zenny::core::appDataDir() / "gui_theme.txt";
-    const int savedThemeIndex =
-        zenny::gui::loadSavedThemeIndex(themePrefsPath);
+    const int savedThemeIndex = zenny::gui::loadSavedThemeIndex(themePrefsPath);
     // With no saved choice (or a Liquid Glass one), the Liquid Glass variant
     // matches the dark or light mode of the system.
     const int initialThemeIndex = zenny::gui::resolveStartupTheme(
@@ -429,6 +429,9 @@ int main()
     // multi-monitor VoiceOverlay)
     std::atomic_bool historyDirty = false;
     std::atomic_bool configDirty = false;
+    std::atomic_bool screenshotAskAiPending = false;
+    std::mutex screenshotAskAiMutex;
+    std::string screenshotAskAiBase64;
 
     zenny::core::ServiceOptions serviceOptions;
     serviceOptions.root = root;
@@ -451,6 +454,14 @@ int main()
         configDirty.store(true);
         Rwake_up();
     };
+    serviceOptions.onScreenshotAskAi = [&](std::string base64Png) {
+        {
+            std::lock_guard lock(screenshotAskAiMutex);
+            screenshotAskAiBase64 = std::move(base64Png);
+        }
+        screenshotAskAiPending.store(true);
+        Rwake_up();
+    };
 
     zenny::core::ServiceRuntime serviceRuntime;
     const auto serviceStarted = serviceRuntime.start(std::move(serviceOptions));
@@ -464,9 +475,7 @@ int main()
         if (!instance.sessionAlive()) {
             break;
         }
-        if (mainWindowShapeSyncFrames > 0 &&
-            --mainWindowShapeSyncFrames == 0)
-        {
+        if (mainWindowShapeSyncFrames > 0 && --mainWindowShapeSyncFrames == 0) {
             zenny::gui::configureMainWindowShape(window);
         }
         std::string activationToken;
@@ -481,6 +490,17 @@ int main()
         if (configDirty.exchange(false)) {
             settingsPage->loadFromStore();
             chatPage->refreshModelStatus();
+        }
+        if (screenshotAskAiPending.exchange(false)) {
+            std::string base64;
+            {
+                std::lock_guard lock(screenshotAskAiMutex);
+                base64 = std::move(screenshotAskAiBase64);
+            }
+            nav.selectPage(0);
+            Rwindow_show(window);
+            zenny::gui::activateWindow(window, {});
+            chatPage->attachScreenshot(std::move(base64));
         }
     }
 

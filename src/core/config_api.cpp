@@ -35,6 +35,7 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("activeMode", settings.activeMode);
     assign("triggerHotkey", settings.triggerHotkey);
     assign("revisionHotkey", settings.revisionHotkey);
+    assign("screenshotHotkey", settings.screenshotHotkey);
     assign("voiceControlKeywordsEnabled", settings.voiceControlKeywordsEnabled);
     assign("voiceStopAsrKeyword", settings.voiceStopAsrKeyword);
     assign("voiceStopLlmKeyword", settings.voiceStopLlmKeyword);
@@ -180,7 +181,8 @@ validateConfigPatch(const nlohmann::json &patch)
             }
         }
         else if (key == "triggerHotkey" || key == "revisionHotkey" ||
-                 key == "voiceStopAsrKeyword" || key == "voiceStopLlmKeyword" ||
+                 key == "screenshotHotkey" || key == "voiceStopAsrKeyword" ||
+                 key == "voiceStopLlmKeyword" ||
                  key == "voiceStopOcrLlmKeyword" || key == "voiceSendKeyword" ||
                  key == "wakeWord" || key == "wakeWordModelDirName" ||
                  key == "wakeWordModelUrl")

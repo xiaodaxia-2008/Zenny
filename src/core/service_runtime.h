@@ -76,6 +76,9 @@ struct ServiceOptions
     std::function<void(unsigned short)> onListening;
     // Called on a request worker after a configuration update is persisted.
     std::function<void()> onConfigChanged;
+    // Invoked after the screenshot overlay asks AI about a selected area.
+    // The PNG is provided as base64; hosts marshal it to their UI thread.
+    std::function<void(std::string)> onScreenshotAskAi;
     // Hosts may serialize changes with their own live configuration state.
     std::function<ApiResult(const nlohmann::json &, std::stop_token)>
         applyConfigPatch;

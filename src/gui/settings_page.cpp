@@ -216,6 +216,7 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.download_wake");
     Raction_unbind("settings.record_trigger");
     Raction_unbind("settings.record_revision");
+    Raction_unbind("settings.record_screenshot");
     Raction_unbind("settings.fetch_models");
     Raction_unbind("settings.reset_token_stats");
     Raction_unbind("settings.reset_llm_prompts");
@@ -287,6 +288,8 @@ void SettingsPage::buildUi()
     m_recordTriggerBtn = Rwidget_find(m_root, "recordTriggerBtn");
     m_revisionHotkeyInput = Rwidget_find(m_root, "revisionHotkeyInput");
     m_recordRevisionBtn = Rwidget_find(m_root, "recordRevisionBtn");
+    m_screenshotHotkeyInput = Rwidget_find(m_root, "screenshotHotkeyInput");
+    m_recordScreenshotBtn = Rwidget_find(m_root, "recordScreenshotBtn");
 
     m_keywordsEnabledCheck = Rwidget_find(m_root, "keywordsEnabledCheck");
     m_stopAsrKeywordInput = Rwidget_find(m_root, "stopAsrKeywordInput");
@@ -434,6 +437,14 @@ void SettingsPage::buildUi()
         },
         this);
     Raction_bind(
+        "settings.record_screenshot",
+        [](Rid, const char *, void *userData) {
+            auto *self = static_cast<SettingsPage *>(userData);
+            self->startHotkeyRecord(self->m_screenshotHotkeyInput,
+                                    self->m_recordScreenshotBtn);
+        },
+        this);
+    Raction_bind(
         "settings.fetch_models",
         [](Rid, const char *, void *userData) {
             static_cast<SettingsPage *>(userData)->fetchModels();
@@ -486,6 +497,9 @@ void SettingsPage::loadFromStore()
     Rtext_input_set_text(
         m_revisionHotkeyInput,
         settings.value("revisionHotkey", std::string{}).c_str());
+    Rtext_input_set_text(
+        m_screenshotHotkeyInput,
+        settings.value("screenshotHotkey", std::string{}).c_str());
 
     Rcheckbox_set_checked(
         m_keywordsEnabledCheck,
@@ -715,6 +729,7 @@ void SettingsPage::resetHotkeys()
     };
     applyDefault(m_triggerHotkeyInput, "triggerHotkey");
     applyDefault(m_revisionHotkeyInput, "revisionHotkey");
+    applyDefault(m_screenshotHotkeyInput, "screenshotHotkey");
     Rlabel_set_text(m_statusLabel, Rtr("settings.mode.hotkeys_reset"));
 }
 
@@ -748,6 +763,9 @@ void SettingsPage::saveSettings()
         {"revisionHotkey", Rtext_input_get_text(m_revisionHotkeyInput)
                                ? Rtext_input_get_text(m_revisionHotkeyInput)
                                : ""},
+        {"screenshotHotkey", Rtext_input_get_text(m_screenshotHotkeyInput)
+                                 ? Rtext_input_get_text(m_screenshotHotkeyInput)
+                                 : ""},
         {"voiceControlKeywordsEnabled",
          Rcheckbox_is_checked(m_keywordsEnabledCheck) == R_TRUE},
         {"voiceStopAsrKeyword",

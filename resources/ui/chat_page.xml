@@ -15,6 +15,13 @@
         <VBox Name="messagesBox" Spacing="12" Slot.Padding="20,16,20,16"/>
       </ScrollBox>
       <Separator/>
+      <Border Name="attachmentBar" Padding="20,8,20,0">
+        <HBox Spacing="8">
+          <Label Name="attachmentLabel" Text="@chat.attachment.screenshot" Slot.VAlign="Center"/>
+          <Spacer Slot.Fill="1"/>
+          <Button Name="attachmentRemoveBtn" Text="@chat.attachment.remove" Style="Flat" OnClicked="chat.remove_attachment"/>
+        </HBox>
+      </Border>
       <HBox Spacing="10" Slot.Padding="20,14,20,14">
         <TextInput Name="chatInput" Placeholder="@chat.placeholder" MaxLength="100" Slot.Fill="1" OnCommitted="chat.send"/>
         <Button Name="sendButton" Text="@chat.send" Style="Primary" OnClicked="chat.send"/>

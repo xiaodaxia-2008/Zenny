@@ -110,6 +110,8 @@ private:
     Rid m_recordTriggerBtn = R_INVALID_ID;
     Rid m_revisionHotkeyInput = R_INVALID_ID;
     Rid m_recordRevisionBtn = R_INVALID_ID;
+    Rid m_screenshotHotkeyInput = R_INVALID_ID;
+    Rid m_recordScreenshotBtn = R_INVALID_ID;
 
     // Voice control keywords
     Rid m_keywordsEnabledCheck = R_INVALID_ID;

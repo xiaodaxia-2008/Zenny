@@ -37,6 +37,8 @@ public:
     void refreshModelStatus();
     void refreshLocale();
     void refreshTheme();
+    // Attaches a base64 PNG screenshot to the next user message.
+    void attachScreenshot(std::string base64Png);
 
 private:
     struct PendingReply
@@ -51,6 +53,8 @@ private:
     void showWelcomeHint();
     core::LlmConfig loadLlmConfig() const;
     void submitCurrentInput();
+    void removeAttachment();
+    void updateAttachmentBar();
     void clearConversation();
     void appendMessageBubble(const std::string &role, const std::string &text,
                              bool isError = false,
@@ -73,7 +77,11 @@ private:
     Rid m_thinkingOutlineLabel = R_INVALID_ID;
     Rid m_input = R_INVALID_ID;
     Rid m_sendButton = R_INVALID_ID;
+    Rid m_attachmentBar = R_INVALID_ID;
+    Rid m_attachmentLabel = R_INVALID_ID;
+    Rid m_attachmentRemoveBtn = R_INVALID_ID;
 
+    std::string m_pendingImageBase64;
     std::vector<core::ChatMessage> m_history;
     bool m_busy = false;
 

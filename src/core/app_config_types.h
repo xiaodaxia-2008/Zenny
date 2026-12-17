@@ -100,6 +100,7 @@ struct AppSettings
     std::string activeMode = "asr_llm_ocr";
     std::string triggerHotkey = "Ctrl+Alt+Space";
     std::string revisionHotkey;
+    std::string screenshotHotkey = "Ctrl+Alt+A";
     bool voiceControlKeywordsEnabled = true;
     std::string voiceStopAsrKeyword = "结束录音";
     std::string voiceStopLlmKeyword = "结束录音并整理";

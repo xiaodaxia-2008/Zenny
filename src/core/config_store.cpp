@@ -269,6 +269,7 @@ nlohmann::json ConfigStore::state() const
                             "activeMode",
                             "triggerHotkey",
                             "revisionHotkey",
+                            "screenshotHotkey",
                             "voiceControlKeywordsEnabled",
                             "voiceStopAsrKeyword",
                             "voiceStopLlmKeyword",

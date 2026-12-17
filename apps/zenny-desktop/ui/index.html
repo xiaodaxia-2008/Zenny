@@ -164,6 +164,37 @@
         color: var(--muted);
         font-size: 0.85rem;
       }
+      .onboarding-card {
+        max-height: 90vh;
+        overflow-y: auto;
+      }
+      .onboarding-section {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px 18px;
+        margin-bottom: 12px;
+      }
+      .onboarding-section h3 {
+        margin: 0;
+      }
+      .onboarding-section .row {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+      }
+      .onboarding-section .row select {
+        flex: 1;
+      }
+      .onboarding-card progress {
+        width: 100%;
+        height: 8px;
+      }
+      .actions.right {
+        justify-content: flex-end;
+      }
       section {
         display: none;
       }
@@ -440,21 +471,40 @@
     <div class="onboarding" id="onboarding" hidden>
       <div class="onboarding-card">
         <h2>Welcome to Zenny</h2>
-        <p>Choose the speech model, the AI provider and the recording shortcut.</p>
-        <div class="grid">
-          <label>ASR model
+        <p>Zenny needs a speech model and an AI provider before it can run. You can change everything later in Settings.</p>
+        <div class="onboarding-section">
+          <h3>Speech recognition</h3>
+          <p class="hint">The speech model that turns your voice into text.</p>
+          <div class="row">
             <select id="onboarding-asr"></select>
-          </label>
-          <label>LLM provider
+            <button class="primary" id="onboarding-download" type="button">Download</button>
+          </div>
+          <span class="status" id="onboarding-asr-status"></span>
+          <progress id="onboarding-asr-progress" value="0" max="100"></progress>
+        </div>
+        <div class="onboarding-section">
+          <h3>AI assistant</h3>
+          <p class="hint">Connect an LLM provider to polish text and chat. This step is optional.</p>
+          <label>Provider
             <select id="onboarding-llm"></select>
           </label>
-          <label>Trigger hotkey
+          <label>Endpoint
+            <input id="onboarding-endpoint" type="text" placeholder="https://api.deepseek.com/v1/chat/completions" />
+          </label>
+          <label>API key
+            <input id="onboarding-apikey" type="password" placeholder="sk-…" />
+          </label>
+          <p class="hint">Optional: leave the key empty to configure the provider later.</p>
+        </div>
+        <div class="onboarding-section">
+          <h3>Recording shortcut</h3>
+          <label>Hotkey
             <input id="onboarding-hotkey" type="text" value="Ctrl+Alt+Space" />
           </label>
         </div>
-        <div class="actions">
-          <button class="primary" id="onboarding-finish" type="button">Finish setup</button>
-          <span class="status" id="onboarding-status"></span>
+        <span class="status" id="onboarding-status"></span>
+        <div class="actions right">
+          <button class="primary" id="onboarding-finish" type="button">Finish</button>
         </div>
       </div>
     </div>
@@ -1297,12 +1347,40 @@
         setStatus(chatStatus, "");
       });
 
+      let onboardingProviders = [];
+      let onboardingInstallTimer = null;
+
+      async function refreshOnboardingInstall() {
+        const progress = document.getElementById("onboarding-asr-progress");
+        const status = document.getElementById("onboarding-asr-status");
+        try {
+          const install = await invoke("install_status");
+          if (!install.running) {
+            if (onboardingInstallTimer) {
+              clearInterval(onboardingInstallTimer);
+              onboardingInstallTimer = null;
+            }
+            progress.value = install.error ? 0 : 100;
+            status.textContent = install.error ? String(install.error) : install.phase || "";
+            return;
+          }
+          const percent = install.total
+            ? Math.floor((install.received / install.total) * 100)
+            : 0;
+          progress.value = percent;
+          status.textContent = `${install.phase} ${percent}%`;
+        } catch (error) {
+          status.textContent = String(error);
+        }
+      }
+
       async function initOnboarding() {
         try {
           const data = await invoke("onboarding_state");
           if (!data.firstRun) {
             return;
           }
+          onboardingProviders = data.llm;
           const asr = document.getElementById("onboarding-asr");
           for (const model of data.asr) {
             const option = document.createElement("option");
@@ -1323,6 +1401,13 @@
           if (data.current.llmProviderId) {
             llm.value = data.current.llmProviderId;
           }
+          const endpoint = document.getElementById("onboarding-endpoint");
+          const fillEndpoint = () => {
+            const provider = onboardingProviders.find((item) => item.id === llm.value);
+            endpoint.value = provider?.endpoint ?? "";
+          };
+          llm.addEventListener("change", fillEndpoint);
+          fillEndpoint();
           if (data.current.triggerHotkey) {
             document.getElementById("onboarding-hotkey").value =
               data.current.triggerHotkey;
@@ -1333,14 +1418,42 @@
         }
       }
 
+      document.getElementById("onboarding-download").addEventListener("click", async () => {
+        const status = document.getElementById("onboarding-asr-status");
+        try {
+          await invoke("install_model_command", {
+            id: document.getElementById("onboarding-asr").value,
+          });
+          if (!onboardingInstallTimer) {
+            onboardingInstallTimer = setInterval(refreshOnboardingInstall, 500);
+          }
+          refreshOnboardingInstall();
+        } catch (error) {
+          status.textContent = String(error);
+        }
+      });
+
       document.getElementById("onboarding-finish").addEventListener("click", async () => {
         const status = document.getElementById("onboarding-status");
         try {
+          const asrProviderId = document.getElementById("onboarding-asr").value;
+          const llmProviderId = document.getElementById("onboarding-llm").value;
+          const triggerHotkey = document.getElementById("onboarding-hotkey").value;
           await invoke("complete_onboarding", {
-            asrProviderId: document.getElementById("onboarding-asr").value,
-            llmProviderId: document.getElementById("onboarding-llm").value,
-            triggerHotkey: document.getElementById("onboarding-hotkey").value,
+            asrProviderId,
+            llmProviderId,
+            triggerHotkey,
           });
+          const endpoint = document.getElementById("onboarding-endpoint").value.trim();
+          const apiKey = document.getElementById("onboarding-apikey").value;
+          const provider = onboardingProviders.find((item) => item.id === llmProviderId);
+          if (endpoint && (apiKey || endpoint !== (provider?.endpoint ?? ""))) {
+            await invoke("update_llm_provider", {
+              endpoint,
+              model: provider?.model ?? "",
+              apiKey: apiKey || null,
+            });
+          }
           document.getElementById("onboarding").hidden = true;
           await reloadSettings();
         } catch (error) {

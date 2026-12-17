@@ -665,6 +665,10 @@
         <div class="card">
           <h3>Speech Recognition &amp; Synthesis (ASR / TTS)</h3>
           <div class="setting-row">
+            <span class="setting-label">ASR Model</span>
+            <select name="asrProviderId" id="asr-provider-select"></select>
+          </div>
+          <div class="setting-row">
             <span class="setting-label">TTS Engine</span>
             <select name="ttsProvider">
               <option value="edge">Edge TTS (Online)</option>
@@ -674,6 +678,10 @@
           <div class="setting-row">
             <span class="setting-label">Edge TTS Voice</span>
             <input name="ttsEdgeVoice" type="text" placeholder="e.g. zh-CN-XiaoxiaoNeural" />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">MeloTTS Local Model</span>
+            <span class="status" id="melo-model-status"></span>
           </div>
           <label class="wide">Hotwords (space-separated for ASR &amp; LLM)
             <textarea name="hotwords" placeholder="e.g. Zenny SherpaONNX"></textarea>
@@ -846,7 +854,7 @@
         "voiceStopLlmKeyword", "voiceStopOcrLlmKeyword", "voiceSendKeyword",
       ];
       const numberFields = ["pasteDelayMs", "overlayOpacity"];
-      const selectFields = ["theme", "language", "activeMode", "ttsProvider", "wakeWordLanguage"];
+      const selectFields = ["theme", "language", "activeMode", "ttsProvider", "wakeWordLanguage", "asrProviderId"];
       const checkFields = [
         "useClipboard", "copyToClipboard", "restoreClipboard", "startMinimized",
         "ocrEnglishWordsOnly", "wakeWordEnabled", "voiceControlKeywordsEnabled",
@@ -1332,6 +1340,26 @@
       async function loadModels() {
         try {
           const options = await invoke("model_options");
+          const asrSelect = document.getElementById("asr-provider-select");
+          asrSelect.replaceChildren();
+          for (const model of options.asr) {
+            const option = document.createElement("option");
+            option.value = model.id;
+            option.textContent = `${model.name}${model.installed ? "" : " (not installed)"}`;
+            asrSelect.append(option);
+          }
+          const state = await invoke("app_state");
+          asrSelect.value = state.asrProviderId ?? "";
+          const meloStatus = document.getElementById("melo-model-status");
+          try {
+            const info = await invoke("diagnostics");
+            const installed = (info.models ?? []).some((name) =>
+              String(name).includes("melo")
+            );
+            meloStatus.textContent = installed ? "Installed" : "Not Installed";
+          } catch (error) {
+            meloStatus.textContent = String(error);
+          }
           modelsList.replaceChildren();
           for (const model of options.asr) {
             const row = document.createElement("div");

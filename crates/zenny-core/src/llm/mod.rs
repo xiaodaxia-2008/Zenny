@@ -31,10 +31,51 @@ pub struct LlmConfig {
 /// Token usage reported by the provider.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LlmUsage {
+    pub prompt_tokens: f64,
     pub cache_hit_tokens: f64,
     pub cache_miss_tokens: f64,
     pub completion_tokens: f64,
     pub total_tokens: f64,
+}
+
+impl LlmUsage {
+    /// Adds another response's usage to this one.
+    pub fn merge(&mut self, other: &LlmUsage) {
+        self.prompt_tokens += other.prompt_tokens;
+        self.cache_hit_tokens += other.cache_hit_tokens;
+        self.cache_miss_tokens += other.cache_miss_tokens;
+        self.completion_tokens += other.completion_tokens;
+        self.total_tokens += other.total_tokens;
+    }
+}
+
+/// Reads the provider `usage` block, mirroring the C++ accounting: a missing
+/// prompt count falls back to the cache hit/miss split and a missing total to
+/// prompt plus completion.
+pub fn usage_from_document(document: &Value) -> Option<LlmUsage> {
+    let usage = document.get("usage")?;
+    if !usage.is_object() {
+        return None;
+    }
+    let number = |key: &str| usage.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    let cache_hit = number("prompt_cache_hit_tokens");
+    let cache_miss = number("prompt_cache_miss_tokens");
+    let mut prompt = number("prompt_tokens");
+    if prompt == 0.0 && (cache_hit > 0.0 || cache_miss > 0.0) {
+        prompt = cache_hit + cache_miss;
+    }
+    let completion = number("completion_tokens");
+    let mut total = number("total_tokens");
+    if total == 0.0 {
+        total = prompt + completion;
+    }
+    Some(LlmUsage {
+        prompt_tokens: prompt,
+        cache_hit_tokens: cache_hit,
+        cache_miss_tokens: cache_miss,
+        completion_tokens: completion,
+        total_tokens: total,
+    })
 }
 
 /// Text plus optional usage returned by a completion.
@@ -52,10 +93,12 @@ pub struct ChatMessage {
 }
 
 /// Result of [`LlmClient::chat`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChatResult {
     pub text: String,
     pub config_updated: bool,
+    /// Aggregated usage of every provider response in this turn.
+    pub usage: Option<LlmUsage>,
 }
 
 /// HTTP client for OpenAI-compatible providers.
@@ -112,6 +155,7 @@ impl LlmClient {
         Ok(ChatResult {
             text: text.trim().to_owned(),
             config_updated: false,
+            usage: usage_from_document(&document),
         })
     }
 
@@ -167,6 +211,7 @@ impl LlmClient {
         Ok(ChatResult {
             text: text.trim().to_owned(),
             config_updated: false,
+            usage: None,
         })
     }
 
@@ -200,6 +245,7 @@ impl LlmClient {
             wire.push(json!({"role": message.role, "content": message.content}));
         }
         let mut config_updated = false;
+        let mut usage: Option<LlmUsage> = None;
         for _ in 0..8 {
             let mut payload = json!({
                 "model": config.model,
@@ -218,6 +264,9 @@ impl LlmClient {
             }
             let document: Value = serde_json::from_str(&body)
                 .map_err(|error| format!("LLM response error: {error}"))?;
+            if let Some(current) = usage_from_document(&document) {
+                usage.get_or_insert_with(LlmUsage::default).merge(&current);
+            }
             let message = document
                 .pointer("/choices/0/message")
                 .unwrap_or(&Value::Null);
@@ -233,6 +282,7 @@ impl LlmClient {
                 return Ok(ChatResult {
                     text: text.trim().to_owned(),
                     config_updated,
+                    usage,
                 });
             }
             wire.push(json!({
@@ -298,15 +348,7 @@ impl LlmClient {
         if result.len() >= 2 && result.starts_with('"') && result.ends_with('"') {
             result = result[1..result.len() - 1].trim().to_owned();
         }
-        let usage = document
-            .get("usage")
-            .and_then(Value::as_object)
-            .map(|usage| LlmUsage {
-                cache_hit_tokens: float(usage, "prompt_cache_hit_tokens"),
-                cache_miss_tokens: float(usage, "prompt_cache_miss_tokens"),
-                completion_tokens: float(usage, "completion_tokens"),
-                total_tokens: float(usage, "total_tokens"),
-            });
+        let usage = usage_from_document(&document);
         Ok(LlmOutput {
             text: result,
             usage,
@@ -436,10 +478,6 @@ fn strip_reasoning_prefix(text: &mut String) {
     if let Some(position) = text.find("</think>") {
         text.drain(..position + 8);
     }
-}
-
-fn float(object: &serde_json::Map<String, Value>, key: &str) -> f64 {
-    object.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
 fn substitute(template: &str, text: &str, context: &str, hotwords: &str) -> String {

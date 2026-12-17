@@ -13,7 +13,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use zenny_core::config::{ConfigStore, LlmProviderUpdate};
-use zenny_core::llm::{ChatMessage, LlmClient, LlmConfig};
+use zenny_core::llm::{ChatMessage, LlmClient, LlmConfig, LlmUsage};
 use zenny_core::model_installer::{ModelInstallRequest, ModelInstaller};
 use zenny_core::service::ServiceOptions;
 use zenny_core::service::asr_cache::AsrCache;
@@ -567,6 +567,24 @@ fn token_stats() -> Value {
     token_stats_value_at(&token_stats_path())
 }
 
+/// Adds one provider response to the token statistics file, like the C++ app.
+fn record_token_usage_at(path: &Path, usage: &LlmUsage) -> Result<(), String> {
+    let current = token_stats_value_at(path);
+    let number = |key: &str| current.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let document = serde_json::json!({
+        "requests": number("requests") + 1,
+        "promptTokens": number("promptTokens") + usage.prompt_tokens.round() as u64,
+        "completionTokens": number("completionTokens") + usage.completion_tokens.round() as u64,
+        "totalTokens": number("totalTokens") + usage.total_tokens.round() as u64,
+        "cacheHitTokens": number("cacheHitTokens") + usage.cache_hit_tokens.round() as u64,
+    });
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(&document).map_err(|error| error.to_string())?;
+    std::fs::write(path, text).map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 fn token_stats_reset() -> Result<(), String> {
     let path = token_stats_path();
@@ -946,6 +964,9 @@ async fn chat(messages: Vec<Value>) -> Result<Value, String> {
             execute_tool(name, arguments, &store, &history)
         })
         .await?;
+    if let Some(usage) = &reply.usage {
+        let _ = record_token_usage_at(&token_stats_path(), usage);
+    }
     Ok(serde_json::json!({
         "text": reply.text,
         "configUpdated": reply.config_updated,
@@ -1037,6 +1058,9 @@ async fn assistant_ask(
             let _ = handle.emit("assistant-delta", delta);
         })
         .await?;
+    if let Some(usage) = &reply.usage {
+        let _ = record_token_usage_at(&token_stats_path(), usage);
+    }
     let _ = app.emit("assistant-done", ());
     Ok(serde_json::json!({
         "text": reply.text,
@@ -1491,6 +1515,20 @@ mod tests {
         assert_eq!(stats["promptTokens"], 120);
         assert_eq!(stats["totalTokens"], 165);
         assert_eq!(stats["cacheHitTokens"], 80);
+        let usage = zenny_core::llm::LlmUsage {
+            prompt_tokens: 10.0,
+            cache_hit_tokens: 4.0,
+            cache_miss_tokens: 6.0,
+            completion_tokens: 5.0,
+            total_tokens: 15.0,
+        };
+        super::record_token_usage_at(&path, &usage).unwrap();
+        let stats = super::token_stats_value_at(&path);
+        assert_eq!(stats["requests"], 4);
+        assert_eq!(stats["promptTokens"], 130);
+        assert_eq!(stats["completionTokens"], 50);
+        assert_eq!(stats["totalTokens"], 180);
+        assert_eq!(stats["cacheHitTokens"], 84);
     }
 
     #[test]

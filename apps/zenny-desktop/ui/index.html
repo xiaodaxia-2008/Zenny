@@ -339,6 +339,15 @@
         white-space: pre-wrap;
         word-break: break-word;
       }
+      .bubble .role {
+        font-size: 11px;
+        opacity: 0.7;
+        margin-bottom: 4px;
+      }
+      .bubble.thinking {
+        opacity: 0.7;
+        font-style: italic;
+      }
       .bubble.user {
         align-self: flex-end;
         background: #2f4a6b;
@@ -1611,9 +1620,17 @@
         chatEmpty.hidden = true;
         const bubble = document.createElement("div");
         bubble.className = `bubble ${role}`;
-        bubble.textContent = text;
+        const label = document.createElement("div");
+        label.className = "role";
+        label.textContent =
+          role === "user" ? "You" : role === "error" ? "System" : "Zenny";
+        const body = document.createElement("div");
+        body.className = "body";
+        body.textContent = text;
+        bubble.append(label, body);
         chatLog.append(bubble);
         chatLog.scrollTop = chatLog.scrollHeight;
+        return bubble;
       }
 
       async function sendChat() {
@@ -1621,20 +1638,32 @@
         if (!text) {
           return;
         }
+        const sendButton = document.getElementById("chat-send");
+        const resetButton = document.getElementById("chat-reset");
         chatInput.value = "";
         conversation.push({ role: "user", content: text });
         renderMessage("user", text);
-        setStatus(chatStatus, "Thinking…");
+        const thinking = renderMessage("assistant", "Thinking…");
+        thinking.classList.add("thinking");
+        sendButton.disabled = true;
+        resetButton.disabled = true;
+        sendButton.textContent = "Sending…";
+        setStatus(chatStatus, "");
         try {
           const reply = await invoke("chat", { messages: conversation });
           conversation.push({ role: "assistant", content: reply.text });
+          thinking.remove();
           renderMessage("assistant", reply.text);
-          setStatus(chatStatus, "");
         } catch (error) {
           conversation.pop();
           chatInput.value = text;
+          thinking.remove();
           renderMessage("error", String(error));
           setStatus(chatStatus, String(error), true);
+        } finally {
+          sendButton.disabled = false;
+          resetButton.disabled = false;
+          sendButton.textContent = "Send";
         }
       }
 

@@ -170,6 +170,7 @@ impl LlmClient {
         let mut payload = json!({
             "model": config.model,
             "stream": true,
+            "stream_options": {"include_usage": true},
             "messages": prepare_chat(config, messages)?,
         });
         if config.managed_local_service {
@@ -180,6 +181,7 @@ impl LlmClient {
             .await?;
         let mut buffer = String::new();
         let mut text = String::new();
+        let mut usage: Option<LlmUsage> = None;
         'outer: while let Some(chunk) = response
             .chunk()
             .await
@@ -198,6 +200,9 @@ impl LlmClient {
                 let Ok(value) = serde_json::from_str::<Value>(data) else {
                     continue;
                 };
+                if let Some(current) = usage_from_document(&value) {
+                    usage.get_or_insert_with(LlmUsage::default).merge(&current);
+                }
                 if let Some(delta) = value
                     .pointer("/choices/0/delta/content")
                     .and_then(Value::as_str)
@@ -211,7 +216,7 @@ impl LlmClient {
         Ok(ChatResult {
             text: text.trim().to_owned(),
             config_updated: false,
-            usage: None,
+            usage,
         })
     }
 
@@ -619,6 +624,7 @@ mod tests {
                     [("content-type", "text/event-stream")],
                     "data: {\"choices\":[{\"delta\":{\"content\":\"hel\"}}]}\n\n\
                      data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n\
+                     data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"total_tokens\":10,\"prompt_cache_hit_tokens\":2}}\n\n\
                      data: [DONE]\n\n",
                 )
             }),
@@ -644,6 +650,11 @@ mod tests {
             .unwrap();
         assert_eq!(deltas, ["hel", "lo"]);
         assert_eq!(result.text, "hello");
+        let usage = result.usage.unwrap();
+        assert_eq!(usage.prompt_tokens, 7.0);
+        assert_eq!(usage.completion_tokens, 3.0);
+        assert_eq!(usage.total_tokens, 10.0);
+        assert_eq!(usage.cache_hit_tokens, 2.0);
     }
 
     #[tokio::test]

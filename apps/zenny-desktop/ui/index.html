@@ -368,10 +368,8 @@
         margin-top: 0.75rem;
         align-items: flex-end;
       }
-      .composer textarea {
+      .composer input {
         flex: 1;
-        min-height: 2.6rem;
-        max-height: 8rem;
       }
       .hint {
         color: var(--muted);
@@ -769,8 +767,24 @@
         <div class="card">
           <h3>AI / LLM Configuration</h3>
           <div class="setting-row">
-            <span class="setting-label">Provider ID</span>
-            <input name="llmProviderId" type="text" />
+            <span class="setting-label">Provider</span>
+            <select id="provider-select"></select>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">API Endpoint</span>
+            <input id="provider-endpoint" type="text" placeholder="https://api.deepseek.com/v1/chat/completions" />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">API Key</span>
+            <input id="provider-key" type="password" autocomplete="off" placeholder="Enter API Key" />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Model Name</span>
+            <span class="row-fill">
+              <input id="provider-model" type="text" list="model-options" placeholder="e.g. deepseek-chat" />
+              <datalist id="model-options"></datalist>
+              <button class="ghost" id="fetch-models" type="button">Fetch Models</button>
+            </span>
           </div>
           <div class="setting-row">
             <span class="setting-label">System Prompt</span>
@@ -786,27 +800,6 @@
             <span class="setting-label">Token Usage</span>
             <span class="status" id="token-stats"></span>
             <button class="ghost" id="reset-token-stats" type="button">Reset Stats</button>
-          </div>
-        </div>
-        <div class="card">
-          <h3>Providers</h3>
-          <div class="grid">
-            <label>Provider
-              <select id="provider-select"></select>
-            </label>
-            <label>Endpoint
-              <input id="provider-endpoint" type="text" />
-            </label>
-            <label>Model
-              <span class="row-fill">
-                <input id="provider-model" type="text" list="model-options" />
-                <datalist id="model-options"></datalist>
-                <button class="ghost" id="fetch-models" type="button">Fetch Models</button>
-              </span>
-            </label>
-            <label>API key (empty keeps the current one)
-              <input id="provider-key" type="password" autocomplete="off" />
-            </label>
           </div>
           <div class="actions">
             <button class="primary" id="provider-save" type="button">Save</button>
@@ -866,11 +859,11 @@
           Start a conversation. Replies come from the configured LLM provider.
         </div>
         <div class="composer">
-          <textarea
+          <input
             id="chat-input"
             maxlength="100"
             placeholder="Type a message (max 100 chars), Enter to send"
-          ></textarea>
+          />
           <button class="primary" id="chat-send" type="button">Send</button>
         </div>
         <div class="hint" id="chat-status"></div>
@@ -880,7 +873,7 @@
       const invoke = window.__TAURI__.core.invoke;
 
       const textFields = [
-        "triggerHotkey", "revisionHotkey", "ttsEdgeVoice", "llmProviderId",
+        "triggerHotkey", "revisionHotkey", "ttsEdgeVoice",
         "llmSystemPrompt", "llmUserPrompt", "wakeWord", "voiceStopAsrKeyword",
         "voiceStopLlmKeyword", "voiceStopOcrLlmKeyword", "voiceSendKeyword",
       ];

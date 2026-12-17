@@ -51,6 +51,38 @@
         background: var(--panel);
         border-color: var(--border);
       }
+      body {
+        display: grid;
+        grid-template-columns: 210px 1fr;
+        grid-template-rows: auto 1fr;
+        height: 100vh;
+      }
+      header {
+        grid-column: 1 / -1;
+      }
+      .sidebar {
+        flex-direction: column;
+        align-items: stretch;
+        border-right: 1px solid var(--border);
+        padding: 4px 14px 16px;
+        overflow-y: auto;
+      }
+      .sidebar button {
+        text-align: left;
+      }
+      .brand {
+        font-size: 20px;
+        padding: 6px;
+      }
+      .subnav {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding-left: 16px;
+        border-top: 1px solid var(--border);
+        margin-top: 6px;
+        padding-top: 6px;
+      }
       main {
         padding: 1.25rem;
         max-width: 900px;
@@ -338,18 +370,21 @@
   <body>
     <header>
       <h1>Zenny</h1>
-      <nav class="tabs">
-        <button id="tab-chat" type="button">🤖 Chat</button>
-        <button id="tab-history" type="button">🕒 History</button>
-        <button id="tab-diagnostics" type="button">📝 Log</button>
-        <button id="tab-settings" class="active" type="button">⚙️ Settings</button>
+    </header>
+    <nav class="tabs sidebar">
+      <div class="brand">Zenny</div>
+      <button id="tab-chat" type="button">🤖 Chat</button>
+      <button id="tab-history" type="button">🕒 History</button>
+      <button id="tab-diagnostics" type="button">📝 Log</button>
+      <button id="tab-settings" class="active" type="button">⚙️ Settings ▸</button>
+      <div class="subnav">
         <button id="tab-record" type="button">Record</button>
         <button id="tab-models" type="button">Models</button>
         <button id="tab-service" type="button">Service</button>
         <button id="tab-providers" type="button">Providers</button>
         <button id="tab-rules" type="button">Rules</button>
-      </nav>
-    </header>
+      </div>
+    </nav>
     <div class="onboarding" id="onboarding" hidden>
       <div class="onboarding-card">
         <h2>Welcome to Zenny</h2>

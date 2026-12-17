@@ -714,7 +714,22 @@
           </div>
           <div class="setting-row">
             <span class="setting-label">Edge TTS Voice</span>
-            <input name="ttsEdgeVoice" type="text" placeholder="e.g. zh-CN-XiaoxiaoNeural" />
+            <input name="ttsEdgeVoice" type="text" list="edge-voice-options" placeholder="e.g. zh-CN-XiaoxiaoNeural" />
+            <datalist id="edge-voice-options">
+              <option value="zh-CN-XiaoxiaoNeural"></option>
+              <option value="zh-CN-YunxiNeural"></option>
+              <option value="zh-CN-YunjianNeural"></option>
+              <option value="zh-CN-XiaoyiNeural"></option>
+              <option value="zh-CN-YunyangNeural"></option>
+              <option value="zh-CN-liaoning-XiaobeiNeural"></option>
+              <option value="zh-CN-shaanxi-XiaoniNeural"></option>
+              <option value="zh-TW-HsiaoChenNeural"></option>
+              <option value="zh-HK-HiuMaanNeural"></option>
+              <option value="en-US-JennyNeural"></option>
+              <option value="en-US-GuyNeural"></option>
+              <option value="en-US-AriaNeural"></option>
+              <option value="ja-JP-NanamiNeural"></option>
+            </datalist>
           </div>
           <div class="setting-row">
             <span class="setting-label">MeloTTS Local Model</span>
@@ -1539,24 +1554,52 @@
         }
       }
 
+      function installTargetLabel(id) {
+        if (id === "melo") {
+          return document.getElementById("melo-model-status");
+        }
+        if (id === "wake") {
+          return document.getElementById("wake-model-status");
+        }
+        const asrIds = [...document.querySelectorAll("#asr-provider-select option")].map(
+          (option) => option.value,
+        );
+        return asrIds.includes(id) ? document.getElementById("asr-install-status") : null;
+      }
+
       async function refreshInstall() {
         try {
           const status = await invoke("install_status");
+          const target = installTargetLabel(status.id);
           if (!status.running) {
-            installStatus.textContent = status.phase
-              ? `${status.id}: ${status.phase} ${status.error}`
-              : "";
+            installStatus.textContent = "";
             if (installTimer) {
               clearInterval(installTimer);
               installTimer = null;
-              loadModels();
+              if (!status.error) {
+                await loadModels();
+              }
+            }
+            if (target) {
+              target.textContent = status.error
+                ? `Download failed: ${status.error}`
+                : "Installed";
             }
             return;
           }
           const percent = status.total
             ? Math.floor((status.received / status.total) * 100)
             : 0;
-          installStatus.textContent = `${status.id}: ${status.phase} ${percent}%`;
+          const receivedMb = Math.floor(status.received / (1024 * 1024));
+          const totalMb = Math.floor(status.total / (1024 * 1024));
+          const text =
+            status.phase === "extracting"
+              ? "Extracting..."
+              : `Downloading ${percent}% (${receivedMb}/${totalMb} MB)`;
+          installStatus.textContent = `${status.id}: ${text}`;
+          if (target) {
+            target.textContent = text;
+          }
         } catch (error) {
           installStatus.textContent = String(error);
         }
@@ -1574,38 +1617,6 @@
         .getElementById("install-cancel")
         .addEventListener("click", () => invoke("install_cancel"));
 
-      let extraInstallTimer = null;
-      async function refreshExtraInstall() {
-        const wake = document.getElementById("wake-model-status");
-        const melo = document.getElementById("melo-model-status");
-        try {
-          const status = await invoke("install_status");
-          if (status.running) {
-            const percent = status.total
-              ? Math.floor((status.received / status.total) * 100)
-              : 0;
-            const text = `${status.id}: ${status.phase} ${percent}%`;
-            if (status.id === "wake") wake.textContent = text;
-            if (status.id === "melo") melo.textContent = text;
-            return;
-          }
-          if (extraInstallTimer) {
-            clearInterval(extraInstallTimer);
-            extraInstallTimer = null;
-          }
-          const target = status.id === "wake" ? wake : melo;
-          target.textContent = status.error ? String(status.error) : "Installed";
-        } catch (error) {
-          wake.textContent = String(error);
-        }
-      }
-      function watchExtraInstall() {
-        if (!extraInstallTimer) {
-          extraInstallTimer = setInterval(refreshExtraInstall, 500);
-        }
-        refreshExtraInstall();
-      }
-
       document.getElementById("download-asr").addEventListener("click", async () => {
         try {
           await invoke("install_model_command", {
@@ -1619,7 +1630,7 @@
       document.getElementById("download-melo").addEventListener("click", async () => {
         try {
           await invoke("install_model_command", { id: "melo" });
-          watchExtraInstall();
+          watchInstall();
         } catch (error) {
           document.getElementById("melo-model-status").textContent = String(error);
         }
@@ -1627,7 +1638,7 @@
       document.getElementById("download-wake").addEventListener("click", async () => {
         try {
           await invoke("install_model_command", { id: "wake" });
-          watchExtraInstall();
+          watchInstall();
         } catch (error) {
           document.getElementById("wake-model-status").textContent = String(error);
         }

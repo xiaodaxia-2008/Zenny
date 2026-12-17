@@ -6,6 +6,7 @@
 #include <d2d1.h>
 #include <d2d1helper.h>
 #include <dwrite.h>
+#include <imm.h>
 #include <windows.h>
 #include <windowsx.h>
 #include <wrl/client.h>
@@ -35,7 +36,53 @@ constexpr UINT kMsgShow = WM_APP + 20;
 constexpr UINT kMsgCancel = WM_APP + 21;
 constexpr UINT kMsgOcrDone = WM_APP + 22;
 constexpr UINT_PTR kTimerStatus = 10;
+constexpr UINT_PTR kTimerCaret = 11;
 constexpr wchar_t kClassName[] = L"ZennyScreenshotOverlayClass";
+
+D2D1_RECT_F normalizeRect(float x1, float y1, float x2, float y2)
+{
+    return D2D1::RectF(std::min(x1, x2), std::min(y1, y2), std::max(x1, x2),
+                       std::max(y1, y2));
+}
+
+float pointSegmentDistance(float px, float py, float x1, float y1, float x2,
+                           float y2)
+{
+    const float dx = x2 - x1;
+    const float dy = y2 - y1;
+    const float lengthSquared = dx * dx + dy * dy;
+    float t = 0.0f;
+    if (lengthSquared > 0.0001f) {
+        t = std::clamp(((px - x1) * dx + (py - y1) * dy) / lengthSquared, 0.0f,
+                       1.0f);
+    }
+    const float cx = x1 + t * dx;
+    const float cy = y1 + t * dy;
+    return std::hypot(px - cx, py - cy);
+}
+
+const std::vector<D2D1_COLOR_F> &paletteColors()
+{
+    static const std::vector<D2D1_COLOR_F> colors = {
+        D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f),
+        D2D1::ColorF(1.0f, 0.58f, 0.0f, 1.0f),
+        D2D1::ColorF(1.0f, 0.84f, 0.0f, 1.0f),
+        D2D1::ColorF(0.20f, 0.80f, 0.35f, 1.0f),
+        D2D1::ColorF(0.10f, 0.75f, 0.80f, 1.0f),
+        D2D1::ColorF(0.15f, 0.45f, 1.0f, 1.0f),
+        D2D1::ColorF(0.65f, 0.35f, 0.95f, 1.0f),
+        D2D1::ColorF(1.0f, 0.40f, 0.70f, 1.0f),
+        D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f),
+        D2D1::ColorF(0.05f, 0.05f, 0.05f, 1.0f),
+    };
+    return colors;
+}
+
+struct PaletteSwatch
+{
+    D2D1_RECT_F rect{};
+    D2D1_COLOR_F color{};
+};
 
 std::wstring utf8ToWide(std::string_view text)
 {
@@ -70,12 +117,6 @@ std::string wideToUtf8(std::wstring_view text)
     return result;
 }
 
-D2D1_RECT_F normalizeRect(float x1, float y1, float x2, float y2)
-{
-    return D2D1::RectF(std::min(x1, x2), std::min(y1, y2), std::max(x1, x2),
-                       std::max(y1, y2));
-}
-
 D2D1_RECT_F clampRect(const D2D1_RECT_F &rect, float width, float height)
 {
     const float left = std::clamp(rect.left, 0.0f, width);
@@ -101,6 +142,7 @@ struct Annotation
     float y2 = 0;
     std::string text;
     float fontSize = 20.0f;
+    D2D1_COLOR_F color = D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f);
 };
 
 struct ToolButton
@@ -235,6 +277,7 @@ private:
         MoveSelection,
         ResizeSelection,
         Annotate,
+        MoveAnnotation,
         OcrSelect,
     };
 
@@ -244,7 +287,9 @@ private:
         Rectangle,
         Arrow,
         Text,
+        Color,
         Undo,
+        Delete,
         Ocr,
         AskAi,
         Copy,
@@ -284,6 +329,18 @@ private:
                 self->cancelTextEdit();
                 return 0;
             }
+        }
+        if (self &&
+            (msg == WM_IME_COMPOSITION || msg == WM_IME_STARTCOMPOSITION ||
+             msg == WM_IME_ENDCOMPOSITION || msg == WM_IME_CHAR))
+        {
+            const LRESULT result =
+                self->m_editPreviousProc
+                    ? CallWindowProcW(self->m_editPreviousProc, hwnd, msg,
+                                      wParam, lParam)
+                    : DefWindowProcW(hwnd, msg, wParam, lParam);
+            InvalidateRect(GetParent(hwnd), nullptr, FALSE);
+            return result;
         }
         if (self && self->m_editPreviousProc) {
             return CallWindowProcW(self->m_editPreviousProc, hwnd, msg, wParam,
@@ -456,6 +513,12 @@ private:
         m_hasSelection = false;
         m_selection = {};
         m_annotations.clear();
+        m_selectedAnnotation = -1;
+        m_movingAnnotation = -1;
+        m_annotationColor = D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f);
+        m_paletteOpen = false;
+        m_palette.clear();
+        m_paletteRect = {};
         m_buttons.clear();
         m_tool = ButtonId::Select;
         m_dragMode = DragMode::None;
@@ -563,6 +626,9 @@ private:
     void clearSelectionContent()
     {
         m_annotations.clear();
+        m_selectedAnnotation = -1;
+        m_movingAnnotation = -1;
+        m_paletteOpen = false;
         clearOcrState();
         clearStatus();
     }
@@ -675,8 +741,7 @@ private:
         if (!target || !brush || !dwrite) {
             return;
         }
-        const D2D1_COLOR_F accent = D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f);
-        brush->SetColor(accent);
+        brush->SetColor(annotation.color);
         if (annotation.kind == Annotation::Kind::Rectangle) {
             const D2D1_RECT_F rect = normalizeRect(
                 annotation.x1 + offset.x, annotation.y1 + offset.y,
@@ -725,13 +790,93 @@ private:
         }
         const D2D1_POINT_2F origin =
             D2D1::Point2F(annotation.x1 + offset.x, annotation.y1 + offset.y);
-        brush->SetColor(D2D1::ColorF(0, 0, 0, 0.85f));
-        target->DrawTextLayout(D2D1::Point2F(origin.x + 2.0f, origin.y + 2.0f),
-                               layout.Get(), brush,
-                               D2D1_DRAW_TEXT_OPTIONS_CLIP);
-        brush->SetColor(D2D1::ColorF(1, 1, 1, 1));
+        brush->SetColor(annotation.color);
         target->DrawTextLayout(origin, layout.Get(), brush,
                                D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    float annotationTextWidth(const Annotation &annotation)
+    {
+        const std::wstring text = utf8ToWide(annotation.text);
+        if (text.empty()) {
+            return 0.0f;
+        }
+        auto format = createFormat(annotation.fontSize);
+        if (!format) {
+            return 0.0f;
+        }
+        return measureText(format.Get(), text);
+    }
+
+    D2D1_RECT_F annotationBounds(const Annotation &annotation)
+    {
+        if (annotation.kind != Annotation::Kind::Text) {
+            return normalizeRect(annotation.x1, annotation.y1, annotation.x2,
+                                 annotation.y2);
+        }
+        const float width = std::max(annotationTextWidth(annotation),
+                                     annotation.fontSize * 0.6f);
+        return D2D1::RectF(annotation.x1, annotation.y1, annotation.x1 + width,
+                           annotation.y1 + annotation.fontSize * 1.35f);
+    }
+
+    int hitAnnotation(float x, float y)
+    {
+        for (int i = static_cast<int>(m_annotations.size()) - 1; i >= 0; --i) {
+            const auto &annotation = m_annotations[static_cast<std::size_t>(i)];
+            if (annotation.kind == Annotation::Kind::Arrow) {
+                if (pointSegmentDistance(x, y, annotation.x1, annotation.y1,
+                                         annotation.x2, annotation.y2) <= 9.0f)
+                {
+                    return i;
+                }
+                continue;
+            }
+            const D2D1_RECT_F bounds = annotationBounds(annotation);
+            const float margin =
+                annotation.kind == Annotation::Kind::Text ? 4.0f : 7.0f;
+            if (x >= bounds.left - margin && x <= bounds.right + margin &&
+                y >= bounds.top - margin && y <= bounds.bottom + margin)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    void pickPaletteColor(int index)
+    {
+        if (index < 0 || index >= static_cast<int>(m_palette.size())) {
+            m_paletteOpen = false;
+            return;
+        }
+        m_annotationColor = m_palette[static_cast<std::size_t>(index)].color;
+        if (m_selectedAnnotation >= 0 &&
+            m_selectedAnnotation < static_cast<int>(m_annotations.size()))
+        {
+            m_annotations[static_cast<std::size_t>(m_selectedAnnotation)]
+                .color = m_annotationColor;
+        }
+        m_paletteOpen = false;
+        if (m_hwnd) {
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+        }
+    }
+
+    void deleteSelectedAnnotation()
+    {
+        if (m_selectedAnnotation < 0 ||
+            m_selectedAnnotation >= static_cast<int>(m_annotations.size()))
+        {
+            m_selectedAnnotation = -1;
+            return;
+        }
+        m_annotations.erase(m_annotations.begin() + m_selectedAnnotation);
+        m_selectedAnnotation = -1;
+        clearOcrViewsOnly();
+        if (m_hwnd) {
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+        }
     }
 
     // ---- toolbar ----
@@ -756,7 +901,9 @@ private:
             {ButtonId::Rectangle, L"矩形", L"Rect"},
             {ButtonId::Arrow, L"箭头", L"Arrow"},
             {ButtonId::Text, L"文字", L"Text"},
+            {ButtonId::Color, L"颜色", L"Color"},
             {ButtonId::Undo, L"撤销", L"Undo"},
+            {ButtonId::Delete, L"删除", L"Delete"},
             {ButtonId::Ocr,
              m_ocrActive ? L"复制文字" : (m_ocrBusy ? L"识别中..." : L"OCR"),
              m_ocrActive ? L"Copy Text" : (m_ocrBusy ? L"OCR..." : L"OCR")},
@@ -773,8 +920,11 @@ private:
         widths.reserve(defs.size());
         for (const auto &def : defs) {
             const std::wstring label = isChinese() ? def.zh : def.en;
-            const float width = std::max(
+            float width = std::max(
                 38.0f, std::ceil(measureText(m_uiFormat.Get(), label)) + 18.0f);
+            if (def.id == ButtonId::Color) {
+                width += 14.0f;
+            }
             widths.push_back(width);
             total += width + gap;
         }
@@ -803,10 +953,64 @@ private:
             button.active =
                 (static_cast<int>(m_tool) == button.id &&
                  button.id <= static_cast<int>(ButtonId::Text)) ||
+                (button.id == static_cast<int>(ButtonId::Color) &&
+                 m_paletteOpen) ||
                 (button.id == static_cast<int>(ButtonId::Ocr) && m_ocrActive);
             m_buttons.push_back(std::move(button));
             x += widths[i] + gap;
         }
+
+        m_palette.clear();
+        m_paletteRect = {};
+        if (m_paletteOpen) {
+            const auto &colors = paletteColors();
+            constexpr float swatch = 24.0f;
+            constexpr float swatchGap = 6.0f;
+            constexpr float palettePadding = 8.0f;
+            const float paletteWidth =
+                static_cast<float>(colors.size()) * swatch +
+                static_cast<float>(colors.size() - 1) * swatchGap +
+                palettePadding * 2.0f;
+            const float paletteHeight = swatch + palettePadding * 2.0f;
+            float paletteX =
+                std::clamp(m_toolbarRect.left, 4.0f,
+                           std::max(4.0f, screenWidth - paletteWidth - 4.0f));
+            float paletteY = barY - paletteHeight - 6.0f;
+            if (paletteY < 4.0f) {
+                paletteY = std::min(screenHeight - paletteHeight - 4.0f,
+                                    barY + barHeight + 6.0f);
+            }
+            m_paletteRect =
+                D2D1::RectF(paletteX, paletteY, paletteX + paletteWidth,
+                            paletteY + paletteHeight);
+            for (std::size_t i = 0; i < colors.size(); ++i) {
+                const float sx = paletteX + palettePadding +
+                                 static_cast<float>(i) * (swatch + swatchGap);
+                const float sy = paletteY + palettePadding;
+                m_palette.push_back(
+                    {D2D1::RectF(sx, sy, sx + swatch, sy + swatch), colors[i]});
+            }
+        }
+    }
+
+    int hitPalette(float x, float y) const
+    {
+        for (std::size_t i = 0; i < m_palette.size(); ++i) {
+            const auto &rect = m_palette[i].rect;
+            if (x >= rect.left && x <= rect.right && y >= rect.top &&
+                y <= rect.bottom)
+            {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    bool pointInPalette(float x, float y) const
+    {
+        return m_paletteOpen && x >= m_paletteRect.left &&
+               x <= m_paletteRect.right && y >= m_paletteRect.top &&
+               y <= m_paletteRect.bottom;
     }
 
     int hitButton(float x, float y) const
@@ -894,9 +1098,14 @@ private:
             -20, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
             DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei UI");
+        // A layered popup EDIT owns the keyboard/IME input while staying
+        // invisible; the overlay paints the editable text and its border.
+        POINT screenPoint{left, top};
+        ClientToScreen(m_hwnd, &screenPoint);
         m_editHwnd = CreateWindowExW(
-            0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, left, top,
-            width, height, m_hwnd, reinterpret_cast<HMENU>(1),
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT, L"EDIT", L"",
+            WS_POPUP | WS_VISIBLE | ES_AUTOHSCROLL, screenPoint.x,
+            screenPoint.y, width, height, m_hwnd, nullptr,
             GetModuleHandleW(nullptr), nullptr);
         if (!m_editHwnd) {
             if (m_editFont) {
@@ -911,11 +1120,54 @@ private:
             SendMessageW(m_editHwnd, WM_SETFONT,
                          reinterpret_cast<WPARAM>(m_editFont), TRUE);
         }
+        SetLayeredWindowAttributes(m_editHwnd, 0, 0, LWA_ALPHA);
         m_editPreviousProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
             m_editHwnd, GWLP_WNDPROC,
             reinterpret_cast<LONG_PTR>(&Win32ScreenshotOverlay::editProc)));
+        m_editRect = D2D1::RectF(
+            static_cast<float>(left), static_cast<float>(top),
+            static_cast<float>(left + width), static_cast<float>(top + height));
+        m_editColor = m_annotationColor;
+        m_editCaretVisible = true;
+        m_selectedAnnotation = -1;
+        SetTimer(m_hwnd, kTimerCaret, 500, nullptr);
         SetFocus(m_editHwnd);
         InvalidateRect(m_hwnd, nullptr, FALSE);
+    }
+
+    std::wstring currentEditText() const
+    {
+        if (!m_editHwnd) {
+            return {};
+        }
+        const int length = GetWindowTextLengthW(m_editHwnd);
+        if (length <= 0) {
+            return {};
+        }
+        std::wstring text(static_cast<std::size_t>(length), L'\0');
+        GetWindowTextW(m_editHwnd, text.data(), length + 1);
+        return text;
+    }
+
+    std::wstring currentEditComposition() const
+    {
+        if (!m_editHwnd) {
+            return {};
+        }
+        HIMC context = ImmGetContext(m_editHwnd);
+        if (!context) {
+            return {};
+        }
+        std::wstring result;
+        const LONG bytes =
+            ImmGetCompositionStringW(context, GCS_COMPSTR, nullptr, 0);
+        if (bytes > 0) {
+            result.resize(static_cast<std::size_t>(bytes / sizeof(wchar_t)));
+            ImmGetCompositionStringW(context, GCS_COMPSTR, result.data(),
+                                     static_cast<DWORD>(bytes));
+        }
+        ImmReleaseContext(m_editHwnd, context);
+        return result;
     }
 
     void commitTextEdit()
@@ -923,24 +1175,23 @@ private:
         if (!m_editHwnd) {
             return;
         }
-        const int length = GetWindowTextLengthW(m_editHwnd);
-        std::wstring text(static_cast<std::size_t>(std::max(0, length)), L'\0');
-        if (length > 0) {
-            GetWindowTextW(m_editHwnd, text.data(), length + 1);
-        }
+        const std::wstring raw = currentEditText();
         const float x = m_editX;
         const float y = m_editY;
+        const D2D1_COLOR_F color = m_editColor;
         destroyTextEdit(false);
-        const auto first = text.find_first_not_of(L" \t\r\n");
+        const auto first = raw.find_first_not_of(L" \t\r\n");
         if (first != std::wstring::npos) {
-            const auto last = text.find_last_not_of(L" \t\r\n");
+            const auto last = raw.find_last_not_of(L" \t\r\n");
             Annotation annotation;
             annotation.kind = Annotation::Kind::Text;
             annotation.x1 = x;
             annotation.y1 = y;
-            annotation.text = wideToUtf8(text.substr(first, last - first + 1));
+            annotation.text = wideToUtf8(raw.substr(first, last - first + 1));
             annotation.fontSize = 20.0f;
+            annotation.color = color;
             m_annotations.push_back(std::move(annotation));
+            m_selectedAnnotation = static_cast<int>(m_annotations.size()) - 1;
         }
         if (m_hwnd) {
             SetFocus(m_hwnd);
@@ -959,6 +1210,9 @@ private:
 
     void destroyTextEdit(bool)
     {
+        if (m_hwnd) {
+            KillTimer(m_hwnd, kTimerCaret);
+        }
         if (m_editHwnd) {
             HWND edit = m_editHwnd;
             m_editHwnd = nullptr;
@@ -969,6 +1223,7 @@ private:
             DeleteObject(m_editFont);
             m_editFont = nullptr;
         }
+        m_editRect = {};
     }
 
     // ---- OCR ----
@@ -1328,27 +1583,43 @@ private:
         switch (static_cast<ButtonId>(id)) {
         case ButtonId::Select:
             m_tool = ButtonId::Select;
+            m_paletteOpen = false;
             if (m_ocrActive) {
                 clearOcrViewsOnly();
             }
             break;
         case ButtonId::Rectangle:
             m_tool = ButtonId::Rectangle;
+            m_paletteOpen = false;
             clearOcrViewsOnly();
             break;
         case ButtonId::Arrow:
             m_tool = ButtonId::Arrow;
+            m_paletteOpen = false;
             clearOcrViewsOnly();
             break;
         case ButtonId::Text:
             m_tool = ButtonId::Text;
+            m_paletteOpen = false;
             clearOcrViewsOnly();
+            break;
+        case ButtonId::Color:
+            m_paletteOpen = !m_paletteOpen;
             break;
         case ButtonId::Undo:
             if (!m_annotations.empty()) {
                 m_annotations.pop_back();
+                if (m_selectedAnnotation >=
+                    static_cast<int>(m_annotations.size()))
+                {
+                    m_selectedAnnotation =
+                        static_cast<int>(m_annotations.size()) - 1;
+                }
             }
             clearOcrViewsOnly();
+            break;
+        case ButtonId::Delete:
+            deleteSelectedAnnotation();
             break;
         case ButtonId::Ocr:
             if (m_ocrActive) {
@@ -1442,9 +1713,45 @@ private:
                 fillRoundedRect(button.rect, 5.0f,
                                 D2D1::ColorF(0.3f, 0.3f, 0.33f, 0.95f));
             }
-            drawTextLine(m_uiFormat.Get(), button.label, button.rect,
-                         D2D1::ColorF(1, 1, 1, 1),
-                         DWRITE_TEXT_ALIGNMENT_CENTER);
+            if (button.id == static_cast<int>(ButtonId::Color)) {
+                const D2D1_POINT_2F center = D2D1::Point2F(
+                    button.rect.left + 13.0f,
+                    (button.rect.top + button.rect.bottom) / 2.0f);
+                m_brush->SetColor(m_annotationColor);
+                m_renderTarget->FillEllipse(D2D1::Ellipse(center, 6.0f, 6.0f),
+                                            m_brush.Get());
+                m_brush->SetColor(D2D1::ColorF(1, 1, 1, 0.85f));
+                m_renderTarget->DrawEllipse(D2D1::Ellipse(center, 6.0f, 6.0f),
+                                            m_brush.Get(), 1.0f);
+                D2D1_RECT_F labelRect = button.rect;
+                labelRect.left += 12.0f;
+                drawTextLine(m_uiFormat.Get(), button.label, labelRect,
+                             D2D1::ColorF(1, 1, 1, 1),
+                             DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
+            else {
+                drawTextLine(m_uiFormat.Get(), button.label, button.rect,
+                             D2D1::ColorF(1, 1, 1, 1),
+                             DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
+        }
+        if (m_paletteOpen && !m_palette.empty()) {
+            fillRoundedRect(m_paletteRect, 8.0f,
+                            D2D1::ColorF(0.11f, 0.11f, 0.13f, 0.96f));
+            for (const auto &swatch : m_palette) {
+                m_brush->SetColor(swatch.color);
+                m_renderTarget->FillRoundedRectangle(
+                    D2D1::RoundedRect(swatch.rect, 4.0f, 4.0f), m_brush.Get());
+                const bool selected =
+                    std::abs(swatch.color.r - m_annotationColor.r) < 0.01f &&
+                    std::abs(swatch.color.g - m_annotationColor.g) < 0.01f &&
+                    std::abs(swatch.color.b - m_annotationColor.b) < 0.01f;
+                m_brush->SetColor(selected ? D2D1::ColorF(1, 1, 1, 1)
+                                           : D2D1::ColorF(1, 1, 1, 0.35f));
+                m_renderTarget->DrawRoundedRectangle(
+                    D2D1::RoundedRect(swatch.rect, 4.0f, 4.0f), m_brush.Get(),
+                    selected ? 2.0f : 1.0f);
+            }
         }
         if (!m_status.empty()) {
             const float width =
@@ -1517,6 +1824,93 @@ private:
         }
     }
 
+    void paintTextEdit()
+    {
+        if (!m_editHwnd || !m_dwrite || !m_brush || !m_renderTarget) {
+            return;
+        }
+        const D2D1_RECT_F box = m_editRect;
+        if (box.right <= box.left || box.bottom <= box.top) {
+            return;
+        }
+        m_brush->SetColor(
+            D2D1::ColorF(m_editColor.r, m_editColor.g, m_editColor.b, 0.95f));
+        m_renderTarget->DrawRectangle(box, m_brush.Get(), 1.0f);
+
+        const std::wstring text = currentEditText();
+        const std::wstring composition = currentEditComposition();
+        const std::wstring display = text + composition;
+        auto format = createFormat(20.0f);
+        if (!format) {
+            return;
+        }
+        ComPtr<IDWriteTextLayout> layout;
+        m_dwrite->CreateTextLayout(display.c_str(),
+                                   static_cast<UINT32>(display.size()),
+                                   format.Get(), 4096.0f, 60.0f, &layout);
+        if (!layout) {
+            return;
+        }
+        layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+
+        const DWORD selection =
+            static_cast<DWORD>(SendMessageW(m_editHwnd, EM_GETSEL, 0, 0));
+        const UINT32 selStart =
+            std::min<UINT32>(LOWORD(selection), text.size());
+        const UINT32 selEnd = std::min<UINT32>(HIWORD(selection), text.size());
+        if (selEnd > selStart) {
+            UINT32 count = 0;
+            layout->HitTestTextRange(selStart, selEnd - selStart, 0.0f, 0.0f,
+                                     nullptr, 0, &count);
+            if (count > 0) {
+                std::vector<DWRITE_HIT_TEST_METRICS> metrics(count);
+                UINT32 actual = 0;
+                layout->HitTestTextRange(selStart, selEnd - selStart, 0.0f,
+                                         0.0f, metrics.data(), count, &actual);
+                for (UINT32 i = 0; i < actual; ++i) {
+                    fillRect(D2D1::RectF(
+                                 m_editX + metrics[i].left,
+                                 m_editY + metrics[i].top,
+                                 m_editX + metrics[i].left + metrics[i].width,
+                                 m_editY + metrics[i].top + metrics[i].height),
+                             D2D1::ColorF(m_editColor.r, m_editColor.g,
+                                          m_editColor.b, 0.35f));
+                }
+            }
+        }
+
+        if (!display.empty()) {
+            m_brush->SetColor(m_editColor);
+            m_renderTarget->DrawTextLayout(D2D1::Point2F(m_editX, m_editY),
+                                           layout.Get(), m_brush.Get(),
+                                           D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (!composition.empty()) {
+                const float textWidth = measureText(format.Get(), text);
+                const float displayWidth = measureText(format.Get(), display);
+                m_brush->SetColor(m_editColor);
+                m_renderTarget->DrawLine(
+                    D2D1::Point2F(m_editX + textWidth, m_editY + 23.0f),
+                    D2D1::Point2F(m_editX + displayWidth, m_editY + 23.0f),
+                    m_brush.Get(), 1.0f);
+            }
+        }
+        if (selStart == selEnd && m_editCaretVisible) {
+            FLOAT caretX = 0.0f;
+            FLOAT caretY = 0.0f;
+            DWRITE_HIT_TEST_METRICS metrics{};
+            if (SUCCEEDED(layout->HitTestTextPosition(selStart, FALSE, &caretX,
+                                                      &caretY, &metrics)))
+            {
+                m_brush->SetColor(m_editColor);
+                m_renderTarget->DrawLine(
+                    D2D1::Point2F(m_editX + caretX, m_editY + 2.0f),
+                    D2D1::Point2F(m_editX + caretX, m_editY + 22.0f),
+                    m_brush.Get(), 1.5f);
+            }
+        }
+    }
+
     void paint(HDC hdc)
     {
         (void)hdc;
@@ -1558,6 +1952,18 @@ private:
                 drawAnnotation(m_renderTarget.Get(), m_brush.Get(),
                                m_dwrite.Get(), annotation, D2D1::Point2F(0, 0));
             }
+            if (m_selectedAnnotation >= 0 &&
+                m_selectedAnnotation < static_cast<int>(m_annotations.size()))
+            {
+                const D2D1_RECT_F bounds =
+                    annotationBounds(m_annotations[static_cast<std::size_t>(
+                        m_selectedAnnotation)]);
+                const D2D1_RECT_F outline =
+                    D2D1::RectF(bounds.left - 4.0f, bounds.top - 4.0f,
+                                bounds.right + 4.0f, bounds.bottom + 4.0f);
+                m_brush->SetColor(D2D1::ColorF(0.35f, 0.75f, 1.0f, 0.95f));
+                m_renderTarget->DrawRectangle(outline, m_brush.Get(), 1.5f);
+            }
             if (m_dragMode == DragMode::Annotate) {
                 Annotation preview;
                 preview.kind = m_tool == ButtonId::Rectangle
@@ -1567,15 +1973,12 @@ private:
                 preview.y1 = m_dragStart.y;
                 preview.x2 = m_dragCurrent.x;
                 preview.y2 = m_dragCurrent.y;
+                preview.color = m_annotationColor;
                 drawAnnotation(m_renderTarget.Get(), m_brush.Get(),
                                m_dwrite.Get(), preview, D2D1::Point2F(0, 0));
             }
-            if (m_dragMode == DragMode::OcrSelect && !m_ocrViews.empty()) {
-                paintOcrViews();
-            }
-            else {
-                paintOcrViews();
-            }
+            paintOcrViews();
+            paintTextEdit();
             m_renderTarget->PopAxisAlignedClip();
         }
 
@@ -1638,6 +2041,19 @@ private:
             ensureGraphics();
             layoutToolbar();
         }
+        if (m_paletteOpen) {
+            const int swatch = hitPalette(x, y);
+            if (swatch >= 0) {
+                pickPaletteColor(swatch);
+                return;
+            }
+            if (pointInPalette(x, y)) {
+                return;
+            }
+            if (hitButton(x, y) != static_cast<int>(ButtonId::Color)) {
+                m_paletteOpen = false;
+            }
+        }
         const int button = hitButton(x, y);
         if (button >= 0) {
             m_pressedButton = button;
@@ -1690,6 +2106,7 @@ private:
         switch (m_tool) {
         case ButtonId::Select: {
             const int handle = hitHandle(x, y);
+            const int annotation = handle < 0 ? hitAnnotation(x, y) : -1;
             if (handle >= 0) {
                 clearOcrViewsOnly();
                 m_resizeHandle = handle;
@@ -1697,8 +2114,19 @@ private:
                 m_dragMode = DragMode::ResizeSelection;
                 SetCapture(m_hwnd);
             }
+            else if (annotation >= 0) {
+                clearOcrViewsOnly();
+                m_selectedAnnotation = annotation;
+                m_movingAnnotation = annotation;
+                m_dragAnnotation =
+                    m_annotations[static_cast<std::size_t>(annotation)];
+                m_dragStart = D2D1::Point2F(x, y);
+                m_dragMode = DragMode::MoveAnnotation;
+                SetCapture(m_hwnd);
+            }
             else if (pointInSelection(x, y)) {
                 clearOcrViewsOnly();
+                m_selectedAnnotation = -1;
                 m_dragStartSelection = m_selection;
                 m_dragStart = D2D1::Point2F(x, y);
                 m_dragMode = DragMode::MoveSelection;
@@ -1716,6 +2144,7 @@ private:
         case ButtonId::Rectangle:
         case ButtonId::Arrow:
             if (pointInSelection(x, y)) {
+                m_selectedAnnotation = -1;
                 m_dragStart = D2D1::Point2F(x, y);
                 m_dragCurrent = m_dragStart;
                 m_dragMode = DragMode::Annotate;
@@ -1794,6 +2223,35 @@ private:
             m_dragCurrent = D2D1::Point2F(cx, cy);
             break;
         }
+        case DragMode::MoveAnnotation: {
+            if (m_movingAnnotation >= 0 &&
+                m_movingAnnotation < static_cast<int>(m_annotations.size()))
+            {
+                const float dx = x - m_dragStart.x;
+                const float dy = y - m_dragStart.y;
+                const D2D1_RECT_F bounds = annotationBounds(m_dragAnnotation);
+                float finalDx = dx;
+                float finalDy = dy;
+                const float minDx = m_selection.left - bounds.left;
+                const float maxDx = m_selection.right - bounds.right;
+                if (minDx <= maxDx) {
+                    finalDx = std::clamp(dx, minDx, maxDx);
+                }
+                const float minDy = m_selection.top - bounds.top;
+                const float maxDy = m_selection.bottom - bounds.bottom;
+                if (minDy <= maxDy) {
+                    finalDy = std::clamp(dy, minDy, maxDy);
+                }
+                Annotation moved = m_dragAnnotation;
+                moved.x1 += finalDx;
+                moved.y1 += finalDy;
+                moved.x2 += finalDx;
+                moved.y2 += finalDy;
+                m_annotations[static_cast<std::size_t>(m_movingAnnotation)] =
+                    std::move(moved);
+            }
+            break;
+        }
         case DragMode::OcrSelect:
             if (m_ocrSelectedRegion >= 0 &&
                 m_ocrSelectedRegion < static_cast<int>(m_ocrViews.size()))
@@ -1862,10 +2320,16 @@ private:
                 annotation.y1 = y1;
                 annotation.x2 = x2;
                 annotation.y2 = y2;
+                annotation.color = m_annotationColor;
                 m_annotations.push_back(std::move(annotation));
+                m_selectedAnnotation =
+                    static_cast<int>(m_annotations.size()) - 1;
             }
             break;
         }
+        case DragMode::MoveAnnotation:
+            m_movingAnnotation = -1;
+            break;
         case DragMode::OcrSelect:
             break;
         case DragMode::None:
@@ -1878,7 +2342,16 @@ private:
     {
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         if (key == VK_ESCAPE) {
+            if (m_paletteOpen) {
+                m_paletteOpen = false;
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+                return;
+            }
             hideOverlay();
+            return;
+        }
+        if (key == VK_DELETE || key == VK_BACK) {
+            deleteSelectedAnnotation();
             return;
         }
         if (key == VK_RETURN) {
@@ -1893,6 +2366,12 @@ private:
         if (ctrl && key == 'Z') {
             if (!m_annotations.empty()) {
                 m_annotations.pop_back();
+                if (m_selectedAnnotation >=
+                    static_cast<int>(m_annotations.size()))
+                {
+                    m_selectedAnnotation =
+                        static_cast<int>(m_annotations.size()) - 1;
+                }
                 clearOcrViewsOnly();
                 InvalidateRect(m_hwnd, nullptr, FALSE);
             }
@@ -1915,7 +2394,9 @@ private:
             ensureGraphics();
             layoutToolbar();
         }
-        if (m_pressedButton >= 0 || hitButton(x, y) >= 0) {
+        if (m_pressedButton >= 0 || hitButton(x, y) >= 0 ||
+            (m_paletteOpen && pointInPalette(x, y)))
+        {
             SetCursor(
                 LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW)));
             return;
@@ -1958,6 +2439,11 @@ private:
                                                       ? IDC_SIZENS
                                                       : IDC_SIZEWE)));
                 }
+                return;
+            }
+            if (hitAnnotation(x, y) >= 0) {
+                SetCursor(LoadCursorW(nullptr,
+                                      reinterpret_cast<LPCWSTR>(IDC_SIZEALL)));
                 return;
             }
             if (pointInSelection(x, y)) {
@@ -2007,6 +2493,19 @@ private:
                 KillTimer(hwnd, kTimerStatus);
                 clearStatus();
                 InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            else if (wParam == kTimerCaret && m_editHwnd) {
+                m_editCaretVisible = !m_editCaretVisible;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        case WM_COMMAND:
+            if (HIWORD(wParam) == EN_CHANGE &&
+                reinterpret_cast<HWND>(lParam) == m_editHwnd)
+            {
+                m_editCaretVisible = true;
+                SetTimer(m_hwnd, kTimerCaret, 500, nullptr);
+                InvalidateRect(m_hwnd, nullptr, FALSE);
             }
             return 0;
         case WM_SETCURSOR: {
@@ -2108,6 +2607,13 @@ private:
     int m_resizeHandle = -1;
     ButtonId m_tool = ButtonId::Select;
     std::vector<Annotation> m_annotations;
+    int m_selectedAnnotation = -1;
+    int m_movingAnnotation = -1;
+    Annotation m_dragAnnotation;
+    D2D1_COLOR_F m_annotationColor = D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f);
+    bool m_paletteOpen = false;
+    std::vector<PaletteSwatch> m_palette;
+    D2D1_RECT_F m_paletteRect{};
     std::vector<ToolButton> m_buttons;
     D2D1_RECT_F m_toolbarRect{};
     int m_hoveredButton = -1;
@@ -2121,6 +2627,9 @@ private:
     HBRUSH m_editBrush = nullptr;
     float m_editX = 0;
     float m_editY = 0;
+    D2D1_RECT_F m_editRect{};
+    D2D1_COLOR_F m_editColor = D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f);
+    bool m_editCaretVisible = true;
 
     // OCR state.
     bool m_ocrActive = false;

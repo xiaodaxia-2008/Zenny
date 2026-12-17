@@ -53,18 +53,23 @@
       }
       body {
         display: grid;
-        grid-template-columns: 210px 1fr;
         grid-template-rows: auto 1fr;
         height: 100vh;
       }
-      header {
-        grid-column: 1 / -1;
+      .workspace {
+        display: grid;
+        grid-template-columns: 210px 1fr;
+        gap: 8px;
+        padding: 8px;
+        min-height: 0;
       }
       .sidebar {
         flex-direction: column;
         align-items: stretch;
-        border-right: 1px solid var(--border);
-        padding: 4px 14px 16px;
+        gap: 6px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 18px 14px 16px;
         overflow-y: auto;
       }
       .sidebar button {
@@ -72,7 +77,7 @@
       }
       .brand {
         font-size: 20px;
-        padding: 6px;
+        padding: 0 6px;
       }
       .subnav {
         display: flex;
@@ -86,7 +91,13 @@
       .brand-sub {
         font-size: 12px;
         color: var(--muted);
-        padding: 0 6px 8px;
+        padding: 6px 6px 10px;
+      }
+      .nav-icon {
+        display: inline-block;
+        width: 22px;
+        text-align: center;
+        margin-right: 8px;
       }
       .sidebar .arrow {
         margin-left: auto;
@@ -95,7 +106,7 @@
         display: none;
         align-items: center;
         gap: 0.75rem;
-        padding: 0.6rem 1rem;
+        padding: 10px 16px;
         border: 1px solid var(--border);
         border-radius: 8px;
         margin-bottom: 1rem;
@@ -111,7 +122,7 @@
         display: flex;
         align-items: center;
         gap: 0.75rem;
-        padding: 0.6rem 1rem;
+        padding: 10px 16px;
         border: 1px solid var(--border);
         border-radius: 8px;
         margin-bottom: 1rem;
@@ -180,8 +191,9 @@
         flex: 1;
       }
       main {
-        padding: 1.25rem;
-        max-width: 900px;
+        padding: 0;
+        overflow-y: auto;
+        min-height: 0;
       }
       .onboarding {
         position: fixed;
@@ -505,13 +517,14 @@
     <header>
       <h1>Zenny</h1>
     </header>
+    <div class="workspace">
     <nav class="tabs sidebar">
       <div class="brand">Zenny</div>
       <div class="brand-sub">Voice &amp; AI Assistant</div>
-      <button id="tab-chat" type="button">🤖 Smart Assistant</button>
-      <button id="tab-history" type="button">🕒 History</button>
-      <button id="tab-diagnostics" type="button">📝 Logs</button>
-      <button id="tab-settings" type="button">⚙️ Settings <span class="arrow">▸</span></button>
+      <button id="tab-chat" type="button"><span class="nav-icon">🤖</span>Smart Assistant</button>
+      <button id="tab-history" type="button"><span class="nav-icon">🕒</span>History</button>
+      <button id="tab-diagnostics" type="button"><span class="nav-icon">📝</span>Logs</button>
+      <button id="tab-settings" type="button"><span class="nav-icon">⚙️</span>Settings <span class="arrow">▸</span></button>
       <div class="subnav">
         <button id="tab-general" class="active" type="button">General &amp; Theme</button>
         <button id="tab-hotkeys" type="button">Mode &amp; Hotkeys</button>
@@ -869,6 +882,7 @@
         <div class="hint" id="chat-status"></div>
       </section>
     </main>
+    </div>
     <script>
       const invoke = window.__TAURI__.core.invoke;
 

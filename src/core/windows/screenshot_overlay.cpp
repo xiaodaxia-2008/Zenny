@@ -282,6 +282,7 @@ private:
         ResizeSelection,
         Annotate,
         MoveAnnotation,
+        ResizeAnnotation,
         OcrSelect,
     };
 
@@ -519,6 +520,7 @@ private:
         m_annotations.clear();
         m_selectedAnnotation = -1;
         m_movingAnnotation = -1;
+        m_resizeAnnotationHandle = -1;
         m_annotationColor = D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f);
         m_paletteOpen = false;
         m_palette.clear();
@@ -643,6 +645,7 @@ private:
         m_annotations.clear();
         m_selectedAnnotation = -1;
         m_movingAnnotation = -1;
+        m_resizeAnnotationHandle = -1;
         m_paletteOpen = false;
         clearOcrState();
         clearStatus();
@@ -918,10 +921,175 @@ private:
         }
         m_annotations.erase(m_annotations.begin() + m_selectedAnnotation);
         m_selectedAnnotation = -1;
+        m_resizeAnnotationHandle = -1;
         clearOcrViewsOnly();
         if (m_hwnd) {
             InvalidateRect(m_hwnd, nullptr, FALSE);
         }
+    }
+
+    D2D1_POINT_2F annotationHandlePoint(const D2D1_RECT_F &bounds,
+                                        int handle) const
+    {
+        switch (handle) {
+        case 0:
+            return D2D1::Point2F(bounds.left, bounds.top);
+        case 1:
+            return D2D1::Point2F((bounds.left + bounds.right) / 2.0f,
+                                 bounds.top);
+        case 2:
+            return D2D1::Point2F(bounds.right, bounds.top);
+        case 3:
+            return D2D1::Point2F(bounds.right,
+                                 (bounds.top + bounds.bottom) / 2.0f);
+        case 4:
+            return D2D1::Point2F(bounds.right, bounds.bottom);
+        case 5:
+            return D2D1::Point2F((bounds.left + bounds.right) / 2.0f,
+                                 bounds.bottom);
+        case 6:
+            return D2D1::Point2F(bounds.left, bounds.bottom);
+        case 7:
+            return D2D1::Point2F(bounds.left,
+                                 (bounds.top + bounds.bottom) / 2.0f);
+        default:
+            return D2D1::Point2F(-1000.0f, -1000.0f);
+        }
+    }
+
+    int annotationHandleAt(const D2D1_RECT_F &bounds, float x, float y) const
+    {
+        for (int i = 0; i < 8; ++i) {
+            const D2D1_POINT_2F point = annotationHandlePoint(bounds, i);
+            if (std::abs(x - point.x) <= 7.0f && std::abs(y - point.y) <= 7.0f)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    void setHandleCursor(int handle)
+    {
+        LPCWSTR cursor = reinterpret_cast<LPCWSTR>(IDC_SIZEALL);
+        if (handle == 0 || handle == 4) {
+            cursor = reinterpret_cast<LPCWSTR>(IDC_SIZENWSE);
+        }
+        else if (handle == 2 || handle == 6) {
+            cursor = reinterpret_cast<LPCWSTR>(IDC_SIZENESW);
+        }
+        else if (handle == 1 || handle == 5) {
+            cursor = reinterpret_cast<LPCWSTR>(IDC_SIZENS);
+        }
+        else if (handle == 3 || handle == 7) {
+            cursor = reinterpret_cast<LPCWSTR>(IDC_SIZEWE);
+        }
+        SetCursor(LoadCursorW(nullptr, cursor));
+    }
+
+    void updateAnnotationResize(float x, float y)
+    {
+        if (m_selectedAnnotation < 0 ||
+            m_selectedAnnotation >= static_cast<int>(m_annotations.size()))
+        {
+            return;
+        }
+        const D2D1_RECT_F original = m_dragAnnotationBounds;
+        const float minSize =
+            m_dragAnnotation.kind == Annotation::Kind::Text ? 8.0f : 1.0f;
+        D2D1_RECT_F rect = original;
+        const float cx = std::clamp(x, m_selection.left, m_selection.right);
+        const float cy = std::clamp(y, m_selection.top, m_selection.bottom);
+        const int handle = m_resizeAnnotationHandle;
+        if (handle == 0 || handle == 6 || handle == 7) {
+            rect.left = std::clamp(cx, m_selection.left, rect.right - minSize);
+        }
+        if (handle == 2 || handle == 3 || handle == 4) {
+            rect.right = std::clamp(cx, rect.left + minSize, m_selection.right);
+        }
+        if (handle == 0 || handle == 1 || handle == 2) {
+            rect.top = std::clamp(cy, m_selection.top, rect.bottom - minSize);
+        }
+        if (handle == 4 || handle == 5 || handle == 6) {
+            rect.bottom =
+                std::clamp(cy, rect.top + minSize, m_selection.bottom);
+        }
+
+        Annotation updated = m_dragAnnotation;
+        if (updated.kind == Annotation::Kind::Rectangle) {
+            updated.x1 = rect.left;
+            updated.y1 = rect.top;
+            updated.x2 = rect.right;
+            updated.y2 = rect.bottom;
+        }
+        else if (updated.kind == Annotation::Kind::Arrow) {
+            const float oldWidth = original.right - original.left;
+            const float oldHeight = original.bottom - original.top;
+            const float newWidth = rect.right - rect.left;
+            const float newHeight = rect.bottom - rect.top;
+            const auto mapX = [&](float value) {
+                if (std::abs(oldWidth) < 0.001f) {
+                    return rect.left + newWidth * 0.5f;
+                }
+                return rect.left +
+                       (value - original.left) / oldWidth * newWidth;
+            };
+            const auto mapY = [&](float value) {
+                if (std::abs(oldHeight) < 0.001f) {
+                    return rect.top + newHeight * 0.5f;
+                }
+                return rect.top +
+                       (value - original.top) / oldHeight * newHeight;
+            };
+            updated.x1 = mapX(updated.x1);
+            updated.x2 = mapX(updated.x2);
+            updated.y1 = mapY(updated.y1);
+            updated.y2 = mapY(updated.y2);
+        }
+        else {
+            const float oldWidth =
+                std::max(original.right - original.left, 1.0f);
+            const float oldHeight =
+                std::max(original.bottom - original.top, 1.0f);
+            const bool affectsLeft = handle == 0 || handle == 6 || handle == 7;
+            const bool affectsRight = handle == 2 || handle == 3 || handle == 4;
+            const bool affectsTop = handle == 0 || handle == 1 || handle == 2;
+            const bool affectsBottom =
+                handle == 4 || handle == 5 || handle == 6;
+            const float scale = (affectsTop || affectsBottom)
+                                    ? (rect.bottom - rect.top) / oldHeight
+                                    : (rect.right - rect.left) / oldWidth;
+            const float fontSize =
+                std::clamp(updated.fontSize * scale, 8.0f, 200.0f);
+            const float appliedScale = fontSize / updated.fontSize;
+            updated.fontSize = fontSize;
+            const float newWidth = oldWidth * appliedScale;
+            const float newHeight = oldHeight * appliedScale;
+            float newLeft = original.left;
+            float newTop = original.top;
+            if (affectsLeft) {
+                newLeft = original.right - newWidth;
+            }
+            else if (!affectsRight) {
+                newLeft = original.left + (oldWidth - newWidth) * 0.5f;
+            }
+            if (affectsTop) {
+                newTop = original.bottom - newHeight;
+            }
+            else if (!affectsBottom) {
+                newTop = original.top + (oldHeight - newHeight) * 0.5f;
+            }
+            newLeft = std::clamp(
+                newLeft, m_selection.left,
+                std::max(m_selection.left, m_selection.right - newWidth));
+            newTop = std::clamp(
+                newTop, m_selection.top,
+                std::max(m_selection.top, m_selection.bottom - newHeight));
+            updated.x1 = newLeft;
+            updated.y1 = newTop;
+        }
+        m_annotations[static_cast<std::size_t>(m_selectedAnnotation)] =
+            std::move(updated);
     }
 
     // ---- toolbar ----
@@ -2157,11 +2325,18 @@ private:
                 const D2D1_RECT_F bounds =
                     annotationBounds(m_annotations[static_cast<std::size_t>(
                         m_selectedAnnotation)]);
-                const D2D1_RECT_F outline =
-                    D2D1::RectF(bounds.left - 4.0f, bounds.top - 4.0f,
-                                bounds.right + 4.0f, bounds.bottom + 4.0f);
                 m_brush->SetColor(D2D1::ColorF(0.35f, 0.75f, 1.0f, 0.95f));
-                m_renderTarget->DrawRectangle(outline, m_brush.Get(), 1.5f);
+                m_renderTarget->DrawRectangle(bounds, m_brush.Get(), 1.5f);
+                for (int i = 0; i < 8; ++i) {
+                    const D2D1_POINT_2F point =
+                        annotationHandlePoint(bounds, i);
+                    const D2D1_RECT_F handle =
+                        D2D1::RectF(point.x - 4.0f, point.y - 4.0f,
+                                    point.x + 4.0f, point.y + 4.0f);
+                    fillRect(handle, D2D1::ColorF(1, 1, 1, 1));
+                    m_brush->SetColor(D2D1::ColorF(0.35f, 0.75f, 1.0f, 0.95f));
+                    m_renderTarget->DrawRectangle(handle, m_brush.Get(), 1.0f);
+                }
             }
             if (m_dragMode == DragMode::Annotate) {
                 Annotation preview;
@@ -2309,15 +2484,55 @@ private:
             InvalidateRect(m_hwnd, nullptr, FALSE);
             return;
         }
+        if (m_tool != ButtonId::Select && m_selectedAnnotation >= 0 &&
+            m_selectedAnnotation < static_cast<int>(m_annotations.size()))
+        {
+            const int annotationHandle = annotationHandleAt(
+                annotationBounds(m_annotations[static_cast<std::size_t>(
+                    m_selectedAnnotation)]),
+                x, y);
+            if (annotationHandle >= 0) {
+                clearOcrViewsOnly();
+                m_resizeAnnotationHandle = annotationHandle;
+                m_dragAnnotation = m_annotations[static_cast<std::size_t>(
+                    m_selectedAnnotation)];
+                m_dragAnnotationBounds = annotationBounds(m_dragAnnotation);
+                m_dragStart = D2D1::Point2F(x, y);
+                m_dragMode = DragMode::ResizeAnnotation;
+                SetCapture(m_hwnd);
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+                return;
+            }
+        }
         switch (m_tool) {
         case ButtonId::Select: {
             const int handle = hitHandle(x, y);
-            const int annotation = handle < 0 ? hitAnnotation(x, y) : -1;
+            int annotationHandle = -1;
+            if (handle < 0 && m_selectedAnnotation >= 0 &&
+                m_selectedAnnotation < static_cast<int>(m_annotations.size()))
+            {
+                annotationHandle = annotationHandleAt(
+                    annotationBounds(m_annotations[static_cast<std::size_t>(
+                        m_selectedAnnotation)]),
+                    x, y);
+            }
+            const int annotation =
+                handle < 0 && annotationHandle < 0 ? hitAnnotation(x, y) : -1;
             if (handle >= 0) {
                 clearOcrViewsOnly();
                 m_resizeHandle = handle;
                 m_dragStartSelection = m_selection;
                 m_dragMode = DragMode::ResizeSelection;
+                SetCapture(m_hwnd);
+            }
+            else if (annotationHandle >= 0) {
+                clearOcrViewsOnly();
+                m_resizeAnnotationHandle = annotationHandle;
+                m_dragAnnotation = m_annotations[static_cast<std::size_t>(
+                    m_selectedAnnotation)];
+                m_dragAnnotationBounds = annotationBounds(m_dragAnnotation);
+                m_dragStart = D2D1::Point2F(x, y);
+                m_dragMode = DragMode::ResizeAnnotation;
                 SetCapture(m_hwnd);
             }
             else if (annotation >= 0) {
@@ -2458,6 +2673,9 @@ private:
             }
             break;
         }
+        case DragMode::ResizeAnnotation:
+            updateAnnotationResize(x, y);
+            break;
         case DragMode::OcrSelect: {
             const OcrHit hit = nearestOcrPoint(x, y);
             if (hit.region >= 0) {
@@ -2534,6 +2752,9 @@ private:
         }
         case DragMode::MoveAnnotation:
             m_movingAnnotation = -1;
+            break;
+        case DragMode::ResizeAnnotation:
+            m_resizeAnnotationHandle = -1;
             break;
         case DragMode::OcrSelect:
             break;
@@ -2621,7 +2842,14 @@ private:
                              ocrRegionAt(x, y) >= 0 ? IDC_IBEAM : IDC_ARROW)));
             return;
         }
-        if (m_tool == ButtonId::Text && pointInSelection(x, y)) {
+        if (m_tool == ButtonId::Text && pointInSelection(x, y) &&
+            (m_selectedAnnotation < 0 ||
+             m_selectedAnnotation >= static_cast<int>(m_annotations.size()) ||
+             annotationHandleAt(
+                 annotationBounds(m_annotations[static_cast<std::size_t>(
+                     m_selectedAnnotation)]),
+                 x, y) < 0))
+        {
             SetCursor(
                 LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_IBEAM)));
             return;
@@ -2629,27 +2857,23 @@ private:
         if (m_tool == ButtonId::Select) {
             const int handle = hitHandle(x, y);
             if (handle >= 0) {
-                const bool diagonal =
-                    handle == 0 || handle == 2 || handle == 4 || handle == 6;
-                if (handle == 0 || handle == 4) {
-                    SetCursor(LoadCursorW(
-                        nullptr, reinterpret_cast<LPCWSTR>(
-                                     diagonal ? IDC_SIZENWSE : IDC_SIZEALL)));
-                }
-                else if (handle == 2 || handle == 6) {
-                    SetCursor(LoadCursorW(
-                        nullptr, reinterpret_cast<LPCWSTR>(
-                                     diagonal ? IDC_SIZENESW : IDC_SIZEALL)));
-                }
-                else {
-                    SetCursor(LoadCursorW(
-                        nullptr,
-                        reinterpret_cast<LPCWSTR>((handle == 1 || handle == 5)
-                                                      ? IDC_SIZENS
-                                                      : IDC_SIZEWE)));
-                }
+                setHandleCursor(handle);
                 return;
             }
+        }
+        if (m_selectedAnnotation >= 0 &&
+            m_selectedAnnotation < static_cast<int>(m_annotations.size()))
+        {
+            const int annotationHandle = annotationHandleAt(
+                annotationBounds(m_annotations[static_cast<std::size_t>(
+                    m_selectedAnnotation)]),
+                x, y);
+            if (annotationHandle >= 0) {
+                setHandleCursor(annotationHandle);
+                return;
+            }
+        }
+        if (m_tool == ButtonId::Select) {
             if (hitAnnotation(x, y) >= 0) {
                 SetCursor(LoadCursorW(nullptr,
                                       reinterpret_cast<LPCWSTR>(IDC_SIZEALL)));
@@ -2840,6 +3064,8 @@ private:
     std::vector<Annotation> m_annotations;
     int m_selectedAnnotation = -1;
     int m_movingAnnotation = -1;
+    int m_resizeAnnotationHandle = -1;
+    D2D1_RECT_F m_dragAnnotationBounds{};
     Annotation m_dragAnnotation;
     D2D1_COLOR_F m_annotationColor = D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f);
     bool m_paletteOpen = false;

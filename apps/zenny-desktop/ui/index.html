@@ -639,7 +639,7 @@
           <h2>History</h2>
           <span class="status" id="history-status"></span>
           <span class="spacer"></span>
-          <input id="history-query" type="search" placeholder="Search history…" />
+          <input id="history-query" type="search" placeholder="Search history..." />
           <button class="ghost" id="history-search" type="button">Refresh</button>
           <button class="ghost danger" id="history-clear" type="button">Clear</button>
         </div>
@@ -738,7 +738,7 @@
           <span class="status" id="log-path"></span>
           <span class="status" id="diagnostics-status"></span>
           <span class="spacer"></span>
-          <button class="ghost" id="diagnostics-copy" type="button">Copy</button>
+          <button class="ghost" id="diagnostics-copy" type="button">Copy All</button>
           <button class="ghost" id="log-clear" type="button">Clear</button>
           <button class="ghost" id="diagnostics-reload" type="button">Refresh</button>
         </div>
@@ -840,10 +840,6 @@
           <h3>Regex Replacements</h3>
           <p class="hint">One rule per line: pattern =&gt; replacement</p>
           <textarea id="regex-editor" placeholder="[Cc]\s*加\s*加 => C++"></textarea>
-          <div class="actions">
-            <button class="primary" id="rules-save" type="button">Save</button>
-            <span class="status" id="rules-status"></span>
-          </div>
         </div>
       </section>
       <section id="page-about">
@@ -936,6 +932,9 @@
           control(name).checked = Boolean(state[name]);
         }
         control("hotwords").value = (state.hotwords ?? []).join("\n");
+        regexEditor.value = (state.regexReplacements ?? [])
+          .map((rule) => `${rule.pattern} => ${rule.replacement}`)
+          .join("\n");
         control("overlayOpacity").dispatchEvent(new Event("input"));
       }
 
@@ -970,6 +969,27 @@
           .split("\n")
           .map((word) => word.trim())
           .filter(Boolean);
+        const rules = [];
+        for (const [index, line] of regexEditor.value.split("\n").entries()) {
+          const text = line.trim();
+          if (!text) {
+            continue;
+          }
+          const split = text.indexOf("=>");
+          if (split < 0) {
+            setStatus(
+              settingsStatus,
+              `Invalid regex rule on line ${index + 1}: each line must contain =>`,
+              true,
+            );
+            return;
+          }
+          rules.push({
+            pattern: text.slice(0, split).trim(),
+            replacement: text.slice(split + 2).trim(),
+          });
+        }
+        patch.regexReplacements = rules;
         try {
           const state = await invoke("update_settings", { patch });
           fillSettings(state);
@@ -1156,8 +1176,6 @@
         } else if (name === "llm") {
           loadProviders();
           loadTokenStats();
-        } else if (name === "rules") {
-          loadRules();
         } else if (name === "about") {
           loadAbout();
         } else if (name === "chat") {
@@ -1168,49 +1186,7 @@
         document.getElementById(`tab-${tab}`).addEventListener("click", () => selectTab(tab));
       }
 
-      const rulesStatus = document.getElementById("rules-status");
       const regexEditor = document.getElementById("regex-editor");
-
-      async function loadRules() {
-        try {
-          const state = await invoke("app_state");
-          regexEditor.value = (state.regexReplacements ?? [])
-            .map((rule) => `${rule.pattern} => ${rule.replacement}`)
-            .join("\n");
-          setStatus(rulesStatus, "");
-        } catch (error) {
-          setStatus(rulesStatus, String(error), true);
-        }
-      }
-
-      document.getElementById("rules-save").addEventListener("click", async () => {
-        const rules = [];
-        for (const [index, line] of regexEditor.value.split("\n").entries()) {
-          const text = line.trim();
-          if (!text) {
-            continue;
-          }
-          const split = text.indexOf("=>");
-          if (split < 0) {
-            setStatus(
-              rulesStatus,
-              `Invalid regex rule on line ${index + 1}: each line must contain =>`,
-              true,
-            );
-            return;
-          }
-          rules.push({
-            pattern: text.slice(0, split).trim(),
-            replacement: text.slice(split + 2).trim(),
-          });
-        }
-        try {
-          await invoke("update_settings", { patch: { regexReplacements: rules } });
-          setStatus(rulesStatus, "Saved.");
-        } catch (error) {
-          setStatus(rulesStatus, String(error), true);
-        }
-      });
 
       async function loadAbout() {
         try {

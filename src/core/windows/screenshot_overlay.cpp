@@ -132,7 +132,13 @@ struct Annotation
     enum class Kind
     {
         Rectangle,
+        Ellipse,
+        Diamond,
         Arrow,
+        Star,
+        Heart,
+        Triangle,
+        Line,
         Text,
     };
 
@@ -144,6 +150,51 @@ struct Annotation
     std::string text;
     float fontSize = 20.0f;
     D2D1_COLOR_F color = D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f);
+};
+
+struct ShapeDef
+{
+    Annotation::Kind kind;
+    const wchar_t *zh;
+    const wchar_t *en;
+};
+
+const std::vector<ShapeDef> &shapeDefs()
+{
+    static const std::vector<ShapeDef> defs = {
+        {Annotation::Kind::Rectangle, L"矩形", L"Rectangle"},
+        {Annotation::Kind::Ellipse, L"椭圆", L"Ellipse"},
+        {Annotation::Kind::Diamond, L"菱形", L"Diamond"},
+        {Annotation::Kind::Arrow, L"箭头", L"Arrow"},
+        {Annotation::Kind::Star, L"五角星", L"Star"},
+        {Annotation::Kind::Heart, L"心形", L"Heart"},
+        {Annotation::Kind::Triangle, L"三角形", L"Triangle"},
+        {Annotation::Kind::Line, L"直线", L"Line"},
+    };
+    return defs;
+}
+
+const ShapeDef &shapeDefFor(Annotation::Kind kind)
+{
+    for (const auto &def : shapeDefs()) {
+        if (def.kind == kind) {
+            return def;
+        }
+    }
+    return shapeDefs().front();
+}
+
+bool isLineLike(Annotation::Kind kind)
+{
+    return kind == Annotation::Kind::Arrow || kind == Annotation::Kind::Line;
+}
+
+struct ShapeMenuItem
+{
+    Annotation::Kind kind = Annotation::Kind::Rectangle;
+    std::wstring label;
+    D2D1_RECT_F rect{};
+    bool active = false;
 };
 
 struct ToolButton
@@ -289,8 +340,7 @@ private:
     enum class ButtonId
     {
         Select,
-        Rectangle,
-        Arrow,
+        Shape,
         Text,
         Color,
         Undo,
@@ -522,6 +572,11 @@ private:
         m_movingAnnotation = -1;
         m_resizeAnnotationHandle = -1;
         m_annotationColor = D2D1::ColorF(1.0f, 0.23f, 0.19f, 1.0f);
+        m_shapeKind = Annotation::Kind::Rectangle;
+        m_shapeMenuOpen = false;
+        m_shapeMenu.clear();
+        m_shapeMenuRect = {};
+        m_hoveredShapeItem = -1;
         m_paletteOpen = false;
         m_palette.clear();
         m_paletteRect = {};
@@ -647,6 +702,7 @@ private:
         m_movingAnnotation = -1;
         m_resizeAnnotationHandle = -1;
         m_paletteOpen = false;
+        m_shapeMenuOpen = false;
         clearOcrState();
         clearStatus();
     }
@@ -790,18 +846,44 @@ private:
             return;
         }
         brush->SetColor(annotation.color);
-        if (annotation.kind == Annotation::Kind::Rectangle) {
-            const D2D1_RECT_F rect = normalizeRect(
-                annotation.x1 + offset.x, annotation.y1 + offset.y,
-                annotation.x2 + offset.x, annotation.y2 + offset.y);
-            target->DrawRectangle(rect, brush, 3.0f);
+        if (annotation.kind == Annotation::Kind::Text) {
+            const std::wstring text = utf8ToWide(annotation.text);
+            if (text.empty()) {
+                return;
+            }
+            ComPtr<IDWriteTextFormat> format;
+            dwrite->CreateTextFormat(
+                L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                annotation.fontSize, L"zh-CN", &format);
+            if (!format) {
+                return;
+            }
+            format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            ComPtr<IDWriteTextLayout> layout;
+            dwrite->CreateTextLayout(
+                text.c_str(), static_cast<UINT32>(text.size()), format.Get(),
+                3000.0f, annotation.fontSize * 2.5f, &layout);
+            if (!layout) {
+                return;
+            }
+            const D2D1_POINT_2F origin = D2D1::Point2F(
+                annotation.x1 + offset.x, annotation.y1 + offset.y);
+            brush->SetColor(annotation.color);
+            target->DrawTextLayout(origin, layout.Get(), brush,
+                                   D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            return;
+        }
+
+        const D2D1_POINT_2F start =
+            D2D1::Point2F(annotation.x1 + offset.x, annotation.y1 + offset.y);
+        const D2D1_POINT_2F end =
+            D2D1::Point2F(annotation.x2 + offset.x, annotation.y2 + offset.y);
+        if (annotation.kind == Annotation::Kind::Line) {
+            target->DrawLine(start, end, brush, 3.0f);
             return;
         }
         if (annotation.kind == Annotation::Kind::Arrow) {
-            const D2D1_POINT_2F start = D2D1::Point2F(annotation.x1 + offset.x,
-                                                      annotation.y1 + offset.y);
-            const D2D1_POINT_2F end = D2D1::Point2F(annotation.x2 + offset.x,
-                                                    annotation.y2 + offset.y);
             target->DrawLine(start, end, brush, 3.0f);
             const float angle = std::atan2(end.y - start.y, end.x - start.x);
             const float length = 16.0f;
@@ -816,31 +898,109 @@ private:
             target->DrawLine(end, right, brush, 3.0f);
             return;
         }
-        const std::wstring text = utf8ToWide(annotation.text);
-        if (text.empty()) {
+
+        const D2D1_RECT_F rect =
+            normalizeRect(annotation.x1 + offset.x, annotation.y1 + offset.y,
+                          annotation.x2 + offset.x, annotation.y2 + offset.y);
+        const float left = rect.left;
+        const float top = rect.top;
+        const float right = rect.right;
+        const float bottom = rect.bottom;
+        const float centerX = (left + right) / 2.0f;
+        const float centerY = (top + bottom) / 2.0f;
+        const float width = right - left;
+        const float height = bottom - top;
+
+        if (annotation.kind == Annotation::Kind::Rectangle) {
+            target->DrawRectangle(rect, brush, 3.0f);
             return;
         }
-        ComPtr<IDWriteTextFormat> format;
-        dwrite->CreateTextFormat(
-            L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-            annotation.fontSize, L"zh-CN", &format);
-        if (!format) {
+        if (annotation.kind == Annotation::Kind::Ellipse) {
+            target->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(centerX, centerY),
+                                              width / 2.0f, height / 2.0f),
+                                brush, 3.0f);
             return;
         }
-        format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-        ComPtr<IDWriteTextLayout> layout;
-        dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()),
-                                 format.Get(), 3000.0f,
-                                 annotation.fontSize * 2.5f, &layout);
-        if (!layout) {
+
+        const auto drawClosed = [&](const std::vector<D2D1_POINT_2F> &points) {
+            if (points.size() < 2) {
+                return;
+            }
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                target->DrawLine(points[i], points[(i + 1) % points.size()],
+                                 brush, 3.0f);
+            }
+        };
+
+        if (annotation.kind == Annotation::Kind::Diamond) {
+            drawClosed(
+                {D2D1::Point2F(centerX, top), D2D1::Point2F(right, centerY),
+                 D2D1::Point2F(centerX, bottom), D2D1::Point2F(left, centerY)});
             return;
         }
-        const D2D1_POINT_2F origin =
-            D2D1::Point2F(annotation.x1 + offset.x, annotation.y1 + offset.y);
-        brush->SetColor(annotation.color);
-        target->DrawTextLayout(origin, layout.Get(), brush,
-                               D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (annotation.kind == Annotation::Kind::Triangle) {
+            drawClosed({D2D1::Point2F(centerX, top),
+                        D2D1::Point2F(right, bottom),
+                        D2D1::Point2F(left, bottom)});
+            return;
+        }
+        if (annotation.kind == Annotation::Kind::Star) {
+            std::vector<D2D1_POINT_2F> points;
+            points.reserve(10);
+            for (int i = 0; i < 10; ++i) {
+                const float angle =
+                    -3.14159265358979323846f / 2.0f +
+                    static_cast<float>(i) * 3.14159265358979323846f / 5.0f;
+                const float radius = (i % 2 == 0) ? 1.0f : 0.45f;
+                points.push_back(D2D1::Point2F(
+                    centerX + std::cos(angle) * width * 0.5f * radius,
+                    centerY + std::sin(angle) * height * 0.5f * radius));
+            }
+            drawClosed(points);
+            return;
+        }
+        if (annotation.kind == Annotation::Kind::Heart) {
+            constexpr int sampleCount = 64;
+
+            struct RawPoint
+            {
+                float x;
+                float y;
+            };
+
+            std::vector<RawPoint> raw;
+            raw.reserve(sampleCount);
+            float minX = 1.0e30f;
+            float maxX = -1.0e30f;
+            float minY = 1.0e30f;
+            float maxY = -1.0e30f;
+            for (int i = 0; i < sampleCount; ++i) {
+                const float t = 2.0f * 3.14159265358979323846f *
+                                static_cast<float>(i) /
+                                static_cast<float>(sampleCount);
+                const float sinT = std::sin(t);
+                const float x = 16.0f * sinT * sinT * sinT;
+                const float y =
+                    -(13.0f * std::cos(t) - 5.0f * std::cos(2.0f * t) -
+                      2.0f * std::cos(3.0f * t) - std::cos(4.0f * t));
+                raw.push_back({x, y});
+                minX = std::min(minX, x);
+                maxX = std::max(maxX, x);
+                minY = std::min(minY, y);
+                maxY = std::max(maxY, y);
+            }
+            const float spanX = std::max(maxX - minX, 0.0001f);
+            const float spanY = std::max(maxY - minY, 0.0001f);
+            std::vector<D2D1_POINT_2F> points;
+            points.reserve(sampleCount);
+            for (const auto &p : raw) {
+                points.push_back(
+                    D2D1::Point2F(left + (p.x - minX) / spanX * width,
+                                  top + (p.y - minY) / spanY * height));
+            }
+            drawClosed(points);
+            return;
+        }
     }
 
     float annotationTextWidth(const Annotation &annotation)
@@ -872,7 +1032,7 @@ private:
     {
         for (int i = static_cast<int>(m_annotations.size()) - 1; i >= 0; --i) {
             const auto &annotation = m_annotations[static_cast<std::size_t>(i)];
-            if (annotation.kind == Annotation::Kind::Arrow) {
+            if (isLineLike(annotation.kind)) {
                 if (pointSegmentDistance(x, y, annotation.x1, annotation.y1,
                                          annotation.x2, annotation.y2) <= 9.0f)
                 {
@@ -1016,13 +1176,14 @@ private:
         }
 
         Annotation updated = m_dragAnnotation;
-        if (updated.kind == Annotation::Kind::Rectangle) {
+        if (!isLineLike(updated.kind) && updated.kind != Annotation::Kind::Text)
+        {
             updated.x1 = rect.left;
             updated.y1 = rect.top;
             updated.x2 = rect.right;
             updated.y2 = rect.bottom;
         }
-        else if (updated.kind == Annotation::Kind::Arrow) {
+        else if (isLineLike(updated.kind)) {
             const float oldWidth = original.right - original.left;
             const float oldHeight = original.bottom - original.top;
             const float newWidth = rect.right - rect.left;
@@ -1105,14 +1266,16 @@ private:
         struct ButtonDef
         {
             ButtonId id;
-            const wchar_t *zh;
-            const wchar_t *en;
+            std::wstring zh;
+            std::wstring en;
         };
 
+        const ShapeDef &shapeDef = shapeDefFor(m_shapeKind);
         const std::vector<ButtonDef> defs = {
             {ButtonId::Select, L"框选", L"Select"},
-            {ButtonId::Rectangle, L"矩形", L"Rect"},
-            {ButtonId::Arrow, L"箭头", L"Arrow"},
+            {ButtonId::Shape,
+             std::wstring(isChinese() ? shapeDef.zh : shapeDef.en) + L" ▾",
+             std::wstring(isChinese() ? shapeDef.zh : shapeDef.en) + L" ▾"},
             {ButtonId::Text, L"文字", L"Text"},
             {ButtonId::Color, L"颜色", L"Color"},
             {ButtonId::Undo, L"撤销", L"Undo"},
@@ -1203,6 +1366,86 @@ private:
                 m_palette.push_back(
                     {D2D1::RectF(sx, sy, sx + swatch, sy + swatch), colors[i]});
             }
+        }
+
+        m_shapeMenu.clear();
+        m_shapeMenuRect = {};
+        if (m_shapeMenuOpen) {
+            const auto &shapeOptions = shapeDefs();
+            constexpr int columns = 4;
+            constexpr float itemWidth = 124.0f;
+            constexpr float itemHeight = 32.0f;
+            constexpr float itemGap = 6.0f;
+            constexpr float menuPadding = 8.0f;
+            const int rows =
+                (static_cast<int>(shapeOptions.size()) + columns - 1) / columns;
+            const float menuWidth = static_cast<float>(columns) * itemWidth +
+                                    static_cast<float>(columns - 1) * itemGap +
+                                    menuPadding * 2.0f;
+            const float menuHeight = static_cast<float>(rows) * itemHeight +
+                                     static_cast<float>(rows - 1) * itemGap +
+                                     menuPadding * 2.0f;
+            const float menuX =
+                std::clamp(m_toolbarRect.left, 4.0f,
+                           std::max(4.0f, screenWidth - menuWidth - 4.0f));
+            float menuY = barY - menuHeight - 6.0f;
+            if (menuY < 4.0f) {
+                menuY = std::min(screenHeight - menuHeight - 4.0f,
+                                 barY + barHeight + 6.0f);
+            }
+            m_shapeMenuRect = D2D1::RectF(menuX, menuY, menuX + menuWidth,
+                                          menuY + menuHeight);
+            for (std::size_t i = 0; i < shapeOptions.size(); ++i) {
+                const int column = static_cast<int>(i) % columns;
+                const int row = static_cast<int>(i) / columns;
+                ShapeMenuItem item;
+                item.kind = shapeOptions[i].kind;
+                item.label =
+                    isChinese() ? shapeOptions[i].zh : shapeOptions[i].en;
+                const float itemX =
+                    menuX + menuPadding +
+                    static_cast<float>(column) * (itemWidth + itemGap);
+                const float itemY =
+                    menuY + menuPadding +
+                    static_cast<float>(row) * (itemHeight + itemGap);
+                item.rect = D2D1::RectF(itemX, itemY, itemX + itemWidth,
+                                        itemY + itemHeight);
+                item.active = item.kind == m_shapeKind;
+                m_shapeMenu.push_back(std::move(item));
+            }
+        }
+    }
+
+    int hitShapeMenu(float x, float y) const
+    {
+        for (std::size_t i = 0; i < m_shapeMenu.size(); ++i) {
+            const auto &rect = m_shapeMenu[i].rect;
+            if (x >= rect.left && x <= rect.right && y >= rect.top &&
+                y <= rect.bottom)
+            {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    bool pointInShapeMenu(float x, float y) const
+    {
+        return m_shapeMenuOpen && x >= m_shapeMenuRect.left &&
+               x <= m_shapeMenuRect.right && y >= m_shapeMenuRect.top &&
+               y <= m_shapeMenuRect.bottom;
+    }
+
+    void selectShapeKind(Annotation::Kind kind)
+    {
+        m_shapeKind = kind;
+        m_tool = ButtonId::Shape;
+        m_shapeMenuOpen = false;
+        m_hoveredShapeItem = -1;
+        m_paletteOpen = false;
+        clearOcrViewsOnly();
+        if (m_hwnd) {
+            InvalidateRect(m_hwnd, nullptr, FALSE);
         }
     }
 
@@ -1958,26 +2201,26 @@ private:
         case ButtonId::Select:
             m_tool = ButtonId::Select;
             m_paletteOpen = false;
+            m_shapeMenuOpen = false;
             if (m_ocrActive) {
                 clearOcrViewsOnly();
             }
             break;
-        case ButtonId::Rectangle:
-            m_tool = ButtonId::Rectangle;
+        case ButtonId::Shape:
+            m_tool = ButtonId::Shape;
             m_paletteOpen = false;
-            clearOcrViewsOnly();
-            break;
-        case ButtonId::Arrow:
-            m_tool = ButtonId::Arrow;
-            m_paletteOpen = false;
+            m_shapeMenuOpen = !m_shapeMenuOpen;
+            m_hoveredShapeItem = -1;
             clearOcrViewsOnly();
             break;
         case ButtonId::Text:
             m_tool = ButtonId::Text;
             m_paletteOpen = false;
+            m_shapeMenuOpen = false;
             clearOcrViewsOnly();
             break;
         case ButtonId::Color:
+            m_shapeMenuOpen = false;
             m_paletteOpen = !m_paletteOpen;
             break;
         case ButtonId::Undo:
@@ -2003,6 +2246,7 @@ private:
             if (m_ocrBusy) {
                 return;
             }
+            m_shapeMenuOpen = false;
             startOcr();
             break;
         case ButtonId::AskAi:
@@ -2125,6 +2369,24 @@ private:
                 m_renderTarget->DrawRoundedRectangle(
                     D2D1::RoundedRect(swatch.rect, 4.0f, 4.0f), m_brush.Get(),
                     selected ? 2.0f : 1.0f);
+            }
+        }
+        if (m_shapeMenuOpen && !m_shapeMenu.empty()) {
+            fillRoundedRect(m_shapeMenuRect, 8.0f,
+                            D2D1::ColorF(0.11f, 0.11f, 0.13f, 0.96f));
+            for (std::size_t i = 0; i < m_shapeMenu.size(); ++i) {
+                const auto &item = m_shapeMenu[i];
+                if (item.active) {
+                    fillRoundedRect(item.rect, 5.0f,
+                                    D2D1::ColorF(0.15f, 0.42f, 0.9f, 0.95f));
+                }
+                else if (static_cast<int>(i) == m_hoveredShapeItem) {
+                    fillRoundedRect(item.rect, 5.0f,
+                                    D2D1::ColorF(0.3f, 0.3f, 0.33f, 0.95f));
+                }
+                drawTextLine(m_uiFormat.Get(), item.label, item.rect,
+                             D2D1::ColorF(1, 1, 1, 1),
+                             DWRITE_TEXT_ALIGNMENT_CENTER);
             }
         }
         if (!m_status.empty()) {
@@ -2340,9 +2602,7 @@ private:
             }
             if (m_dragMode == DragMode::Annotate) {
                 Annotation preview;
-                preview.kind = m_tool == ButtonId::Rectangle
-                                   ? Annotation::Kind::Rectangle
-                                   : Annotation::Kind::Arrow;
+                preview.kind = m_shapeKind;
                 preview.x1 = m_dragStart.x;
                 preview.y1 = m_dragStart.y;
                 preview.x2 = m_dragCurrent.x;
@@ -2411,9 +2671,25 @@ private:
             commitTextEdit();
             return;
         }
-        if (m_buttons.empty()) {
+        if (m_buttons.empty() || (m_shapeMenuOpen && m_shapeMenu.empty()) ||
+            (m_paletteOpen && m_palette.empty()))
+        {
             ensureGraphics();
             layoutToolbar();
+        }
+        if (m_shapeMenuOpen) {
+            const int item = hitShapeMenu(x, y);
+            if (item >= 0) {
+                selectShapeKind(
+                    m_shapeMenu[static_cast<std::size_t>(item)].kind);
+                return;
+            }
+            if (pointInShapeMenu(x, y)) {
+                return;
+            }
+            if (hitButton(x, y) != static_cast<int>(ButtonId::Shape)) {
+                m_shapeMenuOpen = false;
+            }
         }
         if (m_paletteOpen) {
             const int swatch = hitPalette(x, y);
@@ -2562,8 +2838,7 @@ private:
             }
             break;
         }
-        case ButtonId::Rectangle:
-        case ButtonId::Arrow:
+        case ButtonId::Shape:
             if (pointInSelection(x, y)) {
                 m_selectedAnnotation = -1;
                 m_dragStart = D2D1::Point2F(x, y);
@@ -2588,6 +2863,13 @@ private:
             const int hovered = hitButton(x, y);
             if (hovered != m_hoveredButton) {
                 m_hoveredButton = hovered;
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+            }
+        }
+        if (m_shapeMenuOpen) {
+            const int hoveredItem = hitShapeMenu(x, y);
+            if (hoveredItem != m_hoveredShapeItem) {
+                m_hoveredShapeItem = hoveredItem;
                 InvalidateRect(m_hwnd, nullptr, FALSE);
             }
         }
@@ -2730,15 +3012,14 @@ private:
             const float y1 = m_dragStart.y;
             const float x2 = m_dragCurrent.x;
             const float y2 = m_dragCurrent.y;
-            const bool isRect = m_tool == ButtonId::Rectangle;
+            const bool lineLike = isLineLike(m_shapeKind);
             const bool largeEnough =
-                isRect
-                    ? (std::abs(x2 - x1) >= 3.0f && std::abs(y2 - y1) >= 3.0f)
-                    : (std::hypot(x2 - x1, y2 - y1) >= 4.0f);
+                lineLike
+                    ? (std::hypot(x2 - x1, y2 - y1) >= 4.0f)
+                    : (std::abs(x2 - x1) >= 3.0f && std::abs(y2 - y1) >= 3.0f);
             if (largeEnough) {
                 Annotation annotation;
-                annotation.kind = isRect ? Annotation::Kind::Rectangle
-                                         : Annotation::Kind::Arrow;
+                annotation.kind = m_shapeKind;
                 annotation.x1 = x1;
                 annotation.y1 = y1;
                 annotation.x2 = x2;
@@ -2768,6 +3049,11 @@ private:
     {
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         if (key == VK_ESCAPE) {
+            if (m_shapeMenuOpen) {
+                m_shapeMenuOpen = false;
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+                return;
+            }
             if (m_paletteOpen) {
                 m_paletteOpen = false;
                 InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -2825,7 +3111,8 @@ private:
             layoutToolbar();
         }
         if (m_pressedButton >= 0 || hitButton(x, y) >= 0 ||
-            (m_paletteOpen && pointInPalette(x, y)))
+            (m_paletteOpen && pointInPalette(x, y)) ||
+            (m_shapeMenuOpen && pointInShapeMenu(x, y)))
         {
             SetCursor(
                 LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW)));
@@ -3071,6 +3358,11 @@ private:
     bool m_paletteOpen = false;
     std::vector<PaletteSwatch> m_palette;
     D2D1_RECT_F m_paletteRect{};
+    Annotation::Kind m_shapeKind = Annotation::Kind::Rectangle;
+    bool m_shapeMenuOpen = false;
+    std::vector<ShapeMenuItem> m_shapeMenu;
+    D2D1_RECT_F m_shapeMenuRect{};
+    int m_hoveredShapeItem = -1;
     std::vector<ToolButton> m_buttons;
     D2D1_RECT_F m_toolbarRect{};
     int m_hoveredButton = -1;

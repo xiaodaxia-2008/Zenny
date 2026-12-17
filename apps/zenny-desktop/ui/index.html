@@ -83,6 +83,41 @@
         margin-top: 6px;
         padding-top: 6px;
       }
+      .brand-sub {
+        font-size: 12px;
+        color: var(--muted);
+        padding: 0 6px 8px;
+      }
+      .sidebar .arrow {
+        margin-left: auto;
+      }
+      .settings-header {
+        display: none;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.6rem 1rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        margin-bottom: 1rem;
+      }
+      .settings-header.active {
+        display: flex;
+      }
+      .settings-header h2 {
+        font-size: 1.1rem;
+        margin: 0;
+      }
+      .settings-header .spacer {
+        flex: 1;
+      }
+      h3 {
+        font-size: 0.95rem;
+        font-weight: 600;
+        margin: 1.2rem 0 0.6rem;
+      }
+      h3:first-child {
+        margin-top: 0;
+      }
       main {
         padding: 1.25rem;
         max-width: 900px;
@@ -373,16 +408,19 @@
     </header>
     <nav class="tabs sidebar">
       <div class="brand">Zenny</div>
-      <button id="tab-chat" type="button">🤖 Chat</button>
+      <div class="brand-sub">Voice &amp; AI Assistant</div>
+      <button id="tab-chat" type="button">🤖 Smart Assistant</button>
       <button id="tab-history" type="button">🕒 History</button>
-      <button id="tab-diagnostics" type="button">📝 Log</button>
-      <button id="tab-settings" class="active" type="button">⚙️ Settings ▸</button>
+      <button id="tab-diagnostics" type="button">📝 Logs</button>
+      <button id="tab-settings" type="button">⚙️ Settings <span class="arrow">▸</span></button>
       <div class="subnav">
-        <button id="tab-record" type="button">Record</button>
-        <button id="tab-models" type="button">Models</button>
-        <button id="tab-service" type="button">Service</button>
-        <button id="tab-providers" type="button">Providers</button>
-        <button id="tab-rules" type="button">Rules</button>
+        <button id="tab-general" class="active" type="button">General &amp; Theme</button>
+        <button id="tab-hotkeys" type="button">Mode &amp; Hotkeys</button>
+        <button id="tab-keywords" type="button">Keywords &amp; Wake</button>
+        <button id="tab-speech" type="button">Speech &amp; Hotwords</button>
+        <button id="tab-llm" type="button">AI &amp; LLM</button>
+        <button id="tab-rules" type="button">Regex Rules</button>
+        <button id="tab-about" type="button">About</button>
       </div>
     </nav>
     <div class="onboarding" id="onboarding" hidden>
@@ -407,6 +445,13 @@
       </div>
     </div>
     <main>
+      <div class="settings-header active" id="settings-header">
+        <h2>Settings</h2>
+        <span class="status" id="settings-status"></span>
+        <span class="spacer"></span>
+        <button class="ghost" id="reload-settings" type="button">Reload</button>
+        <button class="primary" id="save-settings" type="submit" form="settings-form">Save</button>
+      </div>
       <section id="page-settings" class="active">
         <form id="settings-form">
           <div class="grid">
@@ -460,10 +505,6 @@
             <label class="check"><input name="restoreClipboard" type="checkbox" /> Restore clipboard</label>
             <label class="check"><input name="startMinimized" type="checkbox" /> Start minimized</label>
             <label class="check"><input name="ocrEnglishWordsOnly" type="checkbox" /> OCR English words only</label>
-            <label class="check"><input name="wakeWordEnabled" type="checkbox" /> Wake word enabled</label>
-            <label class="wide">Hotwords (one per line)
-              <textarea name="hotwords"></textarea>
-            </label>
             <label class="wide">LLM system prompt
               <textarea name="llmSystemPrompt"></textarea>
             </label>
@@ -471,10 +512,15 @@
               <textarea name="llmUserPrompt"></textarea>
             </label>
           </div>
+          <h3>Local Service</h3>
+          <div class="record">
+            <span class="dot" id="service-dot"></span>
+            <strong id="service-label">Stopped</strong>
+            <span class="status" id="service-address"></span>
+          </div>
           <div class="actions">
-            <button class="primary" type="submit">Save</button>
-            <button class="ghost" id="reload-settings" type="button">Reload</button>
-            <span class="status" id="settings-status"></span>
+            <button class="primary" id="service-start" type="button">Start service</button>
+            <button class="ghost" id="service-stop" type="button">Stop</button>
           </div>
         </form>
       </section>
@@ -524,15 +570,13 @@
           <pre id="log-output"></pre>
         </div>
       </section>
-      <section id="page-service">
-        <div class="record">
-          <span class="dot" id="service-dot"></span>
-          <strong id="service-label">Stopped</strong>
-          <span class="status" id="service-address"></span>
-        </div>
-        <div class="actions">
-          <button class="primary" id="service-start" type="button">Start service</button>
-          <button class="ghost" id="service-stop" type="button">Stop</button>
+      <section id="page-keywords">
+        <h3>Keywords &amp; Wake</h3>
+        <div class="grid">
+          <label class="check"><input name="wakeWordEnabled" type="checkbox" /> Wake word enabled</label>
+          <label class="wide">Hotwords (one per line)
+            <textarea name="hotwords"></textarea>
+          </label>
         </div>
       </section>
       <section id="page-providers">
@@ -568,6 +612,19 @@
           <span class="status" id="rules-status"></span>
         </div>
       </section>
+      <section id="page-about">
+        <h3>About Zenny</h3>
+        <dl class="diagnostics">
+          <dt>Application</dt>
+          <dd>Zenny 0.1.0</dd>
+          <dt>Description</dt>
+          <dd>Voice &amp; AI Assistant</dd>
+          <dt>Local service</dt>
+          <dd>http://127.0.0.1:8767/v1</dd>
+          <dt>Models</dt>
+          <dd>Stored under the ZenShawn data directory, managed on the Speech page.</dd>
+        </dl>
+      </section>
       <section id="page-chat">
         <div class="chat-log" id="chat-log"></div>
         <div class="empty" id="chat-empty">
@@ -600,6 +657,9 @@
       ];
       const form = document.getElementById("settings-form");
       const settingsStatus = document.getElementById("settings-status");
+      // Fields on the Keywords page live outside the form element.
+      const control = (name) =>
+        form.elements[name] ?? document.querySelector(`[name="${name}"]`);
 
       function setStatus(element, message, error = false) {
         element.textContent = message;
@@ -608,18 +668,18 @@
 
       function fillSettings(state) {
         for (const name of textFields) {
-          form.elements[name].value = state[name] ?? "";
+          control(name).value = state[name] ?? "";
         }
         for (const name of numberFields) {
-          form.elements[name].value = state[name] ?? "";
+          control(name).value = state[name] ?? "";
         }
         for (const name of selectFields) {
-          form.elements[name].value = state[name] ?? "";
+          control(name).value = state[name] ?? "";
         }
         for (const name of checkFields) {
-          form.elements[name].checked = Boolean(state[name]);
+          control(name).checked = Boolean(state[name]);
         }
-        form.elements.hotwords.value = (state.hotwords ?? []).join("\n");
+        control("hotwords").value = (state.hotwords ?? []).join("\n");
       }
 
       async function reloadSettings() {
@@ -635,21 +695,21 @@
         event.preventDefault();
         const patch = {};
         for (const name of textFields) {
-          patch[name] = form.elements[name].value;
+          patch[name] = control(name).value;
         }
         for (const name of numberFields) {
-          const value = Number(form.elements[name].value);
+          const value = Number(control(name).value);
           if (Number.isFinite(value)) {
             patch[name] = value;
           }
         }
         for (const name of selectFields) {
-          patch[name] = form.elements[name].value;
+          patch[name] = control(name).value;
         }
         for (const name of checkFields) {
-          patch[name] = form.elements[name].checked;
+          patch[name] = control(name).checked;
         }
-        patch.hotwords = form.elements.hotwords.value
+        patch.hotwords = control("hotwords").value
           .split("\n")
           .map((word) => word.trim())
           .filter(Boolean);
@@ -748,41 +808,52 @@
         }
       });
 
+      const tabPages = {
+        chat: "page-chat",
+        history: "page-history",
+        diagnostics: "page-diagnostics",
+        general: "page-settings",
+        hotkeys: "page-record",
+        keywords: "page-keywords",
+        speech: "page-models",
+        llm: "page-providers",
+        rules: "page-rules",
+        about: "page-about",
+      };
+      const settingsTabs = ["general", "hotkeys", "keywords", "speech", "llm", "rules", "about"];
+
       function selectTab(name) {
-        for (const tab of ["settings", "history", "record", "models", "service", "providers", "chat", "diagnostics", "rules"]) {
+        for (const [tab, page] of Object.entries(tabPages)) {
           document.getElementById(`tab-${tab}`).classList.toggle("active", tab === name);
-          document.getElementById(`page-${tab}`).classList.toggle("active", tab === name);
+          document.getElementById(page).classList.toggle("active", tab === name);
         }
+        document
+          .getElementById("settings-header")
+          .classList.toggle("active", settingsTabs.includes(name));
         if (recordTimer) {
           clearInterval(recordTimer);
           recordTimer = null;
         }
         if (name === "history") {
           loadHistory();
-        } else if (name === "record") {
+        } else if (name === "hotkeys") {
           refreshRecording();
           recordTimer = setInterval(refreshRecording, 1000);
-        } else if (name === "models") {
+        } else if (name === "speech") {
           loadModels();
         } else if (name === "diagnostics") {
           loadDiagnostics();
-        } else if (name === "service") {
+        } else if (name === "general") {
           refreshService();
-        } else if (name === "providers") {
+        } else if (name === "llm") {
           loadProviders();
         } else if (name === "rules") {
           loadRules();
         }
       }
-      document.getElementById("tab-settings").addEventListener("click", () => selectTab("settings"));
-      document.getElementById("tab-history").addEventListener("click", () => selectTab("history"));
-      document.getElementById("tab-record").addEventListener("click", () => selectTab("record"));
-      document.getElementById("tab-models").addEventListener("click", () => selectTab("models"));
-      document.getElementById("tab-chat").addEventListener("click", () => selectTab("chat"));
-      document.getElementById("tab-service").addEventListener("click", () => selectTab("service"));
-      document.getElementById("tab-providers").addEventListener("click", () => selectTab("providers"));
-      document.getElementById("tab-diagnostics").addEventListener("click", () => selectTab("diagnostics"));
-      document.getElementById("tab-rules").addEventListener("click", () => selectTab("rules"));
+      for (const tab of Object.keys(tabPages)) {
+        document.getElementById(`tab-${tab}`).addEventListener("click", () => selectTab(tab));
+      }
 
       const rulesList = document.getElementById("rules-list");
       const rulesStatus = document.getElementById("rules-status");

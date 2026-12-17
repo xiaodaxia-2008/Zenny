@@ -17,6 +17,7 @@
 #include <cstring>
 #include <exception>
 #include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -158,7 +159,10 @@ struct OcrRegionView
     D2D1_RECT_F box{};
     std::wstring text;
     ComPtr<IDWriteTextLayout> layout;
-    ComPtr<IDWriteTextFormat> format;
+    float layoutWidth = 0.0f;
+    float layoutHeight = 0.0f;
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
 };
 
 struct OcrOutcome
@@ -355,7 +359,7 @@ private:
         HINSTANCE instance = GetModuleHandleW(nullptr);
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
-        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
         wc.lpfnWndProc = &Win32ScreenshotOverlay::windowProc;
         wc.hInstance = instance;
         wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_CROSS));
@@ -566,9 +570,7 @@ private:
         m_ocrBusy = false;
         m_ocrViews.clear();
         m_ocrResultText.clear();
-        m_ocrSelectedRegion = -1;
-        m_ocrSelectionAnchor = 0;
-        m_ocrSelectionCurrent = 0;
+        clearOcrSelection();
     }
 
     void clearOcrViewsOnly()
@@ -578,9 +580,22 @@ private:
         m_ocrBusy = false;
         m_ocrViews.clear();
         m_ocrResultText.clear();
-        m_ocrSelectedRegion = -1;
-        m_ocrSelectionAnchor = 0;
-        m_ocrSelectionCurrent = 0;
+        clearOcrSelection();
+    }
+
+    void clearOcrSelection()
+    {
+        m_ocrAnchorRegion = -1;
+        m_ocrAnchorPos = 0;
+        m_ocrFocusRegion = -1;
+        m_ocrFocusPos = 0;
+    }
+
+    bool hasOcrSelection() const
+    {
+        return m_ocrAnchorRegion >= 0 && m_ocrFocusRegion >= 0 &&
+               (m_ocrAnchorRegion != m_ocrFocusRegion ||
+                m_ocrAnchorPos != m_ocrFocusPos);
     }
 
     bool isChinese() const
@@ -716,6 +731,36 @@ private:
             width = metrics.widthIncludingTrailingWhitespace;
         }
         return width;
+    }
+
+    bool measureLayoutBounds(IDWriteTextLayout *layout, UINT32 length,
+                             float &width, float &height)
+    {
+        width = 0.0f;
+        height = 0.0f;
+        if (!layout || length == 0) {
+            return false;
+        }
+        layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        UINT32 count = 0;
+        layout->HitTestTextRange(0, length, 0.0f, 0.0f, nullptr, 0, &count);
+        if (count == 0) {
+            return false;
+        }
+        std::vector<DWRITE_HIT_TEST_METRICS> metrics(count);
+        UINT32 actual = 0;
+        if (FAILED(layout->HitTestTextRange(0, length, 0.0f, 0.0f,
+                                            metrics.data(), count, &actual)) ||
+            actual == 0)
+        {
+            return false;
+        }
+        for (UINT32 i = 0; i < actual; ++i) {
+            width = std::max(width, metrics[i].left + metrics[i].width);
+            height = std::max(height, metrics[i].top + metrics[i].height);
+        }
+        return width > 0.0f && height > 0.0f;
     }
 
     ComPtr<IDWriteTextFormat> createFormat(float fontSize)
@@ -1320,59 +1365,78 @@ private:
                                    m_selection.top + region.y,
                                    m_selection.left + region.x + region.width,
                                    m_selection.top + region.y + region.height);
+            const float boxWidth =
+                std::max(view.box.right - view.box.left, 1.0f);
+            const float boxHeight =
+                std::max(view.box.bottom - view.box.top, 1.0f);
             view.text = utf8ToWide(region.text);
             const float fontSize =
                 std::clamp(region.height * 0.72f, 11.0f, 48.0f);
-            view.format = createFormat(fontSize);
-            if (view.format) {
-                const float width =
-                    std::max(view.box.right - view.box.left + 18.0f, 32.0f);
-                const float height =
-                    std::max(view.box.bottom - view.box.top + 12.0f, 24.0f);
+            auto format = createFormat(fontSize);
+            if (format) {
                 m_dwrite->CreateTextLayout(
                     view.text.c_str(), static_cast<UINT32>(view.text.size()),
-                    view.format.Get(), width, height, &view.layout);
-                if (view.layout) {
-                    view.layout->SetTextAlignment(
-                        DWRITE_TEXT_ALIGNMENT_LEADING);
-                    view.layout->SetParagraphAlignment(
-                        DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-                }
+                    format.Get(), 4096.0f, 60.0f, &view.layout);
             }
-            if (view.layout) {
-                m_ocrViews.push_back(std::move(view));
+            if (!view.layout) {
+                continue;
             }
+            view.layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            view.layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            float layoutWidth = 0.0f;
+            float layoutHeight = 0.0f;
+            if (!measureLayoutBounds(view.layout.Get(),
+                                     static_cast<UINT32>(view.text.size()),
+                                     layoutWidth, layoutHeight))
+            {
+                continue;
+            }
+            view.layoutWidth = std::max(layoutWidth, 1.0f);
+            view.layoutHeight = std::max(layoutHeight, 1.0f);
+            view.scaleX = boxWidth / view.layoutWidth;
+            view.scaleY = boxHeight / view.layoutHeight;
+            m_ocrViews.push_back(std::move(view));
         }
         m_ocrActive = true;
         m_tool = ButtonId::Select;
-        m_ocrSelectedRegion = -1;
-        m_ocrSelectionAnchor = 0;
-        m_ocrSelectionCurrent = 0;
+        clearOcrSelection();
         clearStatus();
         InvalidateRect(m_hwnd, nullptr, FALSE);
     }
 
-    UINT32 hitTestOcr(const OcrRegionView &view, float x, float y) const
+    bool mapOcrPointToPosition(const OcrRegionView &view, float x, float y,
+                               UINT32 &position) const
     {
         if (!view.layout) {
-            return 0;
+            return false;
         }
+        const float localX =
+            std::clamp((x - view.box.left) / std::max(view.scaleX, 0.0001f),
+                       0.0f, view.layoutWidth);
+        const float localY =
+            std::clamp((y - view.box.top) / std::max(view.scaleY, 0.0001f),
+                       0.0f, view.layoutHeight);
         BOOL trailing = FALSE;
         BOOL inside = FALSE;
         DWRITE_HIT_TEST_METRICS metrics{};
-        view.layout->HitTestPoint(x - view.box.left, y - view.box.top,
-                                  &trailing, &inside, &metrics);
-        UINT32 position = metrics.textPosition + (trailing ? 1 : 0);
-        return std::min<UINT32>(position,
-                                static_cast<UINT32>(view.text.size()));
+        if (FAILED(view.layout->HitTestPoint(localX, localY, &trailing, &inside,
+                                             &metrics)))
+        {
+            return false;
+        }
+        const UINT32 mapped =
+            metrics.textPosition + (trailing ? metrics.length : 0);
+        position =
+            std::min<UINT32>(mapped, static_cast<UINT32>(view.text.size()));
+        return true;
     }
 
     int ocrRegionAt(float x, float y) const
     {
         for (std::size_t i = 0; i < m_ocrViews.size(); ++i) {
             const auto &box = m_ocrViews[i].box;
-            if (x >= box.left - 3.0f && x <= box.right + 18.0f &&
-                y >= box.top - 3.0f && y <= box.bottom + 3.0f)
+            if (x >= box.left - 2.0f && x <= box.right + 2.0f &&
+                y >= box.top - 2.0f && y <= box.bottom + 2.0f)
             {
                 return static_cast<int>(i);
             }
@@ -1380,25 +1444,162 @@ private:
         return -1;
     }
 
-    std::string selectedOcrText() const
+    struct OcrHit
     {
-        if (m_ocrSelectedRegion >= 0 &&
-            m_ocrSelectedRegion < static_cast<int>(m_ocrViews.size()))
-        {
-            const auto &view =
-                m_ocrViews[static_cast<std::size_t>(m_ocrSelectedRegion)];
-            const UINT32 start =
-                std::min(m_ocrSelectionAnchor, m_ocrSelectionCurrent);
-            const UINT32 end =
-                std::max(m_ocrSelectionAnchor, m_ocrSelectionCurrent);
-            if (end > start && end <= view.text.size()) {
-                return wideToUtf8(view.text.substr(start, end - start));
+        int region = -1;
+        UINT32 position = 0;
+    };
+
+    OcrHit nearestOcrPoint(float x, float y) const
+    {
+        if (m_ocrViews.empty()) {
+            return {};
+        }
+        int best = -1;
+        float bestDistance = std::numeric_limits<float>::max();
+        for (std::size_t i = 0; i < m_ocrViews.size(); ++i) {
+            const auto &box = m_ocrViews[i].box;
+            const float dx = x < box.left    ? box.left - x
+                             : x > box.right ? x - box.right
+                                             : 0.0f;
+            const float dy = y < box.top      ? box.top - y
+                             : y > box.bottom ? y - box.bottom
+                                              : 0.0f;
+            const float distance = dx * dx + dy * dy * 4.0f;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = static_cast<int>(i);
             }
         }
-        return {};
+        if (best < 0) {
+            return {};
+        }
+        OcrHit hit;
+        hit.region = best;
+        mapOcrPointToPosition(m_ocrViews[static_cast<std::size_t>(best)], x, y,
+                              hit.position);
+        return hit;
     }
 
-    void copyOcrText()
+    bool ocrSelectionRangeFor(int region, UINT32 &start, UINT32 &length) const
+    {
+        if (!hasOcrSelection() || region < 0 ||
+            region >= static_cast<int>(m_ocrViews.size()))
+        {
+            return false;
+        }
+        int startRegion = m_ocrAnchorRegion;
+        int endRegion = m_ocrFocusRegion;
+        UINT32 startPos = m_ocrAnchorPos;
+        UINT32 endPos = m_ocrFocusPos;
+        if (endRegion < startRegion ||
+            (endRegion == startRegion && endPos < startPos))
+        {
+            std::swap(startRegion, endRegion);
+            std::swap(startPos, endPos);
+        }
+        if (region < startRegion || region > endRegion) {
+            return false;
+        }
+        const auto &view = m_ocrViews[static_cast<std::size_t>(region)];
+        const UINT32 textLength = static_cast<UINT32>(view.text.size());
+        if (startRegion == endRegion) {
+            start = std::min(startPos, textLength);
+            const UINT32 end = std::min(endPos, textLength);
+            if (end <= start) {
+                return false;
+            }
+            length = end - start;
+            return true;
+        }
+        if (region == startRegion) {
+            start = std::min(startPos, textLength);
+            if (textLength <= start) {
+                return false;
+            }
+            length = textLength - start;
+            return true;
+        }
+        if (region == endRegion) {
+            start = 0;
+            length = std::min(endPos, textLength);
+            return length > 0;
+        }
+        start = 0;
+        length = textLength;
+        return length > 0;
+    }
+
+    void selectOcrLine(int region)
+    {
+        if (region < 0 || region >= static_cast<int>(m_ocrViews.size())) {
+            return;
+        }
+        const auto &view = m_ocrViews[static_cast<std::size_t>(region)];
+        m_ocrAnchorRegion = region;
+        m_ocrAnchorPos = 0;
+        m_ocrFocusRegion = region;
+        m_ocrFocusPos = static_cast<UINT32>(view.text.size());
+        clearStatus();
+        if (m_hwnd) {
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+        }
+    }
+
+    void selectAllOcr()
+    {
+        if (!m_ocrActive || m_ocrViews.empty()) {
+            return;
+        }
+        m_ocrAnchorRegion = 0;
+        m_ocrAnchorPos = 0;
+        m_ocrFocusRegion = static_cast<int>(m_ocrViews.size()) - 1;
+        m_ocrFocusPos = static_cast<UINT32>(m_ocrViews.back().text.size());
+        clearStatus();
+        if (m_hwnd) {
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+        }
+    }
+
+    std::string selectedOcrText() const
+    {
+        if (!hasOcrSelection()) {
+            return {};
+        }
+        int startRegion = m_ocrAnchorRegion;
+        int endRegion = m_ocrFocusRegion;
+        UINT32 startPos = m_ocrAnchorPos;
+        UINT32 endPos = m_ocrFocusPos;
+        if (endRegion < startRegion ||
+            (endRegion == startRegion && endPos < startPos))
+        {
+            std::swap(startRegion, endRegion);
+            std::swap(startPos, endPos);
+        }
+        std::string result;
+        for (int region = startRegion;
+             region <= endRegion &&
+             region < static_cast<int>(m_ocrViews.size());
+             ++region)
+        {
+            const auto &view = m_ocrViews[static_cast<std::size_t>(region)];
+            const UINT32 textLength = static_cast<UINT32>(view.text.size());
+            UINT32 start = region == startRegion ? startPos : 0;
+            UINT32 end = region == endRegion ? endPos : textLength;
+            start = std::min(start, textLength);
+            end = std::min(end, textLength);
+            if (end <= start) {
+                continue;
+            }
+            if (!result.empty()) {
+                result.push_back('\n');
+            }
+            result += wideToUtf8(view.text.substr(start, end - start));
+        }
+        return result;
+    }
+
+    void copyOcrText(bool closeAfter)
     {
         std::string text = selectedOcrText();
         if (text.empty()) {
@@ -1414,12 +1615,17 @@ private:
                       true);
             return;
         }
-        if (m_request.notify) {
-            m_request.notify(isChinese() ? "OCR 文字已复制到剪贴板"
-                                         : "OCR text copied to clipboard",
-                             false);
+        if (closeAfter) {
+            if (m_request.notify) {
+                m_request.notify(isChinese() ? "OCR 文字已复制到剪贴板"
+                                             : "OCR text copied to clipboard",
+                                 false);
+            }
+            hideOverlay();
+            return;
         }
-        hideOverlay();
+        setStatus(tr(L"已复制选中文字", L"Selected text copied"), false);
+        InvalidateRect(m_hwnd, nullptr, FALSE);
     }
 
     // ---- composite ----
@@ -1623,7 +1829,7 @@ private:
             break;
         case ButtonId::Ocr:
             if (m_ocrActive) {
-                copyOcrText();
+                copyOcrText(true);
                 return;
             }
             if (m_ocrBusy) {
@@ -1778,48 +1984,41 @@ private:
 
     void paintOcrViews()
     {
-        if (!m_ocrActive || m_ocrViews.empty()) {
+        if (!m_ocrActive || m_ocrViews.empty() || !hasOcrSelection()) {
             return;
         }
+        const D2D1_COLOR_F highlight = D2D1::ColorF(0x0078D7, 0.32f);
         for (std::size_t i = 0; i < m_ocrViews.size(); ++i) {
-            const auto &view = m_ocrViews[i];
-            const D2D1_RECT_F box = D2D1::RectF(
-                view.box.left - 2.0f, view.box.top - 2.0f,
-                std::max(view.box.right + 18.0f, view.box.left + 20.0f),
-                view.box.bottom + 4.0f);
-            fillRoundedRect(box, 4.0f, D2D1::ColorF(0.1f, 0.35f, 0.82f, 0.9f));
-            if (static_cast<int>(i) == m_ocrSelectedRegion && view.layout &&
-                m_ocrSelectionAnchor != m_ocrSelectionCurrent)
-            {
-                const UINT32 start =
-                    std::min(m_ocrSelectionAnchor, m_ocrSelectionCurrent);
-                const UINT32 length =
-                    std::max(m_ocrSelectionAnchor, m_ocrSelectionCurrent) -
-                    start;
-                UINT32 count = 0;
-                view.layout->HitTestTextRange(start, length, 0, 0, nullptr, 0,
-                                              &count);
-                if (count > 0) {
-                    std::vector<DWRITE_HIT_TEST_METRICS> metrics(count);
-                    UINT32 actual = 0;
-                    view.layout->HitTestTextRange(
-                        start, length, 0, 0, metrics.data(), count, &actual);
-                    for (UINT32 index = 0; index < actual; ++index) {
-                        const auto &m = metrics[index];
-                        fillRect(D2D1::RectF(view.box.left + m.left,
-                                             view.box.top + m.top,
-                                             view.box.left + m.left + m.width,
-                                             view.box.top + m.top + m.height),
-                                 D2D1::ColorF(1.0f, 0.82f, 0.15f, 0.65f));
-                    }
-                }
+            UINT32 start = 0;
+            UINT32 length = 0;
+            if (!ocrSelectionRangeFor(static_cast<int>(i), start, length)) {
+                continue;
             }
-            if (view.layout && m_brush) {
-                m_brush->SetColor(D2D1::ColorF(1, 1, 1, 1));
-                m_renderTarget->DrawTextLayout(
-                    D2D1::Point2F(view.box.left, view.box.top),
-                    view.layout.Get(), m_brush.Get(),
-                    D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            const auto &view = m_ocrViews[i];
+            if (!view.layout) {
+                continue;
+            }
+            UINT32 count = 0;
+            view.layout->HitTestTextRange(start, length, 0.0f, 0.0f, nullptr, 0,
+                                          &count);
+            if (count == 0) {
+                continue;
+            }
+            std::vector<DWRITE_HIT_TEST_METRICS> metrics(count);
+            UINT32 actual = 0;
+            if (FAILED(view.layout->HitTestTextRange(
+                    start, length, 0.0f, 0.0f, metrics.data(), count, &actual)))
+            {
+                continue;
+            }
+            for (UINT32 index = 0; index < actual; ++index) {
+                const auto &m = metrics[index];
+                const D2D1_RECT_F rect = D2D1::RectF(
+                    view.box.left + m.left * view.scaleX,
+                    view.box.top + m.top * view.scaleY,
+                    view.box.left + (m.left + m.width) * view.scaleX,
+                    view.box.top + (m.top + m.height) * view.scaleY);
+                fillRect(rect, highlight);
             }
         }
     }
@@ -2070,6 +2269,29 @@ private:
         m_dragStart = D2D1::Point2F(x, y);
         m_dragCurrent = m_dragStart;
 
+        if (m_ocrActive) {
+            const int region = ocrRegionAt(x, y);
+            if (region >= 0) {
+                UINT32 position = 0;
+                mapOcrPointToPosition(
+                    m_ocrViews[static_cast<std::size_t>(region)], x, y,
+                    position);
+                m_ocrAnchorRegion = region;
+                m_ocrAnchorPos = position;
+                m_ocrFocusRegion = region;
+                m_ocrFocusPos = position;
+                m_dragMode = DragMode::OcrSelect;
+                SetCapture(m_hwnd);
+                clearStatus();
+            }
+            else {
+                clearOcrSelection();
+                clearStatus();
+                m_dragMode = DragMode::None;
+            }
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+            return;
+        }
         if (!m_hasSelection) {
             clearSelectionContent();
             m_tool = ButtonId::Select;
@@ -2079,28 +2301,12 @@ private:
             return;
         }
         if (m_tool == ButtonId::Select && !pointInSelection(x, y)) {
-            if (m_ocrActive || m_ocrBusy) {
-                clearOcrViewsOnly();
-            }
             m_hasSelection = false;
             m_selection = {};
             clearSelectionContent();
             m_dragMode = DragMode::NewSelection;
             SetCapture(m_hwnd);
             InvalidateRect(m_hwnd, nullptr, FALSE);
-            return;
-        }
-        if (m_ocrActive) {
-            const int region = ocrRegionAt(x, y);
-            if (region >= 0) {
-                m_ocrSelectedRegion = region;
-                m_ocrSelectionAnchor = hitTestOcr(
-                    m_ocrViews[static_cast<std::size_t>(region)], x, y);
-                m_ocrSelectionCurrent = m_ocrSelectionAnchor;
-                m_dragMode = DragMode::OcrSelect;
-                SetCapture(m_hwnd);
-                InvalidateRect(m_hwnd, nullptr, FALSE);
-            }
             return;
         }
         switch (m_tool) {
@@ -2252,15 +2458,14 @@ private:
             }
             break;
         }
-        case DragMode::OcrSelect:
-            if (m_ocrSelectedRegion >= 0 &&
-                m_ocrSelectedRegion < static_cast<int>(m_ocrViews.size()))
-            {
-                m_ocrSelectionCurrent = hitTestOcr(
-                    m_ocrViews[static_cast<std::size_t>(m_ocrSelectedRegion)],
-                    x, y);
+        case DragMode::OcrSelect: {
+            const OcrHit hit = nearestOcrPoint(x, y);
+            if (hit.region >= 0) {
+                m_ocrFocusRegion = hit.region;
+                m_ocrFocusPos = hit.position;
             }
             break;
+        }
         case DragMode::None:
             break;
         }
@@ -2354,9 +2559,13 @@ private:
             deleteSelectedAnnotation();
             return;
         }
+        if (ctrl && key == 'A' && m_ocrActive) {
+            selectAllOcr();
+            return;
+        }
         if (key == VK_RETURN) {
             if (m_ocrActive && !selectedOcrText().empty()) {
-                copyOcrText();
+                copyOcrText(true);
             }
             else if (m_hasSelection) {
                 copySelection();
@@ -2379,7 +2588,7 @@ private:
         }
         if (ctrl && key == 'C') {
             if (m_ocrActive) {
-                copyOcrText();
+                copyOcrText(false);
             }
             else if (m_hasSelection) {
                 copySelection();
@@ -2529,6 +2738,28 @@ private:
             onMouseDown(static_cast<float>(GET_X_LPARAM(lParam)),
                         static_cast<float>(GET_Y_LPARAM(lParam)));
             return 0;
+        case WM_LBUTTONDBLCLK: {
+            const float x = static_cast<float>(GET_X_LPARAM(lParam));
+            const float y = static_cast<float>(GET_Y_LPARAM(lParam));
+            if (m_ocrActive) {
+                const int region = ocrRegionAt(x, y);
+                if (region >= 0) {
+                    selectOcrLine(region);
+                }
+                else {
+                    clearOcrSelection();
+                    clearStatus();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                if (GetCapture() == hwnd) {
+                    ReleaseCapture();
+                }
+                m_dragMode = DragMode::None;
+                return 0;
+            }
+            onMouseDown(x, y);
+            return 0;
+        }
         case WM_MOUSEMOVE:
             onMouseMove(static_cast<float>(GET_X_LPARAM(lParam)),
                         static_cast<float>(GET_Y_LPARAM(lParam)));
@@ -2640,9 +2871,10 @@ private:
     std::thread m_ocrThread;
     std::vector<OcrRegionView> m_ocrViews;
     std::string m_ocrResultText;
-    int m_ocrSelectedRegion = -1;
-    UINT32 m_ocrSelectionAnchor = 0;
-    UINT32 m_ocrSelectionCurrent = 0;
+    int m_ocrAnchorRegion = -1;
+    UINT32 m_ocrAnchorPos = 0;
+    int m_ocrFocusRegion = -1;
+    UINT32 m_ocrFocusPos = 0;
 };
 } // namespace
 

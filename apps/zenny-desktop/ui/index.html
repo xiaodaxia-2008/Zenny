@@ -82,11 +82,8 @@
       .subnav {
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: 4px;
         padding-left: 16px;
-        border-top: 1px solid var(--border);
-        margin-top: 6px;
-        padding-top: 6px;
       }
       .brand-sub {
         font-size: 12px;
@@ -572,6 +569,7 @@
         </div>
         <span class="status" id="onboarding-status"></span>
         <div class="actions right">
+          <button class="ghost" id="onboarding-quit" type="button">Quit</button>
           <button class="primary" id="onboarding-finish" type="button">Finish</button>
         </div>
       </div>
@@ -737,6 +735,7 @@
       <section id="page-diagnostics">
         <div class="page-header">
           <h2>Runtime Logs</h2>
+          <span class="status" id="log-path"></span>
           <span class="status" id="diagnostics-status"></span>
           <span class="spacer"></span>
           <button class="ghost" id="diagnostics-copy" type="button">Copy</button>
@@ -1399,6 +1398,7 @@
             const option = document.createElement("option");
             option.textContent = "(no log files)";
             select.append(option);
+            document.getElementById("log-path").textContent = "";
             return;
           }
           for (const file of files) {
@@ -1407,6 +1407,7 @@
             option.textContent = file;
             select.append(option);
           }
+          document.getElementById("log-path").textContent = select.value;
         } catch (error) {
           diagnosticsStatus.textContent = String(error);
         }
@@ -1428,6 +1429,9 @@
       }
 
       document.getElementById("log-tail").addEventListener("click", tailLog);
+      document.getElementById("log-file").addEventListener("change", (event) => {
+        document.getElementById("log-path").textContent = event.target.value;
+      });
       document.getElementById("log-clear").addEventListener("click", async () => {
         try {
           await invoke("log_clear");
@@ -1843,6 +1847,8 @@
           setStatus(document.getElementById("onboarding-status"), String(error), true);
         }
       }
+
+      document.getElementById("onboarding-quit").addEventListener("click", () => invoke("app_quit"));
 
       document.getElementById("onboarding-download").addEventListener("click", async () => {
         const status = document.getElementById("onboarding-asr-status");

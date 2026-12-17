@@ -132,6 +132,45 @@
       h3:first-child {
         margin-top: 0;
       }
+      .card {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px 18px;
+        margin-bottom: 8px;
+      }
+      .card-header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .card-header h3 {
+        flex: 1;
+      }
+      .setting-row {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin: 0.5rem 0;
+      }
+      .setting-label {
+        width: 165px;
+        flex: none;
+        color: var(--muted);
+        font-size: 0.82rem;
+      }
+      .setting-value {
+        width: 48px;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      .setting-row input[type="range"] {
+        flex: 1;
+      }
+      .setting-row select,
+      .setting-row input[type="text"],
+      .setting-row input[type="number"] {
+        flex: 1;
+      }
       main {
         padding: 1.25rem;
         max-width: 900px;
@@ -518,73 +557,53 @@
       </div>
       <section id="page-settings" class="active">
         <form id="settings-form">
-          <div class="grid">
-            <label>Theme
+          <div class="card">
+            <h3>Appearance &amp; Theme</h3>
+            <div class="setting-row">
+              <span class="setting-label">UI Style</span>
               <select name="theme">
                 <option value="system">system</option>
                 <option value="light">light</option>
                 <option value="dark">dark</option>
               </select>
-            </label>
-            <label>Language
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">Language</span>
               <select name="language">
                 <option value="system">system</option>
                 <option value="zh">zh</option>
                 <option value="en">en</option>
               </select>
-            </label>
-            <label>Mode
-              <select name="activeMode">
-                <option value="asr_only">asr_only</option>
-                <option value="asr_llm">asr_llm</option>
-                <option value="asr_llm_ocr">asr_llm_ocr</option>
-              </select>
-            </label>
-            <label>Trigger hotkey
-              <input name="triggerHotkey" type="text" placeholder="Ctrl+Alt+Space" />
-            </label>
-            <label>Revision hotkey
-              <input name="revisionHotkey" type="text" />
-            </label>
-            <label>Paste delay (ms)
-              <input name="pasteDelayMs" type="number" min="0" max="5000" />
-            </label>
-            <label>Overlay opacity
-              <input name="overlayOpacity" type="number" min="0.1" max="1" step="0.05" />
-            </label>
-            <label>TTS provider
-              <select name="ttsProvider">
-                <option value="edge">edge</option>
-                <option value="melo">melo</option>
-              </select>
-            </label>
-            <label>Edge voice
-              <input name="ttsEdgeVoice" type="text" />
-            </label>
-            <label>LLM provider id
-              <input name="llmProviderId" type="text" />
-            </label>
-            <label class="check"><input name="useClipboard" type="checkbox" /> Paste through clipboard</label>
-            <label class="check"><input name="copyToClipboard" type="checkbox" /> Keep text in clipboard</label>
-            <label class="check"><input name="restoreClipboard" type="checkbox" /> Restore clipboard</label>
-            <label class="check"><input name="startMinimized" type="checkbox" /> Start minimized</label>
-            <label class="check"><input name="ocrEnglishWordsOnly" type="checkbox" /> OCR English words only</label>
-            <label class="wide">LLM system prompt
-              <textarea name="llmSystemPrompt"></textarea>
-            </label>
-            <label class="wide">LLM user prompt
-              <textarea name="llmUserPrompt"></textarea>
-            </label>
+            </div>
           </div>
-          <h3>Local Service</h3>
-          <div class="record">
-            <span class="dot" id="service-dot"></span>
-            <strong id="service-label">Stopped</strong>
-            <span class="status" id="service-address"></span>
+          <div class="card">
+            <h3>Overlay &amp; Interaction</h3>
+            <div class="setting-row">
+              <span class="setting-label">Overlay Opacity</span>
+              <input name="overlayOpacity" type="range" min="0.2" max="1" step="0.05" />
+              <span class="setting-value" id="opacity-value">80%</span>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">Paste Delay (ms)</span>
+              <input name="pasteDelayMs" type="number" min="0" max="5000" placeholder="200 (0-5000)" />
+            </div>
+            <label class="check"><input name="useClipboard" type="checkbox" /> Paste output via clipboard</label>
+            <label class="check"><input name="copyToClipboard" type="checkbox" /> Also copy result to clipboard</label>
+            <label class="check"><input name="restoreClipboard" type="checkbox" /> Restore clipboard after pasting</label>
+            <label class="check"><input name="ocrEnglishWordsOnly" type="checkbox" /> Extract English words only from OCR context</label>
+            <label class="check"><input name="startMinimized" type="checkbox" /> Start minimized to system tray</label>
           </div>
-          <div class="actions">
-            <button class="primary" id="service-start" type="button">Start service</button>
-            <button class="ghost" id="service-stop" type="button">Stop</button>
+          <div class="card">
+            <h3>Local Service</h3>
+            <div class="record">
+              <span class="dot" id="service-dot"></span>
+              <strong id="service-label">Stopped</strong>
+              <span class="status" id="service-address"></span>
+            </div>
+            <div class="actions">
+              <button class="primary" id="service-start" type="button">Start service</button>
+              <button class="ghost" id="service-stop" type="button">Stop</button>
+            </div>
           </div>
         </form>
       </section>
@@ -601,27 +620,74 @@
         <div class="empty" id="history-empty" hidden>No entries.</div>
       </section>
       <section id="page-record">
-        <div class="record">
-          <span class="dot" id="record-dot"></span>
-          <strong id="record-label">Idle</strong>
-          <span class="status" id="record-error"></span>
+        <div class="card">
+          <div class="card-header">
+            <h3>Mode &amp; Hotkeys</h3>
+            <button class="ghost" id="reset-hotkeys" type="button">Restore Default Hotkeys</button>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Working Mode</span>
+            <select name="activeMode">
+              <option value="asr_only">ASR Only</option>
+              <option value="asr_llm">ASR + AI Polish (LLM)</option>
+              <option value="asr_llm_ocr">ASR + Screen OCR + AI Polish</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Record Hotkey</span>
+            <input name="triggerHotkey" id="trigger-hotkey-input" type="text" readonly placeholder="e.g. Ctrl+Alt+Space" />
+            <button class="ghost" data-record="trigger-hotkey-input" type="button">Record</button>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Revision Hotkey</span>
+            <input name="revisionHotkey" id="revision-hotkey-input" type="text" readonly placeholder="Leave empty if unused" />
+            <button class="ghost" data-record="revision-hotkey-input" type="button">Record</button>
+          </div>
         </div>
-        <div class="actions">
-          <button class="primary" id="record-start" type="button">Start recording</button>
-          <button class="ghost" id="record-stop" type="button">Stop</button>
+        <div class="card">
+          <h3>Recording</h3>
+          <div class="record">
+            <span class="dot" id="record-dot"></span>
+            <strong id="record-label">Idle</strong>
+            <span class="status" id="record-error"></span>
+          </div>
+          <div class="actions">
+            <button class="primary" id="record-start" type="button">Start recording</button>
+            <button class="ghost" id="record-stop" type="button">Stop</button>
+          </div>
+          <label class="wide" style="margin-top: 1rem">
+            Last transcription
+            <pre id="record-text">–</pre>
+          </label>
         </div>
-        <label class="wide" style="margin-top: 1rem">
-          Last transcription
-          <pre id="record-text">–</pre>
-        </label>
       </section>
       <section id="page-models">
-        <div class="actions" style="margin-top: 0">
-          <button class="ghost" id="models-reload" type="button">Reload</button>
-          <button class="ghost" id="install-cancel" type="button">Cancel install</button>
-          <span class="status" id="install-status"></span>
+        <div class="card">
+          <h3>Speech Recognition &amp; Synthesis (ASR / TTS)</h3>
+          <div class="setting-row">
+            <span class="setting-label">TTS Engine</span>
+            <select name="ttsProvider">
+              <option value="edge">Edge TTS (Online)</option>
+              <option value="melo">MeloTTS (Local)</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Edge TTS Voice</span>
+            <input name="ttsEdgeVoice" type="text" placeholder="e.g. zh-CN-XiaoxiaoNeural" />
+          </div>
+          <label class="wide">Hotwords (space-separated for ASR &amp; LLM)
+            <textarea name="hotwords" placeholder="e.g. Zenny SherpaONNX"></textarea>
+          </label>
         </div>
-        <div class="history" id="models-list"></div>
+        <div class="card">
+          <div class="card-header">
+            <h3>Models</h3>
+            <button class="ghost" id="models-reload" type="button">Reload</button>
+            <button class="ghost" id="install-cancel" type="button">Cancel install</button>
+          </div>
+          <span class="status" id="install-status"></span>
+          <div class="history" id="models-list"></div>
+        </div>
       </section>
       <section id="page-diagnostics">
         <div class="page-header">
@@ -639,33 +705,75 @@
         </div>
       </section>
       <section id="page-keywords">
-        <h3>Keywords &amp; Wake</h3>
-        <div class="grid">
-          <label class="check"><input name="wakeWordEnabled" type="checkbox" /> Wake word enabled</label>
-          <label class="wide">Hotwords (one per line)
-            <textarea name="hotwords"></textarea>
-          </label>
+        <div class="card">
+          <h3>Voice Control Keywords</h3>
+          <label class="check"><input name="voiceControlKeywordsEnabled" type="checkbox" /> Enable voice control keywords (separate multiple keywords with commas)</label>
+          <div class="setting-row">
+            <span class="setting-label">Stop &amp; Insert Text</span>
+            <input name="voiceStopAsrKeyword" type="text" placeholder="结束录音" />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Stop &amp; AI Polish</span>
+            <input name="voiceStopLlmKeyword" type="text" placeholder="结束录音并整理" />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Stop &amp; OCR + AI Fix</span>
+            <input name="voiceStopOcrLlmKeyword" type="text" placeholder="结束录音并修复" />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Auto-press Enter to Send</span>
+            <input name="voiceSendKeyword" type="text" placeholder="发送出去" />
+          </div>
+          <hr />
+          <label class="check"><input name="wakeWordEnabled" type="checkbox" /> Enable wake-word activation (ZH/EN, comma-separated)</label>
+          <div class="setting-row">
+            <span class="setting-label">Wake-Word Language</span>
+            <select name="wakeWordLanguage">
+              <option value="zh">Chinese (WenetSpeech)</option>
+              <option value="en">English (GigaSpeech)</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Wake Word</span>
+            <input name="wakeWord" type="text" placeholder="开始录音" />
+          </div>
         </div>
       </section>
       <section id="page-providers">
-        <div class="grid">
-          <label>Provider
-            <select id="provider-select"></select>
+        <div class="card">
+          <h3>AI / LLM Configuration</h3>
+          <div class="setting-row">
+            <span class="setting-label">Provider ID</span>
+            <input name="llmProviderId" type="text" />
+          </div>
+          <label class="wide">System Prompt
+            <textarea name="llmSystemPrompt"></textarea>
           </label>
-          <label>Endpoint
-            <input id="provider-endpoint" type="text" />
-          </label>
-          <label>Model
-            <input id="provider-model" type="text" />
-          </label>
-          <label>API key (empty keeps the current one)
-            <input id="provider-key" type="password" autocomplete="off" />
+          <label class="wide">User Prompt Template
+            <textarea name="llmUserPrompt"></textarea>
           </label>
         </div>
-        <div class="actions">
-          <button class="primary" id="provider-save" type="button">Save</button>
-          <button class="ghost" id="provider-use" type="button">Use this provider</button>
-          <span class="status" id="provider-status"></span>
+        <div class="card">
+          <h3>Providers</h3>
+          <div class="grid">
+            <label>Provider
+              <select id="provider-select"></select>
+            </label>
+            <label>Endpoint
+              <input id="provider-endpoint" type="text" />
+            </label>
+            <label>Model
+              <input id="provider-model" type="text" />
+            </label>
+            <label>API key (empty keeps the current one)
+              <input id="provider-key" type="password" autocomplete="off" />
+            </label>
+          </div>
+          <div class="actions">
+            <button class="primary" id="provider-save" type="button">Save</button>
+            <button class="ghost" id="provider-use" type="button">Use this provider</button>
+            <span class="status" id="provider-status"></span>
+          </div>
         </div>
       </section>
       <section id="page-rules">
@@ -720,13 +828,14 @@
 
       const textFields = [
         "triggerHotkey", "revisionHotkey", "ttsEdgeVoice", "llmProviderId",
-        "llmSystemPrompt", "llmUserPrompt",
+        "llmSystemPrompt", "llmUserPrompt", "wakeWord", "voiceStopAsrKeyword",
+        "voiceStopLlmKeyword", "voiceStopOcrLlmKeyword", "voiceSendKeyword",
       ];
       const numberFields = ["pasteDelayMs", "overlayOpacity"];
-      const selectFields = ["theme", "language", "activeMode", "ttsProvider"];
+      const selectFields = ["theme", "language", "activeMode", "ttsProvider", "wakeWordLanguage"];
       const checkFields = [
         "useClipboard", "copyToClipboard", "restoreClipboard", "startMinimized",
-        "ocrEnglishWordsOnly", "wakeWordEnabled",
+        "ocrEnglishWordsOnly", "wakeWordEnabled", "voiceControlKeywordsEnabled",
       ];
       const form = document.getElementById("settings-form");
       const settingsStatus = document.getElementById("settings-status");
@@ -753,6 +862,7 @@
           control(name).checked = Boolean(state[name]);
         }
         control("hotwords").value = (state.hotwords ?? []).join("\n");
+        control("overlayOpacity").dispatchEvent(new Event("input"));
       }
 
       async function reloadSettings() {
@@ -796,6 +906,51 @@
       });
 
       document.getElementById("reload-settings").addEventListener("click", reloadSettings);
+
+      const opacityValue = document.getElementById("opacity-value");
+      control("overlayOpacity").addEventListener("input", (event) => {
+        opacityValue.textContent = `${Math.round(Number(event.target.value) * 100)}%`;
+      });
+
+      let recordingHotkey = null;
+      for (const button of document.querySelectorAll("[data-record]")) {
+        button.addEventListener("click", () => {
+          const input = document.getElementById(button.dataset.record);
+          recordingHotkey = input;
+          input.value = "";
+          input.placeholder = "Press key…";
+          input.focus();
+        });
+      }
+      document.addEventListener("keydown", (event) => {
+        if (!recordingHotkey) {
+          return;
+        }
+        event.preventDefault();
+        if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) {
+          return;
+        }
+        const parts = [];
+        if (event.ctrlKey) parts.push("Ctrl");
+        if (event.altKey) parts.push("Alt");
+        if (event.shiftKey) parts.push("Shift");
+        if (event.metaKey) parts.push("Win");
+        let key = event.key;
+        if (key === " ") {
+          key = "Space";
+        } else if (key.length === 1) {
+          key = key.toUpperCase();
+        }
+        parts.push(key);
+        recordingHotkey.value = parts.join("+");
+        recordingHotkey = null;
+      });
+
+      document.getElementById("reset-hotkeys").addEventListener("click", () => {
+        document.getElementById("trigger-hotkey-input").value = "Ctrl+Alt+Space";
+        document.getElementById("revision-hotkey-input").value = "";
+        setStatus(settingsStatus, "Default hotkeys restored; click Save to apply");
+      });
 
       const historyList = document.getElementById("history-list");
       const historyEmpty = document.getElementById("history-empty");

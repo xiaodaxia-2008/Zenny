@@ -12,6 +12,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -197,6 +198,13 @@ struct ShapeMenuItem
     bool active = false;
 };
 
+struct RecordMenuItem
+{
+    RecordingFormat format = RecordingFormat::Gif;
+    std::wstring label;
+    D2D1_RECT_F rect{};
+};
+
 struct ToolButton
 {
     int id = 0;
@@ -342,6 +350,7 @@ private:
         Select,
         Shape,
         Text,
+        Record,
         Color,
         Undo,
         Delete,
@@ -577,6 +586,10 @@ private:
         m_shapeMenu.clear();
         m_shapeMenuRect = {};
         m_hoveredShapeItem = -1;
+        m_recordMenuOpen = false;
+        m_recordMenu.clear();
+        m_recordMenuRect = {};
+        m_hoveredRecordItem = -1;
         m_paletteOpen = false;
         m_palette.clear();
         m_paletteRect = {};
@@ -703,6 +716,7 @@ private:
         m_resizeAnnotationHandle = -1;
         m_paletteOpen = false;
         m_shapeMenuOpen = false;
+        m_recordMenuOpen = false;
         clearOcrState();
         clearStatus();
     }
@@ -1277,6 +1291,7 @@ private:
              std::wstring(isChinese() ? shapeDef.zh : shapeDef.en) + L" ▾",
              std::wstring(isChinese() ? shapeDef.zh : shapeDef.en) + L" ▾"},
             {ButtonId::Text, L"文字", L"Text"},
+            {ButtonId::Record, L"录制 ▾", L"Record ▾"},
             {ButtonId::Color, L"颜色", L"Color"},
             {ButtonId::Undo, L"撤销", L"Undo"},
             {ButtonId::Delete, L"删除", L"Delete"},
@@ -1328,7 +1343,11 @@ private:
             button.rect = D2D1::RectF(x, y, x + widths[i], y + height);
             button.active =
                 (static_cast<int>(m_tool) == button.id &&
-                 button.id <= static_cast<int>(ButtonId::Text)) ||
+                 (button.id == static_cast<int>(ButtonId::Select) ||
+                  button.id == static_cast<int>(ButtonId::Shape) ||
+                  button.id == static_cast<int>(ButtonId::Text))) ||
+                (button.id == static_cast<int>(ButtonId::Record) &&
+                 m_recordMenuOpen) ||
                 (button.id == static_cast<int>(ButtonId::Color) &&
                  m_paletteOpen) ||
                 (button.id == static_cast<int>(ButtonId::Ocr) && m_ocrActive);
@@ -1414,6 +1433,106 @@ private:
                 m_shapeMenu.push_back(std::move(item));
             }
         }
+
+        m_recordMenu.clear();
+        m_recordMenuRect = {};
+        if (m_recordMenuOpen) {
+            struct RecordDef
+            {
+                RecordingFormat format;
+                const wchar_t *zh;
+                const wchar_t *en;
+            };
+
+            constexpr std::array<RecordDef, 2> recordDefs{{
+                {RecordingFormat::Gif, L"录制 GIF", L"Record GIF"},
+                {RecordingFormat::Mp4, L"录制 MP4", L"Record MP4"},
+            }};
+            constexpr float recordWidth = 156.0f;
+            constexpr float recordItemHeight = 32.0f;
+            constexpr float recordGap = 4.0f;
+            constexpr float recordPadding = 8.0f;
+            const float menuHeight =
+                static_cast<float>(recordDefs.size()) * recordItemHeight +
+                static_cast<float>(recordDefs.size() - 1) * recordGap +
+                recordPadding * 2.0f;
+            const float menuX =
+                std::clamp(m_toolbarRect.left, 4.0f,
+                           std::max(4.0f, screenWidth - recordWidth - 4.0f));
+            float menuY = barY - menuHeight - 6.0f;
+            if (menuY < 4.0f) {
+                menuY = std::min(screenHeight - menuHeight - 4.0f,
+                                 barY + barHeight + 6.0f);
+            }
+            m_recordMenuRect = D2D1::RectF(menuX, menuY, menuX + recordWidth,
+                                           menuY + menuHeight);
+            for (std::size_t i = 0; i < recordDefs.size(); ++i) {
+                RecordMenuItem item;
+                item.format = recordDefs[i].format;
+                item.label = isChinese() ? recordDefs[i].zh : recordDefs[i].en;
+                const float itemY =
+                    menuY + recordPadding +
+                    static_cast<float>(i) * (recordItemHeight + recordGap);
+                item.rect = D2D1::RectF(menuX + recordPadding, itemY,
+                                        menuX + recordWidth - recordPadding,
+                                        itemY + recordItemHeight);
+                m_recordMenu.push_back(std::move(item));
+            }
+        }
+    }
+
+    int hitRecordMenu(float x, float y) const
+    {
+        for (std::size_t i = 0; i < m_recordMenu.size(); ++i) {
+            const auto &rect = m_recordMenu[i].rect;
+            if (x >= rect.left && x <= rect.right && y >= rect.top &&
+                y <= rect.bottom)
+            {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    bool pointInRecordMenu(float x, float y) const
+    {
+        return m_recordMenuOpen && x >= m_recordMenuRect.left &&
+               x <= m_recordMenuRect.right && y >= m_recordMenuRect.top &&
+               y <= m_recordMenuRect.bottom;
+    }
+
+    void startRecordingFormat(RecordingFormat format)
+    {
+        m_recordMenuOpen = false;
+        if (!m_hasSelection || !m_request.startRecording) {
+            if (m_hwnd) {
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+            }
+            return;
+        }
+        const int left = std::clamp(
+            static_cast<int>(std::round(m_selection.left)), 0, m_desktopWidth);
+        const int top = std::clamp(
+            static_cast<int>(std::round(m_selection.top)), 0, m_desktopHeight);
+        const int right =
+            std::clamp(static_cast<int>(std::round(m_selection.right)), left,
+                       m_desktopWidth);
+        const int bottom =
+            std::clamp(static_cast<int>(std::round(m_selection.bottom)), top,
+                       m_desktopHeight);
+        int width = right - left;
+        int height = bottom - top;
+        if (width < 2 || height < 2) {
+            return;
+        }
+        // H.264 requires even dimensions; GIF also works with the same crop.
+        width &= ~1;
+        height &= ~1;
+        const int absoluteX = m_request.desktop.originX + left;
+        const int absoluteY = m_request.desktop.originY + top;
+        auto callback = m_request.startRecording;
+        hideOverlay();
+        callback(absoluteX, absoluteY, width, height, format);
     }
 
     int hitShapeMenu(float x, float y) const
@@ -2202,6 +2321,7 @@ private:
             m_tool = ButtonId::Select;
             m_paletteOpen = false;
             m_shapeMenuOpen = false;
+            m_recordMenuOpen = false;
             if (m_ocrActive) {
                 clearOcrViewsOnly();
             }
@@ -2209,6 +2329,7 @@ private:
         case ButtonId::Shape:
             m_tool = ButtonId::Shape;
             m_paletteOpen = false;
+            m_recordMenuOpen = false;
             m_shapeMenuOpen = !m_shapeMenuOpen;
             m_hoveredShapeItem = -1;
             clearOcrViewsOnly();
@@ -2217,10 +2338,19 @@ private:
             m_tool = ButtonId::Text;
             m_paletteOpen = false;
             m_shapeMenuOpen = false;
+            m_recordMenuOpen = false;
+            clearOcrViewsOnly();
+            break;
+        case ButtonId::Record:
+            m_paletteOpen = false;
+            m_shapeMenuOpen = false;
+            m_recordMenuOpen = !m_recordMenuOpen;
+            m_hoveredRecordItem = -1;
             clearOcrViewsOnly();
             break;
         case ButtonId::Color:
             m_shapeMenuOpen = false;
+            m_recordMenuOpen = false;
             m_paletteOpen = !m_paletteOpen;
             break;
         case ButtonId::Undo:
@@ -2381,6 +2511,20 @@ private:
                                     D2D1::ColorF(0.15f, 0.42f, 0.9f, 0.95f));
                 }
                 else if (static_cast<int>(i) == m_hoveredShapeItem) {
+                    fillRoundedRect(item.rect, 5.0f,
+                                    D2D1::ColorF(0.3f, 0.3f, 0.33f, 0.95f));
+                }
+                drawTextLine(m_uiFormat.Get(), item.label, item.rect,
+                             D2D1::ColorF(1, 1, 1, 1),
+                             DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
+        }
+        if (m_recordMenuOpen && !m_recordMenu.empty()) {
+            fillRoundedRect(m_recordMenuRect, 8.0f,
+                            D2D1::ColorF(0.11f, 0.11f, 0.13f, 0.96f));
+            for (std::size_t i = 0; i < m_recordMenu.size(); ++i) {
+                const auto &item = m_recordMenu[i];
+                if (static_cast<int>(i) == m_hoveredRecordItem) {
                     fillRoundedRect(item.rect, 5.0f,
                                     D2D1::ColorF(0.3f, 0.3f, 0.33f, 0.95f));
                 }
@@ -2672,10 +2816,25 @@ private:
             return;
         }
         if (m_buttons.empty() || (m_shapeMenuOpen && m_shapeMenu.empty()) ||
-            (m_paletteOpen && m_palette.empty()))
+            (m_paletteOpen && m_palette.empty()) ||
+            (m_recordMenuOpen && m_recordMenu.empty()))
         {
             ensureGraphics();
             layoutToolbar();
+        }
+        if (m_recordMenuOpen) {
+            const int item = hitRecordMenu(x, y);
+            if (item >= 0) {
+                startRecordingFormat(
+                    m_recordMenu[static_cast<std::size_t>(item)].format);
+                return;
+            }
+            if (pointInRecordMenu(x, y)) {
+                return;
+            }
+            if (hitButton(x, y) != static_cast<int>(ButtonId::Record)) {
+                m_recordMenuOpen = false;
+            }
         }
         if (m_shapeMenuOpen) {
             const int item = hitShapeMenu(x, y);
@@ -2873,6 +3032,13 @@ private:
                 InvalidateRect(m_hwnd, nullptr, FALSE);
             }
         }
+        if (m_recordMenuOpen) {
+            const int hoveredItem = hitRecordMenu(x, y);
+            if (hoveredItem != m_hoveredRecordItem) {
+                m_hoveredRecordItem = hoveredItem;
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+            }
+        }
         if (m_dragMode == DragMode::None) {
             return;
         }
@@ -3049,6 +3215,11 @@ private:
     {
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         if (key == VK_ESCAPE) {
+            if (m_recordMenuOpen) {
+                m_recordMenuOpen = false;
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+                return;
+            }
             if (m_shapeMenuOpen) {
                 m_shapeMenuOpen = false;
                 InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -3112,7 +3283,8 @@ private:
         }
         if (m_pressedButton >= 0 || hitButton(x, y) >= 0 ||
             (m_paletteOpen && pointInPalette(x, y)) ||
-            (m_shapeMenuOpen && pointInShapeMenu(x, y)))
+            (m_shapeMenuOpen && pointInShapeMenu(x, y)) ||
+            (m_recordMenuOpen && pointInRecordMenu(x, y)))
         {
             SetCursor(
                 LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW)));
@@ -3363,6 +3535,10 @@ private:
     std::vector<ShapeMenuItem> m_shapeMenu;
     D2D1_RECT_F m_shapeMenuRect{};
     int m_hoveredShapeItem = -1;
+    bool m_recordMenuOpen = false;
+    std::vector<RecordMenuItem> m_recordMenu;
+    D2D1_RECT_F m_recordMenuRect{};
+    int m_hoveredRecordItem = -1;
     std::vector<ToolButton> m_buttons;
     D2D1_RECT_F m_toolbarRect{};
     int m_hoveredButton = -1;

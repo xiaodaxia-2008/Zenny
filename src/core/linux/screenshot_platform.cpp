@@ -8,6 +8,13 @@ std::expected<CapturedImage, std::string> captureVirtualScreen()
         "screenshot capture is not supported on this platform");
 }
 
+std::expected<CapturedImage, std::string> captureScreenRegion(int, int, int,
+                                                              int)
+{
+    return std::unexpected(
+        "screenshot capture is not supported on this platform");
+}
+
 std::expected<void, std::string> setClipboardImage(const CapturedImage &)
 {
     return std::unexpected("image clipboard is not supported on this platform");

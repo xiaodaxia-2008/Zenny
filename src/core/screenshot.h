@@ -1,5 +1,7 @@
 #pragma once
 
+#include "video_encoder.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -46,6 +48,9 @@ struct ScreenshotOcrResult
 
 // Captures every monitor of the virtual desktop into one BGRA image.
 std::expected<CapturedImage, std::string> captureVirtualScreen();
+// Captures one rectangle in absolute virtual-screen physical coordinates.
+std::expected<CapturedImage, std::string>
+captureScreenRegion(int x, int y, int width, int height);
 
 // Writes a PNG into the system clipboard (DIB + PNG formats).
 std::expected<void, std::string> setClipboardImage(const CapturedImage &image);
@@ -70,6 +75,11 @@ struct ScreenshotRequest
         recognizePng;
     // Called after the user asks AI about the selected screenshot.
     std::function<void(std::string base64Png)> askAi;
+    // Starts recording the selected area; coordinates are absolute virtual
+    // screen physical pixels.
+    std::function<void(int x, int y, int width, int height,
+                       RecordingFormat format)>
+        startRecording;
     // Shows a short toast after an action finishes (copy / save / errors).
     std::function<void(std::string detail, bool error)> notify;
     // Called once the overlay is hidden, either after an action or cancel.

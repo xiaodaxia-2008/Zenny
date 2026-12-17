@@ -15,8 +15,10 @@
 #include "core/multipart.h"
 #include "core/ocr_service.h"
 #include "core/recognition_history.h"
+#include "core/recording_overlay.h"
 #include "core/recording_service.h"
 #include "core/screen_capture.h"
+#include "core/screen_recorder.h"
 #include "core/screenshot.h"
 #include "core/selection_revision.h"
 #include "core/socket_cloexec.h"
@@ -1040,6 +1042,99 @@ int zenny::core::runService(const ServiceOptions &options,
         std::atomic_bool screenshotActive{false};
         auto screenshotOverlay =
             options.noHotkey ? nullptr : zenny::core::createScreenshotOverlay();
+        auto recordingOverlay =
+            options.noHotkey ? nullptr : zenny::core::createRecordingOverlay();
+        std::shared_ptr<zenny::core::ScreenRecorder> screenRecorder;
+        std::mutex screenRecordingMutex;
+        std::atomic_bool recordingActive{false};
+        const auto stopScreenRecording = [&] {
+            std::shared_ptr<zenny::core::ScreenRecorder> recorder;
+            {
+                std::lock_guard lock(screenRecordingMutex);
+                recorder = screenRecorder;
+            }
+            if (recorder) {
+                recorder->stop();
+            }
+        };
+        const auto startScreenRecording = [&](int x, int y, int width,
+                                              int height,
+                                              zenny::core::RecordingFormat
+                                                  format) {
+            spdlog::info(
+                "[recording] Starting {}x{} at {},{} ({})", width, height, x, y,
+                format == zenny::core::RecordingFormat::Gif ? "GIF" : "MP4");
+            if (recordingActive.load()) {
+                return;
+            }
+            auto path = zenny::core::defaultRecordingPath(format);
+            if (!path) {
+                showOverlay("⚠", path.error(), false);
+                hideOverlayAfter(2500);
+                return;
+            }
+            auto recorder = std::make_shared<zenny::core::ScreenRecorder>();
+            zenny::core::ScreenRecordingSpec spec;
+            spec.format = format;
+            spec.outputPath = *path;
+            spec.x = x;
+            spec.y = y;
+            spec.width = std::max(2, width & ~1);
+            spec.height = std::max(2, height & ~1);
+            spec.fps = format == zenny::core::RecordingFormat::Gif ? 12 : 25;
+            {
+                std::lock_guard lock(screenRecordingMutex);
+                screenRecorder = recorder;
+            }
+            recordingActive.store(true);
+            const bool chinese = isZhOverlay();
+            if (recordingOverlay) {
+                recordingOverlay->show(x, y, spec.width, spec.height, chinese,
+                                       [&] { stopScreenRecording(); });
+            }
+            const auto started = recorder->start(
+                spec,
+                [&, path = *path, chinese](
+                    std::expected<std::filesystem::path, std::string> result) {
+                    recordingActive.store(false);
+                    if (recordingOverlay) {
+                        recordingOverlay->hide();
+                    }
+                    if (result) {
+                        const auto utf8 = result->u8string();
+                        const std::string text(
+                            reinterpret_cast<const char *>(utf8.data()),
+                            utf8.size());
+                        showOverlay(
+                            "🎬",
+                            (chinese ? "录屏已保存：" : "Recording saved: ") +
+                                text,
+                            false);
+                    }
+                    else {
+                        showOverlay(
+                            "⚠",
+                            (chinese ? "录屏失败：" : "Recording failed: ") +
+                                result.error(),
+                            false);
+                    }
+                    hideOverlayAfter(3000);
+                });
+            if (!started) {
+                recordingActive.store(false);
+                if (recordingOverlay) {
+                    recordingOverlay->hide();
+                }
+                {
+                    std::lock_guard lock(screenRecordingMutex);
+                    if (screenRecorder == recorder) {
+                        screenRecorder.reset();
+                    }
+                }
+                showOverlay("⚠", started.error(), false);
+                hideOverlayAfter(2500);
+            }
+        };
         const auto reviseSelection = [&](std::string_view text)
             -> std::expected<std::string, std::string> {
             try {
@@ -1243,6 +1338,11 @@ int zenny::core::runService(const ServiceOptions &options,
                 auto registered = screenshotHotkey->start(
                     shortcut,
                     [&] {
+                        if (recordingActive.load()) {
+                            spdlog::info("[recording] Stopping recording");
+                            stopScreenRecording();
+                            return;
+                        }
                         if (screenshotActive.exchange(true)) {
                             return;
                         }
@@ -1293,6 +1393,12 @@ int zenny::core::runService(const ServiceOptions &options,
                                         false);
                             hideOverlayAfter(2500);
                         };
+                        request.startRecording =
+                            [&](int x, int y, int width, int height,
+                                zenny::core::RecordingFormat format) {
+                                startScreenRecording(x, y, width, height,
+                                                     format);
+                            };
                         request.onFinished = [&] {
                             screenshotActive.store(false);
                         };
@@ -1658,6 +1764,13 @@ int zenny::core::runService(const ServiceOptions &options,
             refreshHotkey();
             refreshRevisionHotkey();
             refreshScreenshotHotkey();
+            if (screenRecorder && screenRecorder->finished()) {
+                screenRecorder->join();
+                std::lock_guard lock(screenRecordingMutex);
+                if (screenRecorder && screenRecorder->finished()) {
+                    screenRecorder.reset();
+                }
+            }
             if (hotkey) {
                 if (const auto committed = hotkey->commit(); !committed) {
                     spdlog::error("hotkeys: {}", committed.error());
@@ -3311,6 +3424,25 @@ int zenny::core::runService(const ServiceOptions &options,
         if (screenshotOverlay) {
             screenshotOverlay->cancel();
             screenshotOverlay.reset();
+        }
+        {
+            std::shared_ptr<zenny::core::ScreenRecorder> recorder;
+            {
+                std::lock_guard lock(screenRecordingMutex);
+                recorder = screenRecorder;
+            }
+            if (recorder) {
+                recorder->stop();
+                recorder->join();
+            }
+            {
+                std::lock_guard lock(screenRecordingMutex);
+                screenRecorder.reset();
+            }
+        }
+        if (recordingOverlay) {
+            recordingOverlay->hide();
+            recordingOverlay.reset();
         }
         for (auto &worker : workers) {
             worker.thread.join();

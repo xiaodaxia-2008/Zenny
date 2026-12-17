@@ -113,9 +113,20 @@ std::expected<CapturedImage, std::string> captureVirtualScreen()
     if (width <= 0 || height <= 0) {
         return std::unexpected("cannot determine virtual screen bounds");
     }
-    if (static_cast<long long>(width) * height > 80000000LL) {
-        return std::unexpected("virtual screen is too large to capture");
+    return captureScreenRegion(originX, originY, width, height);
+}
+
+std::expected<CapturedImage, std::string>
+captureScreenRegion(int x, int y, int width, int height)
+{
+    if (width <= 0 || height <= 0) {
+        return std::unexpected("invalid capture region");
     }
+    if (static_cast<long long>(width) * height > 80000000LL) {
+        return std::unexpected("capture region is too large");
+    }
+    const int originX = x;
+    const int originY = y;
 
     HDC screen = GetDC(nullptr);
     if (!screen) {

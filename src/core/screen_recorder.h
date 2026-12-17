@@ -1,0 +1,54 @@
+#pragma once
+
+#include "video_encoder.h"
+
+#include <atomic>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <thread>
+
+namespace zenny::core
+{
+struct ScreenRecordingSpec
+{
+    RecordingFormat format = RecordingFormat::Gif;
+    std::filesystem::path outputPath;
+    // Absolute virtual-screen physical coordinates.
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    int fps = 15;
+};
+
+using ScreenRecordingFinished =
+    std::function<void(std::expected<std::filesystem::path, std::string>)>;
+
+class ScreenRecorder final
+{
+public:
+    ScreenRecorder() = default;
+    ~ScreenRecorder();
+    ScreenRecorder(const ScreenRecorder &) = delete;
+    ScreenRecorder &operator=(const ScreenRecorder &) = delete;
+
+    std::expected<void, std::string> start(ScreenRecordingSpec spec,
+                                           ScreenRecordingFinished onFinished);
+    void stop();
+    bool recording() const;
+    bool finished() const;
+    void join();
+
+private:
+    void run();
+
+    ScreenRecordingSpec m_spec;
+    ScreenRecordingFinished m_onFinished;
+    std::atomic_bool m_stop{false};
+    std::atomic_bool m_finished{true};
+    std::thread m_thread;
+};
+} // namespace zenny::core

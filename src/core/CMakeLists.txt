@@ -77,6 +77,8 @@ add_library(zenny_core STATIC
     ocr_stopwords.cpp
     recognition_history.cpp
     recording_service.cpp
+    recording_encoder.cpp
+    screen_recorder.cpp
     screenshot.cpp
     http_client.cpp
     http_request_parser.cpp
@@ -111,7 +113,8 @@ target_include_directories(zenny_core PRIVATE "${MINIAUDIO_INCLUDE_DIRS}"
     "${CMAKE_CURRENT_BINARY_DIR}/generated"
     "${ZENNY_ONNXRUNTIME_HEADERS_DIR}"
     "${agent_sdk_cpp_SOURCE_DIR}"
-    "${CMAKE_BINARY_DIR}/third_parties/agent-sdk-cpp/include")
+    "${CMAKE_BINARY_DIR}/third_parties/agent-sdk-cpp/include"
+    "${PROJECT_SOURCE_DIR}/third_parties/msf_gif")
 target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
     OpenSSL::SSL OpenSSL::Crypto Boost::process Boost::system sherpa-onnx-c-api leptonica
     Clipper2::Clipper2 unofficial::sqlite3::sqlite3 LibArchive::LibArchive
@@ -119,7 +122,7 @@ target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
 
 if(WIN32)
     set(ZENNY_CORE_PLATFORM windows)
-    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32 ole32 oleaut32 shell32 d2d1 dwrite)
+    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32 ole32 oleaut32 shell32 d2d1 dwrite mfplat mfreadwrite mf mfuuid)
 elseif(APPLE)
     set(ZENNY_CORE_PLATFORM macos)
 elseif(UNIX)
@@ -155,6 +158,8 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/screen_capture.cpp
         ${ZENNY_CORE_PLATFORM}/screenshot_platform.cpp
         ${ZENNY_CORE_PLATFORM}/screenshot_overlay.cpp
+        ${ZENNY_CORE_PLATFORM}/video_encoder.cpp
+        ${ZENNY_CORE_PLATFORM}/recording_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/tls_roots.cpp)
 endif()
 

@@ -7,6 +7,12 @@ std::expected<CapturedImage, std::string> captureVirtualScreen()
     return std::unexpected("screenshot capture is not supported on macOS");
 }
 
+std::expected<CapturedImage, std::string> captureScreenRegion(int, int, int,
+                                                              int)
+{
+    return std::unexpected("screenshot capture is not supported on macOS");
+}
+
 std::expected<void, std::string> setClipboardImage(const CapturedImage &)
 {
     return std::unexpected("image clipboard is not supported on macOS");

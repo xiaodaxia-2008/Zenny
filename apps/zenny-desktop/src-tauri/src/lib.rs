@@ -136,8 +136,33 @@ fn model_options_value() -> Result<Value, String> {
     }))
 }
 
+/// URL and directory of the wake-word or MeloTTS model from the settings.
+fn extra_model(document: &Value, id: &str) -> Option<(String, String)> {
+    let settings = document.get("settings")?;
+    let (url_key, dir_key) = match id {
+        "wake" => ("wakeWordModelUrl", "wakeWordModelDirName"),
+        "melo" => ("ttsMeloModelUrl", "ttsMeloModelDirName"),
+        _ => return None,
+    };
+    let url = settings.get(url_key).and_then(Value::as_str)?;
+    let directory = settings.get(dir_key).and_then(Value::as_str)?;
+    if url.is_empty() || directory.is_empty() {
+        return None;
+    }
+    Some((url.to_owned(), directory.to_owned()))
+}
+
 fn install_model(state: &DesktopState, id: &str) -> Result<(), String> {
     let document = open_store()?.document();
+    if let Some((url, directory)) = extra_model(&document, id) {
+        return state.installer.start(ModelInstallRequest {
+            id: id.to_owned(),
+            url,
+            directory,
+            models_root: models_root(),
+            required_files: Vec::new(),
+        });
+    }
     let preset = document
         .get("asrPresets")
         .and_then(Value::as_object)
@@ -1498,6 +1523,23 @@ mod tests {
         ] {
             assert_eq!(models_url(endpoint), expected, "{endpoint}");
         }
+    }
+
+    #[test]
+    fn resolves_wake_and_melo_model_requests() {
+        let document = json!({"settings": {
+            "wakeWordModelUrl": "https://example.com/kws.tar.bz2",
+            "wakeWordModelDirName": "kws",
+            "ttsMeloModelUrl": "https://example.com/melo.tar.bz2",
+            "ttsMeloModelDirName": "melo"
+        }});
+        assert_eq!(
+            super::extra_model(&document, "wake"),
+            Some(("https://example.com/kws.tar.bz2".to_owned(), "kws".to_owned()))
+        );
+        assert_eq!(super::extra_model(&document, "melo").unwrap().1, "melo");
+        assert_eq!(super::extra_model(&document, "other"), None);
+        assert_eq!(super::extra_model(&json!({}), "wake"), None);
     }
 
     #[test]

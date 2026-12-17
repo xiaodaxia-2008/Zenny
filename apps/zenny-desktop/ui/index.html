@@ -132,7 +132,8 @@
         margin: 0;
       }
       .page-header .spacer,
-      .settings-header .spacer {
+      .settings-header .spacer,
+      .spacer {
         flex: 1;
       }
       h3 {
@@ -211,21 +212,22 @@
         background: #232326;
         border: 1px solid var(--border);
         border-radius: 14px;
-        padding: 1.4rem;
-        width: min(560px, 90vw);
+        padding: 24px 28px 20px;
+        width: min(640px, 92vw);
+        max-height: 620px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
       }
       .onboarding-card h2 {
-        margin: 0 0 0.3rem;
-        font-size: 1.1rem;
+        margin: 0;
+        font-size: 22px;
       }
       .onboarding-card p {
-        margin: 0 0 1rem;
+        margin: 0;
         color: var(--muted);
-        font-size: 0.85rem;
-      }
-      .onboarding-card {
-        max-height: 90vh;
-        overflow-y: auto;
+        font-size: 13px;
       }
       .onboarding-section {
         display: flex;
@@ -234,7 +236,6 @@
         border: 1px solid var(--border);
         border-radius: 10px;
         padding: 14px 18px;
-        margin-bottom: 12px;
       }
       .onboarding-section h3 {
         margin: 0;
@@ -697,6 +698,12 @@
             <select name="asrProviderId" id="asr-provider-select"></select>
           </div>
           <div class="setting-row">
+            <span class="setting-label"></span>
+            <span class="status" id="asr-install-status"></span>
+            <span class="spacer"></span>
+            <button class="ghost" id="download-asr" type="button">Download Model</button>
+          </div>
+          <div class="setting-row">
             <span class="setting-label">TTS Engine</span>
             <select name="ttsProvider">
               <option value="edge">Edge TTS (Online)</option>
@@ -710,6 +717,8 @@
           <div class="setting-row">
             <span class="setting-label">MeloTTS Local Model</span>
             <span class="status" id="melo-model-status"></span>
+            <span class="spacer"></span>
+            <button class="ghost" id="download-melo" type="button">Download Model</button>
           </div>
           <label class="wide">Hotwords (space-separated for ASR &amp; LLM)
             <textarea name="hotwords" placeholder="e.g. Zenny SherpaONNX"></textarea>
@@ -773,6 +782,12 @@
           <div class="setting-row">
             <span class="setting-label">Wake Word</span>
             <input name="wakeWord" type="text" placeholder="开始录音" />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Wake-Word Model (KWS 3.3M)</span>
+            <span class="status" id="wake-model-status"></span>
+            <span class="spacer"></span>
+            <button class="ghost" id="download-wake" type="button">Download Model</button>
           </div>
         </div>
       </section>
@@ -1455,15 +1470,26 @@
           }
           const state = await invoke("app_state");
           asrSelect.value = state.asrProviderId ?? "";
+          const asrStatus = document.getElementById("asr-install-status");
+          asrSelect.onchange = () => {
+            const selected = options.asr.find((model) => model.id === asrSelect.value);
+            asrStatus.textContent = selected?.installed ? "Installed" : "Not Installed";
+          };
+          asrSelect.onchange();
           const meloStatus = document.getElementById("melo-model-status");
+          const wakeStatus = document.getElementById("wake-model-status");
           try {
             const info = await invoke("diagnostics");
-            const installed = (info.models ?? []).some((name) =>
-              String(name).includes("melo")
-            );
-            meloStatus.textContent = installed ? "Installed" : "Not Installed";
+            const models = (info.models ?? []).map(String);
+            meloStatus.textContent = models.some((name) => name.includes("melo"))
+              ? "Installed"
+              : "Not Installed";
+            wakeStatus.textContent = models.some((name) => name.includes("kws"))
+              ? "Installed"
+              : "Not Installed";
           } catch (error) {
             meloStatus.textContent = String(error);
+            wakeStatus.textContent = String(error);
           }
           modelsList.replaceChildren();
           for (const model of options.asr) {
@@ -1563,6 +1589,65 @@
       document
         .getElementById("install-cancel")
         .addEventListener("click", () => invoke("install_cancel"));
+
+      let extraInstallTimer = null;
+      async function refreshExtraInstall() {
+        const wake = document.getElementById("wake-model-status");
+        const melo = document.getElementById("melo-model-status");
+        try {
+          const status = await invoke("install_status");
+          if (status.running) {
+            const percent = status.total
+              ? Math.floor((status.received / status.total) * 100)
+              : 0;
+            const text = `${status.id}: ${status.phase} ${percent}%`;
+            if (status.id === "wake") wake.textContent = text;
+            if (status.id === "melo") melo.textContent = text;
+            return;
+          }
+          if (extraInstallTimer) {
+            clearInterval(extraInstallTimer);
+            extraInstallTimer = null;
+          }
+          const target = status.id === "wake" ? wake : melo;
+          target.textContent = status.error ? String(status.error) : "Installed";
+        } catch (error) {
+          wake.textContent = String(error);
+        }
+      }
+      function watchExtraInstall() {
+        if (!extraInstallTimer) {
+          extraInstallTimer = setInterval(refreshExtraInstall, 500);
+        }
+        refreshExtraInstall();
+      }
+
+      document.getElementById("download-asr").addEventListener("click", async () => {
+        try {
+          await invoke("install_model_command", {
+            id: document.getElementById("asr-provider-select").value,
+          });
+          watchInstall();
+        } catch (error) {
+          document.getElementById("install-status").textContent = String(error);
+        }
+      });
+      document.getElementById("download-melo").addEventListener("click", async () => {
+        try {
+          await invoke("install_model_command", { id: "melo" });
+          watchExtraInstall();
+        } catch (error) {
+          document.getElementById("melo-model-status").textContent = String(error);
+        }
+      });
+      document.getElementById("download-wake").addEventListener("click", async () => {
+        try {
+          await invoke("install_model_command", { id: "wake" });
+          watchExtraInstall();
+        } catch (error) {
+          document.getElementById("wake-model-status").textContent = String(error);
+        }
+      });
 
       let recordTimer = null;
       const recordDot = document.getElementById("record-dot");

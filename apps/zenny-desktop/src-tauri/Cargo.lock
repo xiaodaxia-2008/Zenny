@@ -5701,6 +5701,7 @@ dependencies = [
  "windows 0.101.0",
  "windows-sys 0.101.0",
  "x11rb 0.14.0",
+ "zbus",
 ]
 
 [[package]]

@@ -51,3 +51,4 @@ nul
 *.swp
 Thumbs.db
 Desktop.ini
+apps/zenny-desktop/src-tauri/resources/*.dll

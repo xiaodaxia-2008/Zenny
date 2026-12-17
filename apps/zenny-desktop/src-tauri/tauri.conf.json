@@ -22,7 +22,9 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["nsis"],
+    "resources": ["resources/zenny_sherpa.dll"],
     "icon": ["icons/icon.ico", "icons/128x128.png"]
   }
 }

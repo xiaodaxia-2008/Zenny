@@ -107,6 +107,20 @@
         font-size: 1.1rem;
         margin: 0;
       }
+      .page-header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.6rem 1rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        margin-bottom: 1rem;
+      }
+      .page-header h2 {
+        font-size: 1.1rem;
+        margin: 0;
+      }
+      .page-header .spacer,
       .settings-header .spacer {
         flex: 1;
       }
@@ -525,14 +539,16 @@
         </form>
       </section>
       <section id="page-history">
-        <div class="search">
+        <div class="page-header">
+          <h2>History</h2>
+          <span class="status" id="history-status"></span>
+          <span class="spacer"></span>
           <input id="history-query" type="search" placeholder="Search history…" />
-          <button class="ghost" id="history-search" type="button">Search</button>
-          <button class="ghost danger" id="history-clear" type="button">Clear all</button>
+          <button class="ghost" id="history-search" type="button">Refresh</button>
+          <button class="ghost danger" id="history-clear" type="button">Clear</button>
         </div>
         <div class="history" id="history-list"></div>
         <div class="empty" id="history-empty" hidden>No entries.</div>
-        <div class="status" id="history-status"></div>
       </section>
       <section id="page-record">
         <div class="record">
@@ -558,10 +574,12 @@
         <div class="history" id="models-list"></div>
       </section>
       <section id="page-diagnostics">
-        <div class="actions" style="margin-top: 0">
-          <button class="ghost" id="diagnostics-reload" type="button">Refresh</button>
-          <button class="ghost" id="diagnostics-copy" type="button">Copy</button>
+        <div class="page-header">
+          <h2>Runtime Logs</h2>
           <span class="status" id="diagnostics-status"></span>
+          <span class="spacer"></span>
+          <button class="ghost" id="diagnostics-copy" type="button">Copy</button>
+          <button class="ghost" id="diagnostics-reload" type="button">Refresh</button>
         </div>
         <dl class="diagnostics" id="diagnostics-list"></dl>
         <div class="log-view">
@@ -626,6 +644,12 @@
         </dl>
       </section>
       <section id="page-chat">
+        <div class="page-header">
+          <h2>Smart Assistant</h2>
+          <span class="status" id="chat-model"></span>
+          <span class="spacer"></span>
+          <button class="ghost" id="chat-reset" type="button">＋ New Chat</button>
+        </div>
         <div class="chat-log" id="chat-log"></div>
         <div class="empty" id="chat-empty">
           Start a conversation. Replies come from the configured LLM provider.
@@ -634,10 +658,9 @@
           <textarea
             id="chat-input"
             maxlength="100"
-            placeholder="Message (100 characters max)…"
+            placeholder="Type a message (max 100 chars), Enter to send"
           ></textarea>
           <button class="primary" id="chat-send" type="button">Send</button>
-          <button class="ghost" id="chat-reset" type="button">New</button>
         </div>
         <div class="hint" id="chat-status"></div>
       </section>

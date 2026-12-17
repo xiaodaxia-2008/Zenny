@@ -703,6 +703,7 @@
           <span class="status" id="diagnostics-status"></span>
           <span class="spacer"></span>
           <button class="ghost" id="diagnostics-copy" type="button">Copy</button>
+          <button class="ghost" id="log-clear" type="button">Clear</button>
           <button class="ghost" id="diagnostics-reload" type="button">Refresh</button>
         </div>
         <dl class="diagnostics" id="diagnostics-list"></dl>
@@ -964,8 +965,14 @@
           key = key.toUpperCase();
         }
         parts.push(key);
-        recordingHotkey.value = parts.join("+");
+        const input = recordingHotkey;
+        input.value = parts.join("+");
         recordingHotkey = null;
+        if (input.id === "trigger-hotkey-input") {
+          invoke("apply_trigger_hotkey", { hotkey: input.value })
+            .then(() => setStatus(settingsStatus, "Hotkey registered."))
+            .catch((error) => setStatus(settingsStatus, String(error), true));
+        }
       });
 
       document.getElementById("reset-hotkeys").addEventListener("click", () => {
@@ -1101,6 +1108,8 @@
           loadRules();
         } else if (name === "about") {
           loadAbout();
+        } else if (name === "chat") {
+          loadChatModel();
         }
       }
       for (const tab of Object.keys(tabPages)) {
@@ -1318,6 +1327,16 @@
       }
 
       document.getElementById("log-tail").addEventListener("click", tailLog);
+      document.getElementById("log-clear").addEventListener("click", async () => {
+        try {
+          await invoke("log_clear");
+          document.getElementById("log-output").textContent = "";
+          await loadLogs();
+          setStatus(diagnosticsStatus, "Logs cleared.");
+        } catch (error) {
+          setStatus(diagnosticsStatus, String(error), true);
+        }
+      });
 
       document
         .getElementById("diagnostics-reload")
@@ -1500,6 +1519,23 @@
       const chatInput = document.getElementById("chat-input");
       const chatStatus = document.getElementById("chat-status");
       const chatEmpty = document.getElementById("chat-empty");
+      const chatModel = document.getElementById("chat-model");
+
+      async function loadChatModel() {
+        try {
+          const data = await invoke("llm_providers");
+          const provider = data.providers.find((item) => item.id === data.activeId);
+          if (!provider) {
+            chatModel.textContent = "LLM model not configured";
+          } else if (!provider.apiKeyConfigured) {
+            chatModel.textContent = `Model: ${provider.model} (API Key missing)`;
+          } else {
+            chatModel.textContent = `Model: ${provider.model}`;
+          }
+        } catch (error) {
+          chatModel.textContent = String(error);
+        }
+      }
 
       function renderMessage(role, text) {
         chatEmpty.hidden = true;

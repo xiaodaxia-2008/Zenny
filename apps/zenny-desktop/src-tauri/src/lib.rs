@@ -259,6 +259,18 @@ fn log_files_at(dir: &Path) -> Vec<String> {
     names
 }
 
+/// Truncates every log file in `dir` (the Clear action on the Log page).
+fn log_clear_at(dir: &Path) -> Result<(), String> {
+    for name in log_files_at(dir) {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(dir.join(&name))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 /// Last `lines` lines of a log file, reading at most `MAX_LOG_BYTES`.
 fn log_tail_at(dir: &Path, name: &str, lines: usize) -> Result<Vec<String>, String> {
     if name.is_empty()
@@ -306,6 +318,11 @@ fn log_files() -> Vec<String> {
 #[tauri::command]
 fn log_tail(name: String, lines: usize) -> Result<Vec<String>, String> {
     log_tail_at(&data_dir(), &name, lines)
+}
+
+#[tauri::command]
+fn log_clear() -> Result<(), String> {
+    log_clear_at(&data_dir())
 }
 
 /// Runs the embedded headless HTTP service in a background thread.
@@ -641,10 +658,14 @@ fn toggle_recording(app: &tauri::AppHandle) {
     });
 }
 
-/// Registers the assistant and recording shortcuts from the saved settings,
-/// replacing any previous registration (`Ctrl+Alt+Q` opens the assistant,
-/// `settings.triggerHotkey` toggles recording).
-fn refresh_shortcuts(app: &tauri::AppHandle) {
+/// Registers the assistant and recording shortcuts, replacing any previous
+/// registration (`Ctrl+Alt+Q` opens the assistant, the trigger hotkey toggles
+/// recording). `trigger_override` registers a just-recorded hotkey before it
+/// is saved.
+fn register_shortcuts(
+    app: &tauri::AppHandle,
+    trigger_override: Option<&str>,
+) -> Result<(), String> {
     let manager = app.global_shortcut();
     let _ = manager.unregister_all();
     if let Err(error) = manager.on_shortcut("Ctrl+Alt+Q", |app, _shortcut, event| {
@@ -658,20 +679,36 @@ fn refresh_shortcuts(app: &tauri::AppHandle) {
     }) {
         eprintln!("cannot register the assistant shortcut: {error}");
     }
-    let hotkey = open_store()
-        .ok()
-        .and_then(|store| store.state().trigger_hotkey)
-        .unwrap_or_default();
+    let hotkey = match trigger_override {
+        Some(value) => value.to_owned(),
+        None => open_store()
+            .ok()
+            .and_then(|store| store.state().trigger_hotkey)
+            .unwrap_or_default(),
+    };
     if hotkey.trim().is_empty() {
-        return;
+        return Ok(());
     }
-    if let Err(error) = manager.on_shortcut(hotkey.as_str(), |app, _shortcut, event| {
-        if event.state() == ShortcutState::Pressed {
-            toggle_recording(app);
-        }
-    }) {
-        eprintln!("cannot register {hotkey}: {error}");
+    manager
+        .on_shortcut(hotkey.as_str(), |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                toggle_recording(app);
+            }
+        })
+        .map_err(|error| format!("cannot register {hotkey}: {error}"))
+}
+
+/// Registers the assistant and recording shortcuts from the saved settings.
+fn refresh_shortcuts(app: &tauri::AppHandle) {
+    if let Err(error) = register_shortcuts(app, None) {
+        eprintln!("{error}");
     }
+}
+
+/// Registers a recorded trigger hotkey immediately, before it is saved.
+#[tauri::command]
+fn apply_trigger_hotkey(app: tauri::AppHandle, hotkey: String) -> Result<(), String> {
+    register_shortcuts(&app, Some(&hotkey))
 }
 
 #[tauri::command]
@@ -1092,6 +1129,7 @@ pub fn run() {
             diagnostics,
             log_files,
             log_tail,
+            log_clear,
             service_status,
             service_start,
             service_stop,
@@ -1100,7 +1138,8 @@ pub fn run() {
             select_llm_provider,
             onboarding_state,
             complete_onboarding,
-            app_quit
+            app_quit,
+            apply_trigger_hotkey
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show Zenny", true, None::<&str>)?;
@@ -1159,7 +1198,7 @@ mod tests {
         DesktopState, MAX_LOG_BYTES, app_data_directory, assistant_prompt,
         chat_messages_from_value, clear_history_impl, delete_history_entry_impl,
         diagnostics_value, execute_tool, history_entries_at, install_model, install_status_value, uninstall_model_at,
-        llm_config_from_document, llm_providers_value_at, log_files_at, log_tail_at,
+        llm_config_from_document, llm_providers_value_at, log_clear_at, log_files_at, log_tail_at,
         model_options_value, onboarding_state_at, complete_onboarding_at, open_store_at,
         recording_status_value, select_llm_provider_at, service_status_value, start_service,
         stop_recording, stop_service, update_llm_provider_at, update_settings_impl,
@@ -1327,6 +1366,9 @@ mod tests {
         let filler = "x".repeat(MAX_LOG_BYTES as usize + 1000);
         std::fs::write(dir.path().join("big.log"), format!("{filler}\nlast line\n")).unwrap();
         assert_eq!(log_tail_at(dir.path(), "big.log", 2).unwrap(), ["last line"]);
+        log_clear_at(dir.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.path().join("zenny.log")).unwrap(), "");
+        assert_eq!(std::fs::read_to_string(dir.path().join("big.log")).unwrap(), "");
     }
 
     #[test]

@@ -285,6 +285,14 @@
         min-height: 5rem;
         resize: vertical;
       }
+      textarea[name="hotwords"],
+      #regex-editor {
+        min-height: 100px;
+      }
+      textarea[name="llmSystemPrompt"],
+      textarea[name="llmUserPrompt"] {
+        min-height: 70px;
+      }
       .wide {
         grid-column: 1 / -1;
       }
@@ -336,7 +344,7 @@
         display: flex;
         flex-direction: column;
         gap: 0.6rem;
-        margin-top: 0.75rem;
+        padding: 16px 20px;
         min-height: 180px;
         max-height: 55vh;
         overflow-y: auto;
@@ -375,8 +383,9 @@
       .composer {
         display: flex;
         gap: 0.5rem;
-        margin-top: 0.75rem;
         align-items: flex-end;
+        border-top: 1px solid var(--border);
+        padding: 14px 20px;
       }
       .composer input {
         flex: 1;
@@ -1010,9 +1019,9 @@
         try {
           const state = await invoke("update_settings", { patch });
           fillSettings(state);
-          setStatus(settingsStatus, "Saved.");
+          setStatus(settingsStatus, "Saved");
         } catch (error) {
-          setStatus(settingsStatus, String(error), true);
+          setStatus(settingsStatus, `Save failed: ${error}`, true);
         }
       });
 
@@ -1131,7 +1140,7 @@
           renderHistory(entries);
           setStatus(historyStatus, `${entries.length} entries`);
         } catch (error) {
-          setStatus(historyStatus, String(error), true);
+          setStatus(historyStatus, `Read failed: ${error}`, true);
         }
       }
 
@@ -1259,9 +1268,9 @@
             apiKey: apiKey || null,
           });
           await loadProviders();
-          setStatus(providerStatus, "Saved.");
+          setStatus(providerStatus, "Saved");
         } catch (error) {
-          setStatus(providerStatus, String(error), true);
+          setStatus(providerStatus, `LLM config failed: ${error}`, true);
         }
       });
       document.getElementById("provider-use").addEventListener("click", async () => {
@@ -1752,8 +1761,8 @@
           conversation.pop();
           chatInput.value = text;
           thinking.remove();
-          renderMessage("error", String(error));
-          setStatus(chatStatus, String(error), true);
+          renderMessage("error", `Request failed: ${error}`);
+          setStatus(chatStatus, `Request failed: ${error}`, true);
         } finally {
           sendButton.disabled = false;
           resetButton.disabled = false;

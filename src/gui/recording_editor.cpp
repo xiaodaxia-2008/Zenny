@@ -174,6 +174,7 @@ RecordingEditor::RecordingEditor(
 
 RecordingEditor::~RecordingEditor()
 {
+    m_audioPreview.stop();
     if (m_previewState) {
         {
             std::lock_guard lock(m_previewState->mutex);
@@ -904,6 +905,12 @@ bool RecordingEditor::loadVideo(const std::filesystem::path &path)
             core::VideoSegment{0.0, std::max(50.0, m_info.durationMs)});
     }
     m_selectedSegment = 0;
+    m_audioPreview.setAudio(core::AudioPcm{});
+    if (m_valid && m_info.hasAudio) {
+        if (auto audio = m_editor->extractAudio(m_path, 48000, 2); audio) {
+            m_audioPreview.setAudio(std::move(*audio));
+        }
+    }
     m_subtitles.clear();
     m_selectedCue = -1;
     m_burnSubtitles = false;
@@ -1759,6 +1766,7 @@ void RecordingEditor::startPlayback()
     }
     m_playing = true;
     m_playbackLastTick = std::chrono::steady_clock::now();
+    m_audioPreview.start(m_playheadMs, m_segments);
     onTimelinePlayheadChanged();
     requestPreview(m_playheadMs);
     refreshControls();
@@ -1767,9 +1775,11 @@ void RecordingEditor::startPlayback()
 void RecordingEditor::stopPlayback()
 {
     if (!m_playing) {
+        m_audioPreview.stop();
         return;
     }
     m_playing = false;
+    m_audioPreview.stop();
     if (m_window != R_INVALID_ID) {
         refreshControls();
     }
@@ -1782,12 +1792,18 @@ void RecordingEditor::advancePlayback()
         return;
     }
     const auto now = std::chrono::steady_clock::now();
-    const double deltaMs =
-        std::chrono::duration_cast<std::chrono::milliseconds>(
-            now - m_playbackLastTick)
-            .count();
+    if (m_audioPreview.playing() && !m_audioPreview.finished()) {
+        m_playheadMs =
+            std::clamp(m_audioPreview.positionMs(), 0.0, m_info.durationMs);
+    }
+    else {
+        const double deltaMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                now - m_playbackLastTick)
+                .count();
+        m_playheadMs += std::clamp(deltaMs, 0.0, 100.0);
+    }
     m_playbackLastTick = now;
-    m_playheadMs += std::clamp(deltaMs, 0.0, 100.0);
     while (m_playheadMs < m_info.durationMs) {
         int hit = segmentAt(m_playheadMs);
         if (hit < 0) {

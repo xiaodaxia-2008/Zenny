@@ -92,16 +92,18 @@ add_executable(Zenny
     screenshot_overlay.cpp
     recording_overlay.cpp
     recording_editor.cpp
+    audio_preview.cpp
     voice_overlay.cpp
     ../core/video_preview_renderer_vk.cpp
 )
+find_path(MINIAUDIO_INCLUDE_DIRS "miniaudio.h" REQUIRED)
 find_path(ZENNY_VULKAN_INCLUDE_DIR vulkan/vulkan.hpp
     HINTS "${CMAKE_BINARY_DIR}/_deps/raven_vulkan_headers-src/include" "$ENV{VULKAN_SDK}/Include"
     PATH_SUFFIXES include)
 if(NOT ZENNY_VULKAN_INCLUDE_DIR)
     message(FATAL_ERROR "Vulkan headers (vulkan.hpp) were not found")
 endif()
-target_include_directories(Zenny PRIVATE "${ZENNY_VULKAN_INCLUDE_DIR}")
+target_include_directories(Zenny PRIVATE "${ZENNY_VULKAN_INCLUDE_DIR}" "${MINIAUDIO_INCLUDE_DIRS}")
 if(WIN32)
     target_sources(Zenny PRIVATE windows/clipboard.cpp windows/window_appearance.cpp windows/session_alive.cpp windows/window_activation.cpp)
 elseif(APPLE)

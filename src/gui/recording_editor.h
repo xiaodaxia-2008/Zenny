@@ -4,6 +4,7 @@
 #include "../core/service_runtime.h"
 #include "../core/video_editor.h"
 #include "../core/video_preview_renderer.h"
+#include "audio_preview.h"
 
 #include <Raven.h>
 
@@ -145,6 +146,7 @@ private:
     std::shared_ptr<core::ConfigStore> m_configStore;
     bool m_chinese = true;
     std::unique_ptr<core::VideoEditor> m_editor;
+    AudioPreview m_audioPreview;
     core::VideoInfo m_info;
     bool m_valid = false;
     std::string m_error;

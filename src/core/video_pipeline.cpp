@@ -925,9 +925,33 @@ public:
             info.durationMs = static_cast<double>(av_rescale_q(
                 video->duration, video->time_base, AVRational{1, 1000}));
         }
-        info.hasAudio = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1,
-                                            nullptr, 0) >= 0;
-        if (info.width <= 0 || info.height <= 0) {
+        const int audioIndex =
+            av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+        info.hasAudio = audioIndex >= 0;
+        info.videoBitRate = video->codecpar->bit_rate;
+        if (info.videoBitRate <= 0 && format->bit_rate > 0) {
+            std::int64_t audioRate = 0;
+            if (audioIndex >= 0 && format->streams[audioIndex]) {
+                audioRate = format->streams[audioIndex]->codecpar->bit_rate;
+            }
+            if (audioRate <= 0 && info.hasAudio) {
+                audioRate = 128000;
+            }
+            info.videoBitRate =
+                std::max<std::int64_t>(50000, format->bit_rate - audioRate);
+        }
+        if (info.videoBitRate <= 0 && info.durationMs > 0.0) {
+            std::error_code sizeError;
+            auto fileSize = std::filesystem::file_size(input, sizeError);
+            if (!sizeError && fileSize > 0) {
+                const double totalRate = static_cast<double>(fileSize) * 8.0 *
+                                         1000.0 / info.durationMs;
+                const double audioRate = info.hasAudio ? 128000.0 : 0.0;
+                info.videoBitRate = static_cast<std::int64_t>(
+                    std::max(50000.0, totalRate - audioRate));
+            }
+        }
+        if (info.width <= 16 || info.height <= 16) {
             return std::unexpected("invalid video size");
         }
         return info;
@@ -1038,7 +1062,8 @@ bool drainEncoder(AVCodecContext *encoder, AVStream *stream,
 
 std::expected<void, std::string>
 openEncoders(OutputStreamState &state, const VideoInfo &info,
-             const std::filesystem::path &output, bool withAudio)
+             const std::filesystem::path &output, bool withAudio,
+             VideoExportQuality quality)
 {
     const AVCodec *videoCodec = avcodec_find_encoder_by_name("libx264");
     if (!videoCodec) {
@@ -1061,16 +1086,42 @@ openEncoders(OutputStreamState &state, const VideoInfo &info,
     video->pix_fmt = AV_PIX_FMT_YUV420P;
     video->time_base = AVRational{1, state.fpsInt};
     video->framerate = AVRational{state.fpsInt, 1};
-    video->gop_size = state.fpsInt * 2;
     video->max_b_frames = 0;
-    const std::uint64_t estimatedBitrate =
-        static_cast<std::uint64_t>(state.outWidth) *
-        static_cast<std::uint64_t>(state.outHeight) *
-        static_cast<std::uint64_t>(state.fpsInt) / 12ULL;
-    video->bit_rate = static_cast<std::int64_t>(
-        std::clamp<std::uint64_t>(estimatedBitrate, 1000000ULL, 12000000ULL));
     video->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
-    av_opt_set(video->priv_data, "preset", "veryfast", 0);
+    // Never spend more bits than the imported video: presets are fractions of
+    // the source video bitrate, with High capped at 100% of the source.
+    double qualityFactor = 0.8;
+    const char *preset = "fast";
+    int audioBitRate = 96000;
+    int gopSeconds = 2;
+    if (quality == VideoExportQuality::Compact) {
+        qualityFactor = 0.5;
+        preset = "fast";
+        audioBitRate = 64000;
+        gopSeconds = 5;
+    }
+    else if (quality == VideoExportQuality::High) {
+        qualityFactor = 1.0;
+        preset = "medium";
+        audioBitRate = 128000;
+        gopSeconds = 2;
+    }
+    std::int64_t sourceVideoBitRate = info.videoBitRate;
+    if (sourceVideoBitRate <= 0) {
+        sourceVideoBitRate = static_cast<std::int64_t>(state.outWidth) *
+                             static_cast<std::int64_t>(state.outHeight) *
+                             static_cast<std::int64_t>(state.fpsInt) / 30;
+    }
+    const std::int64_t targetBitRate = std::clamp<std::int64_t>(
+        static_cast<std::int64_t>(static_cast<double>(sourceVideoBitRate) *
+                                  qualityFactor),
+        50000, 50000000);
+    video->bit_rate = targetBitRate;
+    video->rc_max_rate = targetBitRate;
+    video->rc_buffer_size = static_cast<int>(
+        std::min<std::int64_t>(targetBitRate * 2, 2000000000LL));
+    video->gop_size = state.fpsInt * gopSeconds;
+    av_opt_set(video->priv_data, "preset", preset, 0);
     if (avcodec_open2(video, videoCodec, nullptr) < 0) {
         return std::unexpected("cannot open video encoder");
     }
@@ -1090,7 +1141,7 @@ openEncoders(OutputStreamState &state, const VideoInfo &info,
         }
         state.audioEncoder.reset(audio);
         audio->sample_rate = 48000;
-        audio->bit_rate = 128000;
+        audio->bit_rate = audioBitRate;
         av_channel_layout_default(&audio->ch_layout, 2);
         audio->sample_fmt =
             audioCodec->sample_fmts &&
@@ -1374,7 +1425,8 @@ FfmpegVideoEditor::exportTrimmed(const std::filesystem::path &input,
     OutputStreamState state;
     state.outWidth = outWidth;
     state.outHeight = outHeight;
-    auto encoders = openEncoders(state, info, output, withAudio);
+    auto encoders =
+        openEncoders(state, info, output, withAudio, options.quality);
     if (!encoders) {
         if (state.format && state.format->pb) {
             avio_closep(&state.format->pb);

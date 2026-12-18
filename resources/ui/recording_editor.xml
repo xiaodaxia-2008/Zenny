@@ -13,7 +13,7 @@
           <Viewport Name="editorPreview" Stretch="Fit"/>
           <Button Name="editorPlayBtn" Text="@editor.play" Tooltip="@editor.play_tip" Style="Flat" Slot.HAlign="Left" Slot.VAlign="Bottom" Slot.Padding="10,10,10,10"/>
           <Border Name="editorSubtitleBox" Slot.HAlign="Center" Slot.VAlign="Bottom" Padding="12,6,12,6" CornerRadius="6">
-            <Label Name="editorSubtitleOverlay" Text="" TextSize="18" TextAlign="Center" Wrap="false"/>
+            <Label Name="editorSubtitleOverlay" Text="" TextSize="18" TextAlign="Center" Wrap="true"/>
           </Border>
         </Overlay>
         <HBox Spacing="12">

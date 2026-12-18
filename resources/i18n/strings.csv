@@ -23,6 +23,12 @@ editor.subtitles,生成字幕,Generate Subtitles
 editor.subtitles_busy,识别中...,Recognizing...
 editor.export_srt,导出 SRT,Export SRT
 editor.export_video,导出视频,Export Video
+editor.export_quality_title,选择导出质量,Choose Export Quality
+editor.export_quality_hint,"导出不会超过原视频的画质和码率上限：体积优先约为原视频码率的 50%，标准约 80%，高质量不高于原视频码率。","Export never exceeds the source quality or bitrate: Compact uses about 50% of the source bitrate, Standard about 80%, and High stays at or below the source."
+editor.quality_compact,体积优先,Compact
+editor.quality_standard,标准,Standard
+editor.quality_high,高质量,High
+editor.cancel_export,取消,Cancel
 editor.exporting,导出中...,Exporting...
 editor.close,关闭,Close
 editor.play,▶ 播放,▶ Play

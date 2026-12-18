@@ -68,6 +68,7 @@ private:
     static void subtitleSelectionEntry(Rid list, int index, void *userData);
     static void subtitleTextChangedEntry(Rid input, const char *text,
                                          void *userData);
+    static void qualityDialogEntry(Rid button, void *userData);
 
     void buildUi();
     void tick();
@@ -95,6 +96,7 @@ private:
     void startSubtitleGeneration();
     void startSubtitleAiFix();
     void startExport();
+    int promptExportQuality();
     void exportSrt();
     void openVideoDialog();
 
@@ -149,6 +151,7 @@ private:
     Rid m_previewViewport = R_INVALID_ID;
     Rid m_subtitleBox = R_INVALID_ID;
     Rid m_subtitleOverlay = R_INVALID_ID;
+    float m_subtitleMaxWidth = 0.0f;
     Rid m_fileLabel = R_INVALID_ID;
     Rid m_timeLabel = R_INVALID_ID;
     Rid m_clipLabel = R_INVALID_ID;

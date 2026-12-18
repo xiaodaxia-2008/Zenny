@@ -5,6 +5,7 @@
 #include "../core/http_client.h"
 #include "../core/llm_service.h"
 #include "../core/screenshot.h"
+#include "../core/subtitle_text.h"
 
 #include <algorithm>
 #include <cmath>
@@ -208,7 +209,7 @@ void RecordingEditor::buildUi()
     }
     if (m_subtitleOverlay != R_INVALID_ID) {
         Rlabel_set_color(m_subtitleOverlay, 1.0f, 1.0f, 1.0f, 1.0f);
-        Rlabel_set_wrap(m_subtitleOverlay, R_FALSE);
+        Rlabel_set_wrap(m_subtitleOverlay, R_TRUE);
     }
     if (m_subtitleBox != R_INVALID_ID) {
         Rborder_set_material(m_subtitleBox, R_MATERIAL_SOLID);
@@ -330,6 +331,62 @@ void RecordingEditor::subtitleTextChangedEntry(Rid, const char *text,
     }
 }
 
+void RecordingEditor::qualityDialogEntry(Rid button, void *userData)
+{
+    const int result =
+        static_cast<int>(reinterpret_cast<std::intptr_t>(userData));
+    Rdialog_close(button, result);
+}
+
+int RecordingEditor::promptExportQuality()
+{
+    if (m_window == R_INVALID_ID) {
+        return static_cast<int>(core::VideoExportQuality::Standard) + 1;
+    }
+    Rid content = Rwidget_create(R_WIDGET_BORDER);
+    Rborder_set_padding(content, 18.0f, 16.0f, 18.0f, 16.0f);
+    Rborder_set_corner_radius(content, 10.0f, 10.0f, 10.0f, 10.0f);
+    Rborder_set_material(content, R_MATERIAL_SOLID);
+    float wr = 0.0f;
+    float wg = 0.0f;
+    float wb = 0.0f;
+    float wa = 1.0f;
+    Rtheme_get_color(R_COLOR_WINDOW, &wr, &wg, &wb, &wa);
+    Rborder_set_background(content, wr, wg, wb, 1.0f);
+    float br = 0.5f;
+    float bg = 0.5f;
+    float bb = 0.5f;
+    float ba = 1.0f;
+    Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+    Rborder_set_outline(content, 1.0f, br, bg, bb, 0.7f);
+
+    Rid box = Rwidget_create(R_WIDGET_VBOX);
+    Rpanel_set_spacing(box, 10.0f);
+    Rid title = Rlabel_create(Rtr("editor.export_quality_title"));
+    Rlabel_set_text_size(title, 15.0f);
+    Rwidget_add_child(box, title);
+    Rid hint = Rlabel_create(Rtr("editor.export_quality_hint"));
+    Rlabel_set_text_size(hint, 12.0f);
+    Rlabel_set_wrap(hint, R_TRUE);
+    Rwidget_set_max_size(hint, 420.0f, -1.0f);
+    Rwidget_add_child(box, hint);
+    Rid row = Rwidget_create(R_WIDGET_HBOX);
+    Rpanel_set_spacing(row, 8.0f);
+    const std::array<const char *, 4> labels = {
+        Rtr("editor.quality_compact"), Rtr("editor.quality_standard"),
+        Rtr("editor.quality_high"), Rtr("editor.cancel_export")};
+    for (int i = 0; i < 4; ++i) {
+        Rid button = Rbutton_create(labels[static_cast<std::size_t>(i)]);
+        Rbutton_set_clicked_callback(
+            button, &RecordingEditor::qualityDialogEntry,
+            reinterpret_cast<void *>(static_cast<std::intptr_t>(i + 1)));
+        Rwidget_add_child(row, button);
+    }
+    Rwidget_add_child(box, row);
+    Rwidget_add_child(content, box);
+    return Rdialog_run(m_window, content);
+}
+
 void RecordingEditor::onSubtitleSelection(int index)
 {
     if (m_updatingUi) {
@@ -351,7 +408,8 @@ void RecordingEditor::onSubtitleTextChanged(const char *text)
         const auto &cue = m_subtitles[static_cast<std::size_t>(m_selectedCue)];
         const std::string display = "[" + formatTime(cue.startMs, false) +
                                     " - " + formatTime(cue.endMs, false) +
-                                    "] " + cue.text;
+                                    "] " +
+                                    core::normalizeSubtitleText(cue.text);
         Rlist_view_set_item_text(m_subtitleList, m_selectedCue,
                                  display.c_str());
     }
@@ -387,50 +445,39 @@ void RecordingEditor::updateSubtitleOverlay()
             }
         }
         if (activeIndex >= 0) {
-            active = m_subtitles[static_cast<std::size_t>(activeIndex)].text;
+            active = core::normalizeSubtitleText(
+                m_subtitles[static_cast<std::size_t>(activeIndex)].text);
         }
     }
-    // Keep subtitles on one line; shrink long lines so they fit the preview.
-    const float baseSize = 18.0f;
-    float textSize = baseSize;
-    if (!active.empty()) {
-        float availableWidth = 640.0f;
-        if (m_previewViewport != R_INVALID_ID) {
-            float x = 0.0f;
-            float y = 0.0f;
-            float width = 0.0f;
-            float height = 0.0f;
-            Rwidget_get_rect(m_previewViewport, &x, &y, &width, &height);
-            if (width > 0.0f) {
-                availableWidth = std::max(120.0f, width - 32.0f);
-            }
-        }
-        float estimatedWidth = 0.0f;
-        for (std::size_t i = 0; i < active.size();) {
-            const auto byte = static_cast<unsigned char>(active[i]);
-            std::size_t length = 1;
-            bool wide = false;
-            if ((byte & 0xF0u) == 0xE0u) {
-                length = 3;
-                wide = true;
-            }
-            else if ((byte & 0xF8u) == 0xF0u) {
-                length = 4;
-                wide = true;
-            }
-            else if ((byte & 0xE0u) == 0xC0u) {
-                length = 2;
-            }
-            estimatedWidth += baseSize * (wide ? 1.02f : 0.56f);
-            i += std::min(length, active.size() - i);
-        }
-        if (estimatedWidth > availableWidth && estimatedWidth > 0.0f) {
-            textSize =
-                std::max(10.0f, baseSize * availableWidth / estimatedWidth);
-        }
+    // Prefer a single line; wrap only when it exceeds 90% of the preview width.
+    float previewWidth = 0.0f;
+    if (m_previewViewport != R_INVALID_ID) {
+        float x = 0.0f;
+        float y = 0.0f;
+        float width = 0.0f;
+        float height = 0.0f;
+        Rwidget_get_rect(m_previewViewport, &x, &y, &width, &height);
+        previewWidth = width;
     }
-    Rlabel_set_wrap(m_subtitleOverlay, R_FALSE);
-    Rlabel_set_text_size(m_subtitleOverlay, textSize);
+    if (previewWidth <= 0.0f) {
+        float x = 0.0f;
+        float y = 0.0f;
+        float windowWidth = 0.0f;
+        float windowHeight = 0.0f;
+        if (m_window != R_INVALID_ID) {
+            Rwidget_get_rect(m_window, &x, &y, &windowWidth, &windowHeight);
+        }
+        previewWidth = windowWidth > 0.0f ? windowWidth * 0.7f : 640.0f;
+    }
+    const float boxMaxWidth = std::max(120.0f, previewWidth * 0.9f);
+    if (std::abs(boxMaxWidth - m_subtitleMaxWidth) > 0.5f) {
+        m_subtitleMaxWidth = boxMaxWidth;
+        Rwidget_set_max_size(m_subtitleBox, boxMaxWidth, -1.0f);
+        Rwidget_set_max_size(m_subtitleOverlay,
+                             std::max(80.0f, boxMaxWidth - 24.0f), -1.0f);
+    }
+    Rlabel_set_wrap(m_subtitleOverlay, R_TRUE);
+    Rlabel_set_text_size(m_subtitleOverlay, 18.0f);
     Rlabel_set_text(m_subtitleOverlay, active.c_str());
     Rwidget_set_visibility(m_subtitleBox,
                            active.empty() ? R_COLLAPSED : R_VISIBLE);
@@ -479,7 +526,8 @@ void RecordingEditor::refreshSubtitleList()
     for (const auto &cue : m_subtitles) {
         const std::string display = "[" + formatTime(cue.startMs, false) +
                                     " - " + formatTime(cue.endMs, false) +
-                                    "] " + cue.text;
+                                    "] " +
+                                    core::normalizeSubtitleText(cue.text);
         Rlist_view_add_item(m_subtitleList, display.c_str());
     }
     if (m_selectedCue >= 0 &&
@@ -687,6 +735,17 @@ void RecordingEditor::tick()
     }
     if (m_hasPendingGpuFrame) {
         renderPendingGpuFrame();
+    }
+    if (m_previewViewport != R_INVALID_ID && m_subtitleBox != R_INVALID_ID) {
+        float x = 0.0f;
+        float y = 0.0f;
+        float width = 0.0f;
+        float height = 0.0f;
+        Rwidget_get_rect(m_previewViewport, &x, &y, &width, &height);
+        if (width > 0.0f && std::abs(width * 0.9f - m_subtitleMaxWidth) > 1.0f)
+        {
+            updateSubtitleOverlay();
+        }
     }
 }
 
@@ -1125,6 +1184,9 @@ void RecordingEditor::startSubtitleGeneration()
                     return;
                 }
                 editor->m_subtitles = std::move(done->cues);
+                for (auto &cue : editor->m_subtitles) {
+                    cue.text = core::normalizeSubtitleText(std::move(cue.text));
+                }
                 editor->m_selectedCue = editor->m_subtitles.empty() ? -1 : 0;
                 editor->m_busyTask = BusyTask::None;
                 editor->setStatus(
@@ -1165,7 +1227,7 @@ void RecordingEditor::startSubtitleAiFix()
     std::vector<std::string> texts;
     texts.reserve(m_subtitles.size());
     for (const auto &cue : m_subtitles) {
-        texts.push_back(cue.text);
+        texts.push_back(core::normalizeSubtitleText(cue.text));
     }
     stopPlayback();
     m_cancelTasks.store(false);
@@ -1223,7 +1285,8 @@ void RecordingEditor::startSubtitleAiFix()
                 const std::size_t count =
                     std::min(editor->m_subtitles.size(), done->texts.size());
                 for (std::size_t i = 0; i < count; ++i) {
-                    editor->m_subtitles[i].text = std::move(done->texts[i]);
+                    editor->m_subtitles[i].text =
+                        core::normalizeSubtitleText(std::move(done->texts[i]));
                 }
                 editor->setStatus(
                     editor->tr("AI 字幕修正完成", "Subtitles fixed with AI"));
@@ -1264,10 +1327,27 @@ void RecordingEditor::startExport()
             }
         }
     }
+    stopPlayback();
+    const int qualityChoice = promptExportQuality();
+    if (qualityChoice <= 0 || qualityChoice > 3) {
+        return;
+    }
     core::VideoEditOptions options;
+    if (qualityChoice == 1) {
+        options.quality = core::VideoExportQuality::Compact;
+    }
+    else if (qualityChoice == 3) {
+        options.quality = core::VideoExportQuality::High;
+    }
+    else {
+        options.quality = core::VideoExportQuality::Standard;
+    }
     options.segments = m_segments;
     options.burnSubtitles = m_burnSubtitles && !m_subtitles.empty();
     options.subtitles = m_subtitles;
+    for (auto &cue : options.subtitles) {
+        cue.text = core::normalizeSubtitleText(std::move(cue.text));
+    }
     stopPlayback();
     m_cancelTasks.store(false);
     m_busyProgress.store(0.0);
@@ -1341,9 +1421,10 @@ std::vector<core::SubtitleCue> RecordingEditor::editedSubtitles() const
             const double start = std::max(cue.startMs, segment.startMs);
             const double end = std::min(cue.endMs, segment.endMs);
             if (end > start) {
-                result.push_back(core::SubtitleCue{
-                    offset + (start - segment.startMs),
-                    offset + (end - segment.startMs), cue.text});
+                result.push_back(
+                    core::SubtitleCue{offset + (start - segment.startMs),
+                                      offset + (end - segment.startMs),
+                                      core::normalizeSubtitleText(cue.text)});
             }
         }
         offset += length;

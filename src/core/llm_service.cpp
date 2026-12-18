@@ -2,6 +2,7 @@
 #include "app_data_dir.h"
 #include "config_store.h"
 #include "file_replace.h"
+#include "subtitle_text.h"
 #define AGENT_SDK_ENABLE_MULTIMODAL
 #define AGENT_SDK_CORE_ONLY
 #include <httplib.h>
@@ -251,9 +252,8 @@ void trimWhitespace(std::string &text)
 {
     // Unicode White_Space in UTF-8.
     static constexpr std::string_view whitespace[] = {
-        " ", "\t", "\n",  "\r",  "\v", "\f", "", " ", " ",
-        " ", " ",  " ",   " ",   " ",  " ",  " ",  " ", " ",
-        " ", " ",  " ", " ", " ",  " ",  "　"};
+        " ", "\t", "\n", "\r", "\v", "\f", "", " ", " ", " ", " ", " ", " ",
+        " ", " ",  " ",  " ",  " ",  " ",  " ",  "",  "",  " ", " ", "　"};
     bool removed = true;
     while (removed) {
         removed = false;
@@ -904,10 +904,14 @@ correctSubtitles(HttpClient &http, const LlmConfig &config,
         try {
             const std::string systemPrompt =
                 "You are a careful subtitle proofreader. Correct speech "
-                "recognition errors, homophones, typos and punctuation in each "
-                "subtitle entry. Do not translate, summarize, merge, split or "
-                "otherwise change the number or order of entries. Return ONLY "
-                "a JSON array of strings with exactly the same number of "
+                "recognition errors, homophones, typos and internal "
+                "punctuation in each subtitle entry. Remove any trailing "
+                "punctuation mark at the end of every subtitle entry (such as "
+                "periods, commas, exclamation marks, question marks, colons, "
+                "semicolons or ellipses), and never add punctuation at the "
+                "end of an entry. Do not translate, summarize, merge, split "
+                "or otherwise change the number or order of entries. Return "
+                "ONLY a JSON array of strings with exactly the same number of "
                 "elements in the same order, each element being the corrected "
                 "text of the corresponding input entry.";
             nlohmann::json payload = {
@@ -975,6 +979,7 @@ correctSubtitles(HttpClient &http, const LlmConfig &config,
                 }
                 auto corrected = parsed[i].get<std::string>();
                 trimWhitespace(corrected);
+                corrected = normalizeSubtitleText(std::move(corrected));
                 if (!corrected.empty()) {
                     result[index + i] = std::move(corrected);
                 }

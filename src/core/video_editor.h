@@ -20,6 +20,8 @@ struct VideoInfo
     double durationMs = 0.0;
     double fps = 0.0;
     bool hasAudio = false;
+    // Source video bitrate in bits/s when known (used to cap export quality).
+    std::int64_t videoBitRate = 0;
 };
 
 struct SubtitleCue
@@ -44,8 +46,16 @@ struct VideoSegment
     bool deleted = false;
 };
 
+enum class VideoExportQuality
+{
+    Compact,
+    Standard,
+    High,
+};
+
 struct VideoEditOptions
 {
+    VideoExportQuality quality = VideoExportQuality::Standard;
     double trimStartMs = 0.0;
     // 0 or less means the end of the video.
     double trimEndMs = 0.0;

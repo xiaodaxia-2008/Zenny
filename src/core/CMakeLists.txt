@@ -122,7 +122,7 @@ target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
 
 if(WIN32)
     set(ZENNY_CORE_PLATFORM windows)
-    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32 ole32 oleaut32 shell32 d2d1 dwrite mfplat mfreadwrite mf mfuuid)
+    target_link_libraries(zenny_core PUBLIC user32 gdi32 crypt32 imm32 ole32 oleaut32 shell32 d2d1 dwrite dwmapi mfplat mfreadwrite mf mfuuid)
 elseif(APPLE)
     set(ZENNY_CORE_PLATFORM macos)
 elseif(UNIX)
@@ -157,6 +157,7 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/voice_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/screen_capture.cpp
         ${ZENNY_CORE_PLATFORM}/screenshot_platform.cpp
+        ${ZENNY_CORE_PLATFORM}/screen_snap.cpp
         ${ZENNY_CORE_PLATFORM}/screenshot_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/video_encoder.cpp
         ${ZENNY_CORE_PLATFORM}/recording_overlay.cpp

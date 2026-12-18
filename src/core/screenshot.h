@@ -59,6 +59,9 @@ struct ScreenMetrics
     ScreenRect workArea;
     // Pixels per logical pixel of the monitor (1.0 at 96 DPI).
     float scale = 1.0f;
+    int cursorX = 0;
+    int cursorY = 0;
+    bool cursorValid = false;
 };
 
 // Bounds of the virtual desktop in physical pixels.

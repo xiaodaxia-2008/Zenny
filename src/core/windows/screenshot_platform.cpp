@@ -116,7 +116,11 @@ ScreenMetrics cursorMonitorMetrics()
 {
     ScreenMetrics metrics;
     POINT cursor{};
-    GetCursorPos(&cursor);
+    if (GetCursorPos(&cursor)) {
+        metrics.cursorX = cursor.x;
+        metrics.cursorY = cursor.y;
+        metrics.cursorValid = true;
+    }
     HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{};
     info.cbSize = sizeof(info);

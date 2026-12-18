@@ -1,11 +1,13 @@
 #include "raven_overlays.h"
 
+#include "../core/screen_snap.h"
 #include "../core/screenshot.h"
 
 #include <Raven.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -555,6 +557,22 @@ private:
         }
     }
 
+    static void snapTaskEntry(void *data)
+    {
+        struct Payload
+        {
+            std::shared_ptr<ScreenshotState> state;
+            int epoch = 0;
+            std::vector<std::vector<core::ScreenRect>> elements;
+        };
+
+        std::unique_ptr<Payload> payload(static_cast<Payload *>(data));
+        if (payload && payload->state) {
+            payload->state->onSnapElements(payload->epoch,
+                                           std::move(payload->elements));
+        }
+    }
+
     void postCommand()
     {
         auto *holder = new std::shared_ptr<ScreenshotState>(shared_from_this());
@@ -721,6 +739,7 @@ private:
         editActive = false;
         editText.clear();
         editRect = {};
+        clearSnapState();
         clearOcrState();
         clearStatus();
         {
@@ -775,6 +794,25 @@ private:
         Rwindow_set_topmost(window, R_TRUE);
         Rwindow_focus(window);
         Rwidget_focus(widget);
+        RNativeWindow native{};
+        std::uintptr_t excludeWindow = 0;
+        if (Rwindow_get_native_handle(window, &native)) {
+            excludeWindow = native.window;
+        }
+        startSnapScan(excludeWindow);
+        const core::ScreenMetrics metrics = core::cursorMonitorMetrics();
+        if (metrics.cursorValid) {
+            const float localX =
+                static_cast<float>(metrics.cursorX - request.desktop.originX);
+            const float localY =
+                static_cast<float>(metrics.cursorY - request.desktop.originY);
+            if (localX >= 0.0f && localY >= 0.0f &&
+                localX < static_cast<float>(desktopWidth) &&
+                localY < static_cast<float>(desktopHeight))
+            {
+                refreshSnapCandidates(localX, localY);
+            }
+        }
         invalidate();
     }
 
@@ -785,6 +823,7 @@ private:
         }
         endTextEdit();
         stopStatusTimer();
+        clearSnapState();
         ++ocrEpoch;
         ocrActive = false;
         ocrBusy = false;
@@ -894,6 +933,229 @@ private:
             Rtimer_destroy(caretTimer);
             caretTimer = R_INVALID_ID;
         }
+    }
+
+    // ---- smart region snapping ----
+
+    void cancelSnapScan()
+    {
+        if (snapCancelToken) {
+            snapCancelToken->store(true, std::memory_order_relaxed);
+            snapCancelToken.reset();
+        }
+    }
+
+    void clearSnapState()
+    {
+        cancelSnapScan();
+        ++snapEpoch;
+        snapWindows.clear();
+        hoverCandidates.clear();
+        snapHoverRect.reset();
+        snapLevel = 0;
+        snapWindowOnly = false;
+        snapHasMouse = false;
+        snapWindowHandle = 0;
+        autoClickCandidate = false;
+    }
+
+    void startSnapScan(std::uintptr_t excludeWindow)
+    {
+        cancelSnapScan();
+        ++snapEpoch;
+        snapWindows = core::enumerateSnapWindows(excludeWindow);
+        for (auto &window : snapWindows) {
+            window.elements.clear();
+        }
+        if (snapWindows.empty()) {
+            return;
+        }
+        auto token = std::make_shared<std::atomic_bool>(false);
+        snapCancelToken = token;
+        const int epoch = snapEpoch;
+        auto targets = snapWindows;
+        auto self = shared_from_this();
+        std::thread([self = std::move(self), targets = std::move(targets),
+                     token, epoch]() mutable {
+            auto elements = core::collectSnapElements(targets, *token);
+            if (token->load(std::memory_order_relaxed)) {
+                return;
+            }
+            struct Payload
+            {
+                std::shared_ptr<ScreenshotState> state;
+                int epoch = 0;
+                std::vector<std::vector<core::ScreenRect>> elements;
+            };
+            auto *payload = new Payload{self, epoch, std::move(elements)};
+            Rtask_post(&ScreenshotState::snapTaskEntry, payload);
+        }).detach();
+    }
+
+    void onSnapElements(int epoch,
+                        std::vector<std::vector<core::ScreenRect>> elements)
+    {
+        if (epoch != snapEpoch || !showing ||
+            elements.size() != snapWindows.size())
+        {
+            return;
+        }
+        for (std::size_t i = 0; i < snapWindows.size(); ++i) {
+            snapWindows[i].elements = std::move(elements[i]);
+        }
+        if (!hasSelection && !editActive && dragMode == DragMode::None &&
+            snapHasMouse)
+        {
+            refreshSnapCandidates(lastSnapMouseX, lastSnapMouseY);
+        }
+        invalidate();
+    }
+
+    static bool sameSnapRect(const Rect &a, const Rect &b)
+    {
+        return std::abs(a.left - b.left) < 0.5f &&
+               std::abs(a.top - b.top) < 0.5f &&
+               std::abs(a.right - b.right) < 0.5f &&
+               std::abs(a.bottom - b.bottom) < 0.5f;
+    }
+
+    Rect absoluteToLocalRect(const core::ScreenRect &rect) const
+    {
+        const float left = static_cast<float>(rect.x - request.desktop.originX);
+        const float top = static_cast<float>(rect.y - request.desktop.originY);
+        const float right = left + static_cast<float>(rect.width);
+        const float bottom = top + static_cast<float>(rect.height);
+        return clampRect(Rect{left, top, right, bottom},
+                         static_cast<float>(desktopWidth),
+                         static_cast<float>(desktopHeight));
+    }
+
+    void refreshSnapCandidates(float x, float y)
+    {
+        lastSnapMouseX = x;
+        lastSnapMouseY = y;
+        snapHasMouse = true;
+        const core::SnapWindow *windowUnder = nullptr;
+        const int screenX =
+            request.desktop.originX + static_cast<int>(std::lround(x));
+        const int screenY =
+            request.desktop.originY + static_cast<int>(std::lround(y));
+        for (const auto &window : snapWindows) {
+            if (screenX >= window.bounds.x && screenY >= window.bounds.y &&
+                screenX < window.bounds.x + window.bounds.width &&
+                screenY < window.bounds.y + window.bounds.height)
+            {
+                windowUnder = &window;
+                break;
+            }
+        }
+        if (!windowUnder) {
+            hoverCandidates.clear();
+            snapHoverRect.reset();
+            snapLevel = 0;
+            snapWindowHandle = 0;
+            return;
+        }
+        if (snapWindowHandle != windowUnder->handle) {
+            snapWindowHandle = windowUnder->handle;
+            snapLevel = 0;
+        }
+        const Rect windowLocal = absoluteToLocalRect(windowUnder->bounds);
+        if (snapWindowOnly) {
+            hoverCandidates.clear();
+            hoverCandidates.push_back(windowLocal);
+            snapLevel = 0;
+            snapHoverRect = windowLocal;
+            return;
+        }
+        std::vector<Rect> elements;
+        for (const auto &element : windowUnder->elements) {
+            if (screenX >= element.x && screenY >= element.y &&
+                screenX < element.x + element.width &&
+                screenY < element.y + element.height)
+            {
+                const Rect local = absoluteToLocalRect(element);
+                if (local.right - local.left >= 4.0f &&
+                    local.bottom - local.top >= 4.0f)
+                {
+                    elements.push_back(local);
+                }
+            }
+        }
+        std::sort(
+            elements.begin(), elements.end(), [](const Rect &a, const Rect &b) {
+                const float areaA = (a.right - a.left) * (a.bottom - a.top);
+                const float areaB = (b.right - b.left) * (b.bottom - b.top);
+                if (std::abs(areaA - areaB) < 0.01f) {
+                    return a.top < b.top;
+                }
+                return areaA < areaB;
+            });
+        std::vector<Rect> deduped;
+        deduped.reserve(elements.size() + 1);
+        for (const auto &element : elements) {
+            bool duplicate = false;
+            for (const auto &existing : deduped) {
+                if (sameSnapRect(existing, element)) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate && !sameSnapRect(element, windowLocal)) {
+                deduped.push_back(element);
+            }
+        }
+        bool windowAlreadyThere = false;
+        for (const auto &existing : deduped) {
+            if (sameSnapRect(existing, windowLocal)) {
+                windowAlreadyThere = true;
+                break;
+            }
+        }
+        if (!windowAlreadyThere) {
+            deduped.push_back(windowLocal);
+        }
+        hoverCandidates = std::move(deduped);
+        if (hoverCandidates.empty()) {
+            snapLevel = 0;
+            snapHoverRect.reset();
+            return;
+        }
+        snapLevel = std::clamp(snapLevel, 0,
+                               static_cast<int>(hoverCandidates.size()) - 1);
+        snapHoverRect = hoverCandidates[static_cast<std::size_t>(snapLevel)];
+    }
+
+    bool toggleSnapMode()
+    {
+        if (hasSelection || editActive || dragMode != DragMode::None) {
+            return false;
+        }
+        snapWindowOnly = !snapWindowOnly;
+        snapLevel = 0;
+        if (snapHasMouse) {
+            refreshSnapCandidates(lastSnapMouseX, lastSnapMouseY);
+        }
+        invalidate();
+        return true;
+    }
+
+    bool cycleSnapLevel(int delta)
+    {
+        if (hasSelection || editActive || dragMode != DragMode::None ||
+            snapWindowOnly || hoverCandidates.size() <= 1)
+        {
+            return false;
+        }
+        const int next = std::clamp(
+            snapLevel + delta, 0, static_cast<int>(hoverCandidates.size()) - 1);
+        if (next == snapLevel) {
+            return false;
+        }
+        snapLevel = next;
+        snapHoverRect = hoverCandidates[static_cast<std::size_t>(snapLevel)];
+        invalidate();
+        return true;
     }
 
     // ---- selection and annotations ----
@@ -2234,6 +2496,34 @@ private:
 
     // ---- painting ----
 
+    void paintDimensionLabel(RPainter *painter, const Rect &rect)
+    {
+        const int width = static_cast<int>(std::round(rect.right - rect.left));
+        const int height = static_cast<int>(std::round(rect.bottom - rect.top));
+        const std::string label =
+            std::to_string(width) + " × " + std::to_string(height);
+        const float labelWidth = std::max(
+            64.0f, std::ceil(measureTextWidth(label, kSmallTextSize)) + 16.0f);
+        float labelY = rect.top - 26.0f;
+        if (labelY < 4.0f) {
+            labelY = rect.top + 4.0f;
+        }
+        const float labelX =
+            std::clamp(rect.left, 4.0f,
+                       std::max(4.0f, static_cast<float>(desktopWidth) -
+                                          labelWidth - 4.0f));
+        const Rect labelRect{labelX, labelY, labelX + labelWidth,
+                             labelY + 22.0f};
+        Rdraw_rect(painter, labelRect.left, labelRect.top,
+                   labelRect.right - labelRect.left,
+                   labelRect.bottom - labelRect.top, 4.0f, 0.08f, 0.08f, 0.1f,
+                   0.88f);
+        drawTextCentered(painter, label, labelRect.left, labelRect.top,
+                         labelRect.right - labelRect.left,
+                         labelRect.bottom - labelRect.top, kSmallTextSize,
+                         {1.0f, 1.0f, 1.0f, 1.0f});
+    }
+
     void paintSelectionChrome(RPainter *painter)
     {
         if (!hasSelection) {
@@ -2255,32 +2545,7 @@ private:
                                handle.bottom - handle.top, 0.0f, 1.0f, blue.r,
                                blue.g, blue.b, blue.a);
         }
-        const int width =
-            static_cast<int>(std::round(selection.right - selection.left));
-        const int height =
-            static_cast<int>(std::round(selection.bottom - selection.top));
-        const std::string label =
-            std::to_string(width) + " × " + std::to_string(height);
-        const float labelWidth = std::max(
-            64.0f, std::ceil(measureTextWidth(label, kSmallTextSize)) + 16.0f);
-        float labelY = selection.top - 26.0f;
-        if (labelY < 4.0f) {
-            labelY = selection.top + 4.0f;
-        }
-        const float labelX =
-            std::clamp(selection.left, 4.0f,
-                       std::max(4.0f, static_cast<float>(desktopWidth) -
-                                          labelWidth - 4.0f));
-        const Rect labelRect{labelX, labelY, labelX + labelWidth,
-                             labelY + 22.0f};
-        Rdraw_rect(painter, labelRect.left, labelRect.top,
-                   labelRect.right - labelRect.left,
-                   labelRect.bottom - labelRect.top, 4.0f, 0.08f, 0.08f, 0.1f,
-                   0.88f);
-        drawTextCentered(painter, label, labelRect.left, labelRect.top,
-                         labelRect.right - labelRect.left,
-                         labelRect.bottom - labelRect.top, kSmallTextSize,
-                         {1.0f, 1.0f, 1.0f, 1.0f});
+        paintDimensionLabel(painter, selection);
     }
 
     void paintToolbar(RPainter *painter)
@@ -2528,8 +2793,30 @@ private:
         }
         const Color mask{0.0f, 0.0f, 0.0f, 0.45f};
         if (!hasSelection) {
-            Rdraw_rect(painter, 0.0f, 0.0f, screenWidth, screenHeight, 0.0f,
-                       mask.r, mask.g, mask.b, mask.a);
+            if (snapHoverRect && !snapHoverRect->empty()) {
+                const Rect &hover = *snapHoverRect;
+                Rdraw_rect(painter, 0.0f, 0.0f, screenWidth, hover.top, 0.0f,
+                           mask.r, mask.g, mask.b, mask.a);
+                Rdraw_rect(painter, 0.0f, hover.bottom, screenWidth,
+                           screenHeight - hover.bottom, 0.0f, mask.r, mask.g,
+                           mask.b, mask.a);
+                Rdraw_rect(painter, 0.0f, hover.top, hover.left,
+                           hover.bottom - hover.top, 0.0f, mask.r, mask.g,
+                           mask.b, mask.a);
+                Rdraw_rect(painter, hover.right, hover.top,
+                           screenWidth - hover.right, hover.bottom - hover.top,
+                           0.0f, mask.r, mask.g, mask.b, mask.a);
+                const Color blue{0.15f, 0.45f, 1.0f, 1.0f};
+                Rdraw_rect_outline(painter, hover.left, hover.top,
+                                   hover.right - hover.left,
+                                   hover.bottom - hover.top, 0.0f, 2.0f, blue.r,
+                                   blue.g, blue.b, blue.a);
+                paintDimensionLabel(painter, hover);
+            }
+            else {
+                Rdraw_rect(painter, 0.0f, 0.0f, screenWidth, screenHeight, 0.0f,
+                           mask.r, mask.g, mask.b, mask.a);
+            }
         }
         else {
             Rdraw_rect(painter, 0.0f, 0.0f, screenWidth, selection.top, 0.0f,
@@ -2594,22 +2881,26 @@ private:
         paintSelectionChrome(painter);
 
         if (!hasSelection) {
-            const std::string hint =
-                tr("按住鼠标左键拖拽选择截图区域 · Esc 取消",
-                   "Drag to select a screenshot area · Esc to cancel");
-            const float width =
-                std::ceil(measureTextWidth(hint, kUiTextSize)) + 36.0f;
-            const float x = (screenWidth - width) * 0.5f;
-            const float y = screenHeight * 0.5f - 22.0f;
-            const Rect hintRect{x, y, x + width, y + 44.0f};
-            Rdraw_rect(painter, hintRect.left, hintRect.top,
-                       hintRect.right - hintRect.left,
-                       hintRect.bottom - hintRect.top, 10.0f, 0.08f, 0.08f,
-                       0.1f, 0.9f);
-            drawTextCentered(painter, hint, hintRect.left, hintRect.top,
-                             hintRect.right - hintRect.left,
-                             hintRect.bottom - hintRect.top, kUiTextSize,
-                             {1.0f, 1.0f, 1.0f, 1.0f});
+            if (!snapHoverRect || snapHoverRect->empty()) {
+                const std::string hint = tr(
+                    "移动鼠标自动吸附 · Tab 切换窗口/元素 · 滚轮切换层级 · "
+                    "拖动框选 · Esc 取消",
+                    "Hover to snap · Tab switch window/element · Wheel change "
+                    "level · Drag to select · Esc cancel");
+                const float width =
+                    std::ceil(measureTextWidth(hint, kUiTextSize)) + 36.0f;
+                const float x = (screenWidth - width) * 0.5f;
+                const float y = screenHeight * 0.5f - 22.0f;
+                const Rect hintRect{x, y, x + width, y + 44.0f};
+                Rdraw_rect(painter, hintRect.left, hintRect.top,
+                           hintRect.right - hintRect.left,
+                           hintRect.bottom - hintRect.top, 10.0f, 0.08f, 0.08f,
+                           0.1f, 0.9f);
+                drawTextCentered(painter, hint, hintRect.left, hintRect.top,
+                                 hintRect.right - hintRect.left,
+                                 hintRect.bottom - hintRect.top, kUiTextSize,
+                                 {1.0f, 1.0f, 1.0f, 1.0f});
+            }
         }
         else {
             if (ocrBusy) {
@@ -2737,6 +3028,9 @@ private:
             commitTextEdit();
             return;
         }
+        if (!hasSelection) {
+            refreshSnapCandidates(x, y);
+        }
         layoutToolbar();
         if (recordMenuOpen) {
             const int item = hitRecordMenu(x, y);
@@ -2818,6 +3112,8 @@ private:
             clearSelectionContent();
             tool = ButtonId::Select;
             dragMode = DragMode::NewSelection;
+            autoClickCandidate =
+                snapHoverRect.has_value() && !snapHoverRect->empty();
             invalidate();
             return;
         }
@@ -2826,6 +3122,7 @@ private:
             selection = {};
             clearSelectionContent();
             dragMode = DragMode::NewSelection;
+            autoClickCandidate = false;
             invalidate();
             return;
         }
@@ -2943,12 +3240,22 @@ private:
             }
         }
         if (dragMode == DragMode::None) {
+            if (!hasSelection && !editActive) {
+                refreshSnapCandidates(x, y);
+                invalidate();
+            }
             updateCursor(x, y);
             return;
         }
         dragCurrent = {x, y};
         switch (dragMode) {
         case DragMode::NewSelection:
+            if (autoClickCandidate) {
+                if (std::hypot(x - dragStart.x, y - dragStart.y) < 4.0f) {
+                    break;
+                }
+                autoClickCandidate = false;
+            }
             setSelection(dragStart.x, dragStart.y, x, y);
             break;
         case DragMode::MoveSelection: {
@@ -3061,12 +3368,32 @@ private:
         dragMode = DragMode::None;
         switch (mode) {
         case DragMode::NewSelection:
+            if (autoClickCandidate) {
+                autoClickCandidate = false;
+                if (snapHoverRect && !snapHoverRect->empty()) {
+                    selection = *snapHoverRect;
+                    hasSelection = (selection.right - selection.left >= 3.0f &&
+                                    selection.bottom - selection.top >= 3.0f);
+                    if (hasSelection) {
+                        tool = ButtonId::Select;
+                        hoverCandidates.clear();
+                        snapHoverRect.reset();
+                    }
+                }
+                if (!hasSelection) {
+                    clearSelectionContent();
+                    refreshSnapCandidates(x, y);
+                }
+                break;
+            }
             setSelection(dragStart.x, dragStart.y, x, y);
             if (!hasSelection) {
                 clearSelectionContent();
             }
             else {
                 tool = ButtonId::Select;
+                hoverCandidates.clear();
+                snapHoverRect.reset();
             }
             break;
         case DragMode::MoveSelection:
@@ -3145,6 +3472,11 @@ private:
                 return true;
             }
             return true;
+        }
+        if (key == R_KEY_TAB && !hasSelection) {
+            if (toggleSnapMode()) {
+                return true;
+            }
         }
         if (key == R_KEY_ESCAPE) {
             if (recordMenuOpen) {
@@ -3259,8 +3591,19 @@ private:
                 return R_TRUE;
             }
             return R_FALSE;
-        case R_EVENT_MOUSE_WHEEL:
+        case R_EVENT_MOUSE_WHEEL: {
+            if (!hasSelection && !editActive && dragMode == DragMode::None) {
+                const float delta =
+                    event->wheel_y != 0.0f ? event->wheel_y : event->wheel_x;
+                if (delta > 0.0001f) {
+                    cycleSnapLevel(1);
+                }
+                else if (delta < -0.0001f) {
+                    cycleSnapLevel(-1);
+                }
+            }
             return R_TRUE;
+        }
         default:
             break;
         }
@@ -3326,6 +3669,19 @@ private:
     Color editColor = {1.0f, 0.23f, 0.19f, 1.0f};
     bool caretVisible = true;
     Rid caretTimer = R_INVALID_ID;
+
+    std::vector<core::SnapWindow> snapWindows;
+    std::vector<Rect> hoverCandidates;
+    std::optional<Rect> snapHoverRect;
+    int snapLevel = 0;
+    bool snapWindowOnly = false;
+    bool snapHasMouse = false;
+    float lastSnapMouseX = 0.0f;
+    float lastSnapMouseY = 0.0f;
+    int snapEpoch = 0;
+    std::uintptr_t snapWindowHandle = 0;
+    std::shared_ptr<std::atomic_bool> snapCancelToken;
+    bool autoClickCandidate = false;
 
     bool ocrActive = false;
     bool ocrBusy = false;

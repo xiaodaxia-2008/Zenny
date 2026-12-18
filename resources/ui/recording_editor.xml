@@ -1,0 +1,39 @@
+<Window Title="Zenny Video Editor" Width="920" Height="640" MinWidth="760" MinHeight="520">
+  <VBox Spacing="8" Slot.Padding="12,12,12,12">
+    <HBox Spacing="8">
+      <Label Name="editorFileLabel" Text="@editor.no_file" TextSize="13" Slot.Fill="1" Slot.VAlign="Center" Wrap="true"/>
+      <Button Name="editorOpenBtn" Text="@editor.open"/>
+    </HBox>
+    <Viewport Name="editorPreview" Stretch="Fit" Slot.Fill="1" MinHeight="140"/>
+    <HBox Spacing="12">
+      <Label Name="editorTimeLabel" Text="00:00.000 / 00:00.000" TextSize="13" Slot.VAlign="Center"/>
+      <Label Name="editorClipLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
+      <Spacer Slot.Fill="1"/>
+      <Label Name="editorProgressLabel" Text="" TextSize="12" Slot.VAlign="Center"/>
+    </HBox>
+    <Custom Name="editorTimeline" Height="40" Slot.HAlign="Fill"/>
+    <HBox Spacing="8">
+      <Button Name="editorSetStartBtn" Text="@editor.set_start"/>
+      <Button Name="editorSetEndBtn" Text="@editor.set_end"/>
+      <Button Name="editorSplitBtn" Text="@editor.split"/>
+      <Button Name="editorDeleteClipBtn" Text="@editor.delete_clip"/>
+      <Button Name="editorResetBtn" Text="@editor.reset"/>
+    </HBox>
+    <HBox Spacing="8">
+      <Button Name="editorBurnBtn" Text="@editor.burn_off"/>
+      <Button Name="editorSubtitlesBtn" Text="@editor.subtitles"/>
+      <Button Name="editorExportSrtBtn" Text="@editor.export_srt"/>
+      <Spacer Slot.Fill="1"/>
+      <Button Name="editorExportBtn" Text="@editor.export_video" Style="Primary"/>
+      <Button Name="editorCloseBtn" Text="@editor.close"/>
+    </HBox>
+    <HBox Spacing="8">
+      <Label Text="@editor.cue_text" TextSize="12" Slot.VAlign="Center"/>
+      <TextInput Name="editorSubtitleText" Slot.Fill="1" Placeholder="@editor.cue_placeholder"/>
+      <Button Name="editorDeleteCueBtn" Text="@editor.delete_cue"/>
+    </HBox>
+    <Label Text="@editor.subtitle_hint" TextSize="11"/>
+    <ListView Name="editorSubtitleList" Height="100"/>
+    <Label Name="editorStatusLabel" Text="" TextSize="12"/>
+  </VBox>
+</Window>

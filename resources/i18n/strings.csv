@@ -8,6 +8,30 @@ tools.title,工具,Tools
 tools.subtitle,选择一个工具，在新的窗口中打开,Choose a tool to open in a new window
 tools.video_editor.title,视频剪辑,Video Editor
 tools.video_editor.desc,"导入已有视频，支持首尾裁剪、分割并删除中间片段、语音识别生成字幕及烧录导出。","Import existing videos, trim or split and delete middle clips, generate subtitles with speech recognition, and export with burned-in subtitles."
+
+editor.no_file,未打开视频,No video opened
+editor.open,打开视频,Open Video
+editor.set_start,设为片段起点,Set clip start
+editor.set_end,设为片段终点,Set clip end
+editor.split,在播放处分割,Split at playhead
+editor.delete_clip,删除选中片段,Delete clip
+editor.reset,重置剪辑,Reset edit
+editor.burn_off,烧录字幕：关,Burn subtitles: Off
+editor.burn_on,烧录字幕：开,Burn subtitles: On
+editor.subtitles,生成字幕,Generate Subtitles
+editor.subtitles_busy,识别中...,Recognizing...
+editor.export_srt,导出 SRT,Export SRT
+editor.export_video,导出视频,Export Video
+editor.exporting,导出中...,Exporting...
+editor.close,关闭,Close
+editor.cue_text,字幕文字,Subtitle text
+editor.cue_placeholder,选择字幕条目后可在此修改文字,Select a subtitle cue to edit its text here
+editor.delete_cue,删除字幕,Delete Cue
+editor.subtitle_hint,选中下方字幕条目可跳转预览，修改文字会实时应用到导出字幕与烧录画面,Select a cue below to preview it; edited text applies to SRT export and burned-in video
+editor.file_info,"{0}  ·  {1}×{2}  ·  {3}",{0}  ·  {1}×{2}  ·  {3}
+editor.clip_label,"片段 {0}/{1}  {2} - {3}",Clip {0}/{1}  {2} - {3}
+editor.progress_subtitles,"识别字幕 {0}%",Subtitles {0}%
+editor.progress_export,"导出中 {0}%",Exporting {0}%
 nav.settings,设置,Settings
 nav.settings.general,常规与外观,General & Theme
 nav.settings.capture,截图与录屏,Capture & Recording

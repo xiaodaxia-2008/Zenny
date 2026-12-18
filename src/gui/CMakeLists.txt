@@ -22,6 +22,7 @@ set(ZENNY_EMBEDDED_ASSETS
     "ui/log_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/log_page.xml"
     "ui/settings_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings_page.xml"
     "ui/tools_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/tools_page.xml"
+    "ui/recording_editor.xml|${PROJECT_SOURCE_DIR}/resources/ui/recording_editor.xml"
     "ui/settings/general.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/general.xml"
     "ui/settings/capture.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/capture.xml"
     "ui/settings/hotkeys.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/hotkeys.xml"

@@ -48,7 +48,7 @@ bool drawSubtitleOverlay(std::uint8_t *rgba, int width, int height,
     pango_layout_set_font_description(layout, font);
     pango_layout_set_text(layout, text.c_str(), -1);
     pango_layout_set_width(layout,
-                           std::max(1, width - width * 14 / 100) * PANGO_SCALE);
+                           std::max(1, width - width * 10 / 100) * PANGO_SCALE);
     pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
     pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
     pango_font_description_free(font);

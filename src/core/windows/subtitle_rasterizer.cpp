@@ -80,7 +80,7 @@ bool drawSubtitleOverlay(std::uint8_t *rgba, int width, int height,
                              DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei UI");
     HGDIOBJ oldFont = font ? SelectObject(dc, font) : nullptr;
     SetBkMode(dc, TRANSPARENT);
-    const int marginX = width * 7 / 100;
+    const int marginX = width * 5 / 100;
     const RECT baseRect{marginX, height * 74 / 100, width - marginX,
                         height * 96 / 100};
     const int outline = std::max(1, fontHeight / 16);

@@ -50,27 +50,29 @@ bool drawSubtitleOverlay(std::uint8_t *rgba, int width, int height,
         &kCFTypeDictionaryValueCallBacks);
     CFAttributedStringRef attributed =
         CFAttributedStringCreate(kCFAllocatorDefault, string, attributes);
-    CTLineRef line = CTLineCreateWithAttributedString(attributed);
-    CGFloat ascent = 0.0;
-    CGFloat descent = 0.0;
-    const double lineWidth =
-        CTLineGetTypographicBounds(line, &ascent, &descent, nullptr);
-    const double x = (width - lineWidth) / 2.0;
-    const double y = height * 0.94 - (ascent + descent);
+    CTFramesetterRef framesetter =
+        CTFramesetterCreateWithAttributedString(attributed);
+    CGMutablePathRef path = CGPathCreateMutable();
+    const CGFloat margin = width * 0.05;
+    CGPathAddRect(
+        path, nullptr,
+        CGRectMake(margin, height * 0.70, width - margin * 2.0, height * 0.24));
+    CTFrameRef frame =
+        CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, nullptr);
     const double outline = std::max(1.0, fontSize / 16.0);
 
     CGContextSetTextMatrix(context, CGAffineTransformIdentity);
     CGContextSetLineWidth(context, outline * 2.0);
     CGContextSetRGBStrokeColor(context, 0.0, 0.0, 0.0, 1.0);
     CGContextSetTextDrawingMode(context, kCGTextStroke);
-    CGContextSetTextPosition(context, x, y);
-    CTLineDraw(line, context);
+    CTFrameDraw(frame, context);
     CGContextSetTextDrawingMode(context, kCGTextFill);
     CGContextSetRGBFillColor(context, 1.0, 1.0, 1.0, 1.0);
-    CGContextSetTextPosition(context, x, y);
-    CTLineDraw(line, context);
+    CTFrameDraw(frame, context);
 
-    CFRelease(line);
+    CFRelease(frame);
+    CFRelease(path);
+    CFRelease(framesetter);
     CFRelease(attributed);
     CFRelease(attributes);
     if (font) {

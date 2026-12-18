@@ -491,6 +491,28 @@ void RecordingEditor::updateSubtitleOverlay()
     if (m_subtitleOverlay == R_INVALID_ID || m_subtitleBox == R_INVALID_ID) {
         return;
     }
+    float previewWidth = 0.0f;
+    float previewHeight = 0.0f;
+    if (m_previewViewport != R_INVALID_ID) {
+        float x = 0.0f;
+        float y = 0.0f;
+        Rwidget_get_rect(m_previewViewport, &x, &y, &previewWidth,
+                         &previewHeight);
+    }
+    if (previewWidth <= 0.0f || previewHeight <= 0.0f) {
+        float x = 0.0f;
+        float y = 0.0f;
+        float windowWidth = 0.0f;
+        float windowHeight = 0.0f;
+        if (m_window != R_INVALID_ID) {
+            Rwidget_get_rect(m_window, &x, &y, &windowWidth, &windowHeight);
+        }
+        previewWidth = windowWidth > 0.0f ? windowWidth * 0.7f : 640.0f;
+        previewHeight = windowHeight > 0.0f ? windowHeight * 0.4f : 360.0f;
+    }
+    m_previewLayoutWidth = previewWidth;
+    m_previewLayoutHeight = previewHeight;
+
     std::string active;
     if (m_valid && !m_subtitles.empty()) {
         int activeIndex = -1;
@@ -519,40 +541,48 @@ void RecordingEditor::updateSubtitleOverlay()
                 m_subtitles[static_cast<std::size_t>(activeIndex)].text);
         }
     }
-    // Prefer a single line; wrap only when it exceeds 90% of the preview width.
-    float previewWidth = 0.0f;
-    if (m_previewViewport != R_INVALID_ID) {
-        float x = 0.0f;
-        float y = 0.0f;
-        float width = 0.0f;
-        float height = 0.0f;
-        Rwidget_get_rect(m_previewViewport, &x, &y, &width, &height);
-        previewWidth = width;
+    if (active.empty() || !m_valid || m_info.width <= 0 || m_info.height <= 0) {
+        Rlabel_set_text(m_subtitleOverlay, "");
+        Rwidget_set_visibility(m_subtitleBox, R_COLLAPSED);
+        return;
     }
-    if (previewWidth <= 0.0f) {
-        float x = 0.0f;
-        float y = 0.0f;
-        float windowWidth = 0.0f;
-        float windowHeight = 0.0f;
-        if (m_window != R_INVALID_ID) {
-            Rwidget_get_rect(m_window, &x, &y, &windowWidth, &windowHeight);
-        }
-        previewWidth = windowWidth > 0.0f ? windowWidth * 0.7f : 640.0f;
-    }
-    const float boxMaxWidth = std::max(120.0f, previewWidth * 0.9f);
+
+    // Match the burned-in subtitle layout: the font size is fixed relative to
+    // the output video, and text wraps at 90% of the video width. The preview
+    // scales that layout uniformly with the displayed video rectangle, so line
+    // breaks never change when the window is resized.
+    const float videoWidth = static_cast<float>(m_info.width);
+    const float videoHeight = static_cast<float>(m_info.height);
+    const float fitScale =
+        std::min(previewWidth / videoWidth, previewHeight / videoHeight);
+    const float displayWidth = videoWidth * fitScale;
+    const float displayHeight = videoHeight * fitScale;
+    const float verticalOffset =
+        std::max(0.0f, (previewHeight - displayHeight) * 0.5f);
+    const float baseFont = std::clamp(videoHeight / 22.0f, 18.0f, 64.0f);
+    const float fontSize = std::max(1.0f, baseFont * fitScale);
+    const float textMaxWidth = std::max(20.0f, displayWidth * 0.9f);
+    const float boxMaxWidth = textMaxWidth + 24.0f;
+    const float bottomInset = verticalOffset + displayHeight * 0.04f;
+
     if (std::abs(boxMaxWidth - m_subtitleMaxWidth) > 0.5f) {
         m_subtitleMaxWidth = boxMaxWidth;
         Rwidget_set_max_size(m_subtitleBox, boxMaxWidth, -1.0f);
-        Rwidget_set_max_size(m_subtitleOverlay,
-                             std::max(80.0f, boxMaxWidth - 24.0f), -1.0f);
+        Rwidget_set_max_size(m_subtitleOverlay, textMaxWidth, -1.0f);
+    }
+    if (std::abs(bottomInset - m_subtitleBottomInset) > 0.5f) {
+        m_subtitleBottomInset = bottomInset;
+        Rslot_set_padding(m_subtitleBox, 0.0f, 0.0f, 0.0f, bottomInset);
+    }
+    if (std::abs(fontSize - m_subtitleFontSize) > 0.05f) {
+        m_subtitleFontSize = fontSize;
+        Rlabel_set_text_size(m_subtitleOverlay, fontSize);
     }
     Rlabel_set_wrap(m_subtitleOverlay, R_FALSE);
-    Rlabel_set_text_size(m_subtitleOverlay, 18.0f);
     const std::string wrapped =
-        wrapSubtitleText(active, std::max(80.0f, boxMaxWidth - 24.0f), 18.0f);
+        wrapSubtitleText(active, textMaxWidth, fontSize);
     Rlabel_set_text(m_subtitleOverlay, wrapped.c_str());
-    Rwidget_set_visibility(m_subtitleBox,
-                           active.empty() ? R_COLLAPSED : R_VISIBLE);
+    Rwidget_set_visibility(m_subtitleBox, R_VISIBLE);
 }
 
 void RecordingEditor::selectCue(int index)
@@ -823,7 +853,9 @@ void RecordingEditor::tick()
         float width = 0.0f;
         float height = 0.0f;
         Rwidget_get_rect(m_previewViewport, &x, &y, &width, &height);
-        if (width > 0.0f && std::abs(width * 0.9f - m_subtitleMaxWidth) > 1.0f)
+        if (width > 0.0f && height > 0.0f &&
+            (std::abs(width - m_previewLayoutWidth) > 1.0f ||
+             std::abs(height - m_previewLayoutHeight) > 1.0f))
         {
             updateSubtitleOverlay();
         }

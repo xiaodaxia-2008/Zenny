@@ -157,6 +157,10 @@ private:
     Rid m_subtitleBox = R_INVALID_ID;
     Rid m_subtitleOverlay = R_INVALID_ID;
     float m_subtitleMaxWidth = 0.0f;
+    float m_subtitleBottomInset = -1.0f;
+    float m_subtitleFontSize = 0.0f;
+    float m_previewLayoutWidth = 0.0f;
+    float m_previewLayoutHeight = 0.0f;
     Rid m_fileLabel = R_INVALID_ID;
     Rid m_timeLabel = R_INVALID_ID;
     Rid m_clipLabel = R_INVALID_ID;

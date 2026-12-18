@@ -1119,6 +1119,7 @@ int zenny::core::runService(const ServiceOptions &options,
         std::optional<std::string> activeRevisionShortcut;
         std::optional<std::string> activeScreenshotShortcut;
         std::atomic_bool screenshotActive{false};
+        std::atomic_bool revisionActive{false};
         auto screenshotOverlay =
             options.noHotkey || !options.createScreenshotOverlay
                 ? nullptr
@@ -1434,8 +1435,14 @@ int zenny::core::runService(const ServiceOptions &options,
                             overlayText("Correcting selected text with AI..."),
                             true);
                 zenny::core::CprHttpClient http;
+                const auto polishStart = std::chrono::steady_clock::now();
                 auto polished = zenny::core::polishText(
                     http, config, std::string(text), context, hotwords);
+                spdlog::info(
+                    "[revision] LLM polish finished in {} ms",
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - polishStart)
+                        .count());
                 if (!polished) {
                     return std::unexpected(polished.error());
                 }
@@ -1513,6 +1520,20 @@ int zenny::core::runService(const ServiceOptions &options,
                 auto registered = revisionHotkey->start(
                     shortcut,
                     [&] {
+                        if (revisionActive.exchange(true)) {
+                            spdlog::warn(
+                                "[revision] A revision is still running; "
+                                "ignoring shortcut");
+                            return;
+                        }
+                        struct ActiveGuard
+                        {
+                            std::atomic_bool &flag;
+                            ~ActiveGuard()
+                            {
+                                flag.store(false);
+                            }
+                        } activeGuard{revisionActive};
                         spdlog::info("[revision] Revising selected text...");
                         showOverlay(
                             "✨",

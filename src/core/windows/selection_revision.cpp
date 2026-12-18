@@ -2,6 +2,8 @@
 
 #include "clipboard_snapshot.h"
 
+#include <spdlog/spdlog.h>
+
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -163,6 +165,8 @@ std::expected<void, std::string> reviseActiveSelection(
     if (trim(*selection).empty()) {
         return std::unexpected("no selected text");
     }
+    spdlog::info("[revision] Selection read ({} bytes), requesting AI revision",
+                 selection->size());
     auto revised = revise(*selection);
     if (!revised) {
         return std::unexpected(revised.error());
@@ -174,10 +178,12 @@ std::expected<void, std::string> reviseActiveSelection(
     if (GetForegroundWindow() != window || focusedControl(window) != focus) {
         return std::unexpected("target window changed during revision");
     }
+    spdlog::info("[revision] AI revision done, verifying selection");
     auto current = readSelection();
     if (!current || *current != *selection) {
         return std::unexpected("selection changed during revision");
     }
+    spdlog::info("[revision] Writing revised text");
     auto written = outputTextToActiveWindow(text, options);
     if (!written) {
         return std::unexpected("revision input: " + written.error());

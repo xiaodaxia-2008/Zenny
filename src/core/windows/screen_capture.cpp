@@ -1,6 +1,7 @@
 #include "../screen_capture.h"
 #include <UIAutomation.h>
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -184,6 +185,18 @@ std::expected<std::string, std::string> readContextWindowText()
     }
     ComPtr<IUIAutomation> uia(rawUia);
 
+    // Bound the cross-process UIA calls so an unresponsive target application
+    // cannot block the caller indefinitely.
+    IUIAutomation2 *rawUia2 = nullptr;
+    if (SUCCEEDED(uia->QueryInterface(IID_IUIAutomation2,
+                                      reinterpret_cast<void **>(&rawUia2))) &&
+        rawUia2)
+    {
+        ComPtr<IUIAutomation2> uia2(rawUia2);
+        (void)uia2->put_ConnectionTimeout(2000);
+        (void)uia2->put_TransactionTimeout(2000);
+    }
+
     HWND targetHwnd = GetForegroundWindow();
     if (!targetHwnd) {
         POINT point{};
@@ -248,8 +261,11 @@ std::expected<std::string, std::string> readContextWindowText()
         }
     };
 
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (!queue.empty() && visited < kMaxNodes &&
-           collected.size() < kMaxBytes)
+           collected.size() < kMaxBytes &&
+           std::chrono::steady_clock::now() < deadline)
     {
         auto current = std::move(queue.front());
         queue.pop_front();
@@ -319,7 +335,8 @@ std::expected<std::string, std::string> readContextWindowText()
             {
                 ComPtr<IUIAutomationElement> child(rawChild);
                 while (child &&
-                       visited + static_cast<int>(queue.size()) < kMaxNodes)
+                       visited + static_cast<int>(queue.size()) < kMaxNodes &&
+                       std::chrono::steady_clock::now() < deadline)
                 {
                     IUIAutomationElement *rawNext = nullptr;
                     (void)walker->GetNextSiblingElement(child.get(), &rawNext);

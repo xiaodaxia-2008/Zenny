@@ -153,6 +153,7 @@ void RecordingEditor::buildUi()
     m_headerBorder = Rwidget_find(m_window, "editorHeaderBorder");
     m_headerBar = Rwidget_find(m_window, "editorHeaderBar");
     m_previewViewport = Rwidget_find(m_window, "editorPreview");
+    m_playbackBar = Rwidget_find(m_window, "editorPlaybackBar");
     m_subtitleBox = Rwidget_find(m_window, "editorSubtitleBox");
     m_subtitleOverlay = Rwidget_find(m_window, "editorSubtitleOverlay");
     m_fileLabel = Rwidget_find(m_window, "editorFileLabel");
@@ -165,7 +166,10 @@ void RecordingEditor::buildUi()
     m_statusLabel = Rwidget_find(m_window, "editorStatusLabel");
     m_buttons = {
         Rwidget_find(m_window, "editorOpenBtn"),
+        Rwidget_find(m_window, "editorRestartBtn"),
+        Rwidget_find(m_window, "editorPrevFrameBtn"),
         Rwidget_find(m_window, "editorPlayBtn"),
+        Rwidget_find(m_window, "editorNextFrameBtn"),
         Rwidget_find(m_window, "editorSplitBtn"),
         Rwidget_find(m_window, "editorDeleteClipBtn"),
         Rwidget_find(m_window, "editorRestoreClipBtn"),
@@ -215,6 +219,10 @@ void RecordingEditor::buildUi()
         Rborder_set_material(m_subtitleBox, R_MATERIAL_SOLID);
         Rborder_set_background(m_subtitleBox, 0.0f, 0.0f, 0.0f, 0.55f);
         Rwidget_set_visibility(m_subtitleBox, R_COLLAPSED);
+    }
+    if (m_playbackBar != R_INVALID_ID) {
+        Rborder_set_material(m_playbackBar, R_MATERIAL_SOLID);
+        Rborder_set_background(m_playbackBar, 0.0f, 0.0f, 0.0f, 0.45f);
     }
     setAppWindowIcon(m_window);
     configureMainWindowShape(m_window);
@@ -271,6 +279,11 @@ void RecordingEditor::refreshTheme()
         Rborder_set_material(m_subtitleBox, R_MATERIAL_SOLID);
         Rborder_set_background(m_subtitleBox, 0.0f, 0.0f, 0.0f, 0.55f);
         Rborder_set_outline(m_subtitleBox, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    if (m_playbackBar != R_INVALID_ID) {
+        Rborder_set_material(m_playbackBar, R_MATERIAL_SOLID);
+        Rborder_set_background(m_playbackBar, 0.0f, 0.0f, 0.0f, 0.45f);
+        Rborder_set_outline(m_playbackBar, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
     }
 }
 
@@ -629,6 +642,15 @@ void RecordingEditor::refreshControls()
         }
         if (i == BtnPlay) {
             enabled = enabled && m_valid && !busy;
+        }
+        if (i == BtnRestart) {
+            enabled = enabled && m_playheadMs > 0.5;
+        }
+        if (i == BtnPrevFrame) {
+            enabled = enabled && m_playheadMs > 0.5;
+        }
+        if (i == BtnNextFrame) {
+            enabled = enabled && m_playheadMs < m_info.durationMs - 0.5;
         }
         if (i == BtnSplit) {
             enabled = enabled && canSplit;
@@ -1488,8 +1510,17 @@ void RecordingEditor::onButtonClicked(Rid button)
                 actionOpen();
             }
             break;
+        case BtnRestart:
+            actionRestart();
+            break;
+        case BtnPrevFrame:
+            actionStepFrame(-1);
+            break;
         case BtnPlay:
             actionTogglePlayback();
+            break;
+        case BtnNextFrame:
+            actionStepFrame(1);
             break;
         case BtnSplit:
             actionSplit();
@@ -1532,6 +1563,63 @@ void RecordingEditor::actionOpen()
 {
     stopPlayback();
     openVideoDialog();
+}
+
+void RecordingEditor::actionRestart()
+{
+    if (!m_valid || m_busy.load()) {
+        return;
+    }
+    stopPlayback();
+    m_playheadMs = 0.0;
+    while (m_playheadMs < m_info.durationMs) {
+        const int hit = segmentAt(m_playheadMs);
+        if (hit < 0) {
+            bool moved = false;
+            for (const auto &segment : m_segments) {
+                if (segment.endMs > m_playheadMs) {
+                    m_playheadMs = segment.startMs;
+                    moved = true;
+                    break;
+                }
+            }
+            if (!moved) {
+                break;
+            }
+            continue;
+        }
+        if (!m_segments[static_cast<std::size_t>(hit)].deleted) {
+            break;
+        }
+        m_playheadMs = m_segments[static_cast<std::size_t>(hit)].endMs;
+    }
+    if (m_playheadMs >= m_info.durationMs) {
+        m_playheadMs = 0.0;
+    }
+    const int hit = segmentAt(m_playheadMs);
+    if (hit >= 0) {
+        m_selectedSegment = hit;
+    }
+    onTimelinePlayheadChanged();
+    requestPreview(m_playheadMs);
+}
+
+void RecordingEditor::actionStepFrame(int direction)
+{
+    if (!m_valid || m_busy.load() || direction == 0) {
+        return;
+    }
+    stopPlayback();
+    const double fps = m_info.fps > 0.0 ? m_info.fps : 25.0;
+    const double frameMs = 1000.0 / std::clamp(fps, 1.0, 240.0);
+    m_playheadMs =
+        std::clamp(m_playheadMs + direction * frameMs, 0.0, m_info.durationMs);
+    const int hit = segmentAt(m_playheadMs);
+    if (hit >= 0) {
+        m_selectedSegment = hit;
+    }
+    onTimelinePlayheadChanged();
+    requestPreview(m_playheadMs);
 }
 
 void RecordingEditor::actionTogglePlayback()

@@ -46,7 +46,10 @@ private:
     enum ButtonIndex
     {
         BtnOpen = 0,
+        BtnRestart,
+        BtnPrevFrame,
         BtnPlay,
+        BtnNextFrame,
         BtnSplit,
         BtnDeleteClip,
         BtnRestoreClip,
@@ -101,6 +104,8 @@ private:
     void openVideoDialog();
 
     void actionOpen();
+    void actionRestart();
+    void actionStepFrame(int direction);
     void actionTogglePlayback();
     void actionSplit();
     void actionDeleteClip();
@@ -149,6 +154,7 @@ private:
     Rid m_headerBorder = R_INVALID_ID;
     Rid m_headerBar = R_INVALID_ID;
     Rid m_previewViewport = R_INVALID_ID;
+    Rid m_playbackBar = R_INVALID_ID;
     Rid m_subtitleBox = R_INVALID_ID;
     Rid m_subtitleOverlay = R_INVALID_ID;
     float m_subtitleMaxWidth = 0.0f;

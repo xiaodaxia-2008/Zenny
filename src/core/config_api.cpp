@@ -39,6 +39,9 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("screenshotFormat", settings.screenshotFormat);
     assign("recordingQuality", settings.recordingQuality);
     assign("recordingCodec", settings.recordingCodec);
+    assign("recordingAudioSource", settings.recordingAudioSource);
+    assign("recordingMouseHighlight", settings.recordingMouseHighlight);
+    assign("recordingKeyboardDisplay", settings.recordingKeyboardDisplay);
     assign("voiceControlKeywordsEnabled", settings.voiceControlKeywordsEnabled);
     assign("voiceStopAsrKeyword", settings.voiceStopAsrKeyword);
     assign("voiceStopLlmKeyword", settings.voiceStopLlmKeyword);
@@ -196,6 +199,22 @@ validateConfigPatch(const nlohmann::json &patch)
         else if (key == "recordingCodec") {
             if (!value.is_string() || (value != "h264" && value != "h265")) {
                 return fail("recordingCodec must be h264 or h265");
+            }
+        }
+        else if (key == "recordingAudioSource") {
+            if (!value.is_string() ||
+                (value != "none" && value != "system" &&
+                 value != "microphone" && value != "mixed"))
+            {
+                return fail("recordingAudioSource must be none, system, "
+                            "microphone, or mixed");
+            }
+        }
+        else if (key == "recordingMouseHighlight" ||
+                 key == "recordingKeyboardDisplay")
+        {
+            if (!value.is_boolean()) {
+                return fail(key + " must be boolean");
             }
         }
         else if (key == "wakeWordLanguage") {

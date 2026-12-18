@@ -157,16 +157,7 @@ settings.capture.screenshot_format,截图保存格式,Screenshot Format
 settings.capture.format_webp,WebP（有损，体积小）,WebP (Lossy, smaller)
 settings.capture.format_png,PNG（无损，文字更清晰）,PNG (Lossless, sharper)
 settings.capture.format_jpeg,JPEG（有损，兼容性好）,JPEG (Lossy, compatible)
-settings.capture.recording_quality,录屏画质,Recording Quality
-settings.capture.quality_original,原始画质（原始分辨率 / 30 FPS）,Original (source resolution / 30 FPS)
-settings.capture.quality_high,高画质（1080P / 24 FPS / 4 Mbps）,High (1080P / 24 FPS / 4 Mbps)
-settings.capture.quality_medium,中等画质（720P / 15 FPS / 2 Mbps）,Medium (720P / 15 FPS / 2 Mbps)
-settings.capture.quality_low,低画质（480P / 10 FPS / 1 Mbps）,Low (480P / 10 FPS / 1 Mbps)
-settings.capture.recording_codec,录屏编码,Recording Codec
-settings.capture.codec_h264,H.264（默认，兼容性好）,H.264 (Default, compatible)
-settings.capture.codec_h265,H.265（HEVC，体积更小）,H.265 (HEVC, smaller)
-settings.capture.codec_note,录屏使用 MP4 编码；GIF 不支持画质与编码设置。,Recordings use MP4; GIF ignores quality and codec settings.
-settings.capture.hint,提示：修改后点击右上角“保存”生效。截图默认 WebP 有损，保存时仍可另选 PNG/JPEG；录屏默认 H.264。,Tip: Click Save at the top right to apply. Screenshots default to lossy WebP; PNG/JPEG can still be chosen in the Save dialog; recordings default to H.264.
+settings.capture.hint,提示：修改后点击右上角“保存”生效。截图默认 WebP 有损，保存时仍可另选 PNG/JPEG。录屏的画质、编码、声音来源、鼠标与键盘跟踪在录制悬浮工具栏中直接设置并自动保存。,Tip: Click Save at the top right to apply. Screenshots default to lossy WebP; PNG/JPEG can still be chosen in the Save dialog. Recording quality, codec, audio source, and mouse/keyboard tracking are configured directly in the floating recording toolbar and saved automatically.
 
 settings.about.section,关于,About
 settings.about.name,软件名称,Application

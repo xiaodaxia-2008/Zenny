@@ -74,6 +74,7 @@ ScreenRecorder::start(ScreenRecordingSpec spec,
     m_spec = std::move(spec);
     m_onFinished = std::move(onFinished);
     m_stop = false;
+    m_paused = false;
     m_finished = false;
     m_thread = std::thread([this] { run(); });
     return {};
@@ -84,9 +85,24 @@ void ScreenRecorder::stop()
     m_stop.store(true);
 }
 
+void ScreenRecorder::pause()
+{
+    m_paused.store(true);
+}
+
+void ScreenRecorder::resume()
+{
+    m_paused.store(false);
+}
+
 bool ScreenRecorder::recording() const
 {
     return !m_finished.load();
+}
+
+bool ScreenRecorder::paused() const
+{
+    return m_paused.load();
 }
 
 bool ScreenRecorder::finished() const
@@ -143,13 +159,28 @@ void ScreenRecorder::run()
         error = started.error();
     }
     else {
-        const auto startTime = std::chrono::steady_clock::now();
+        const auto wallStart = std::chrono::steady_clock::now();
+        std::chrono::steady_clock::duration pausedTotal{};
+        std::chrono::steady_clock::time_point pauseBegin{};
+        bool wasPaused = false;
         const double frameMs = 1000.0 / static_cast<double>(m_spec.fps);
         std::int64_t frameIndex = 0;
         const bool needsScale =
             outputWidth != m_spec.width || outputHeight != m_spec.height;
         std::vector<std::uint8_t> scaled;
         while (!m_stop.load()) {
+            if (m_paused.load()) {
+                if (!wasPaused) {
+                    pauseBegin = std::chrono::steady_clock::now();
+                    wasPaused = true;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                continue;
+            }
+            if (wasPaused) {
+                pausedTotal += std::chrono::steady_clock::now() - pauseBegin;
+                wasPaused = false;
+            }
             auto frame = captureScreenRegion(m_spec.x, m_spec.y, m_spec.width,
                                              m_spec.height);
             if (!frame) {
@@ -181,9 +212,20 @@ void ScreenRecorder::run()
             }
             ++frameIndex;
             const auto deadline =
-                startTime + std::chrono::microseconds(static_cast<std::int64_t>(
-                                std::llround(frameIndex * frameMs * 1000.0)));
-            std::this_thread::sleep_until(deadline);
+                wallStart + pausedTotal +
+                std::chrono::microseconds(static_cast<std::int64_t>(
+                    std::llround(frameIndex * frameMs * 1000.0)));
+            while (!m_stop.load() && !m_paused.load()) {
+                const auto now = std::chrono::steady_clock::now();
+                if (now >= deadline) {
+                    break;
+                }
+                const auto remaining = deadline - now;
+                const auto slice =
+                    std::min(remaining, std::chrono::steady_clock::duration(
+                                            std::chrono::milliseconds(5)));
+                std::this_thread::sleep_for(slice);
+            }
         }
         if (error.empty()) {
             if (auto finished = encoder->finish(); !finished) {

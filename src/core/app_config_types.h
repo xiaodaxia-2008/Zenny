@@ -104,6 +104,9 @@ struct AppSettings
     std::string screenshotFormat = "webp";
     std::string recordingQuality = "medium";
     std::string recordingCodec = "h264";
+    std::string recordingAudioSource = "none";
+    bool recordingMouseHighlight = false;
+    bool recordingKeyboardDisplay = false;
     bool voiceControlKeywordsEnabled = true;
     std::string voiceStopAsrKeyword = "结束录音";
     std::string voiceStopLlmKeyword = "结束录音并整理";

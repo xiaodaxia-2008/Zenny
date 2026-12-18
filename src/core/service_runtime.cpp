@@ -1050,9 +1050,23 @@ int zenny::core::runService(const ServiceOptions &options,
                              : (options.createRecordingOverlay
                                     ? options.createRecordingOverlay()
                                     : zenny::core::createRecordingOverlay());
+
+        struct PrepareData
+        {
+            int x = 0;
+            int y = 0;
+            int width = 0;
+            int height = 0;
+            zenny::core::RecordingFormat format =
+                zenny::core::RecordingFormat::Mp4;
+            zenny::core::ScreenRecordingOptions options;
+        };
+
         std::shared_ptr<zenny::core::ScreenRecorder> screenRecorder;
         std::mutex screenRecordingMutex;
         std::atomic_bool recordingActive{false};
+        std::atomic_bool recordingPreparing{false};
+        std::atomic_bool recordingPaused{false};
         const auto stopScreenRecording = [&] {
             std::shared_ptr<zenny::core::ScreenRecorder> recorder;
             {
@@ -1063,81 +1077,85 @@ int zenny::core::runService(const ServiceOptions &options,
                 recorder->stop();
             }
         };
-        const auto startScreenRecording = [&](int x, int y, int width,
-                                              int height,
-                                              zenny::core::RecordingFormat
-                                                  format) {
-            spdlog::info(
-                "[recording] Starting {}x{} at {},{} ({})", width, height, x, y,
-                format == zenny::core::RecordingFormat::Gif ? "GIF" : "MP4");
-            if (recordingActive.load()) {
+        const auto cancelRecordingPreparation = [&] {
+            if (!recordingPreparing.exchange(false)) {
                 return;
             }
-            auto path = zenny::core::defaultRecordingPath(format);
+            if (recordingOverlay) {
+                recordingOverlay->hide();
+            }
+        };
+
+        const auto loadScreenRecordingOptions = [&]() {
+            zenny::core::ScreenRecordingOptions opts;
+            const auto settings =
+                store.document().value("settings", nlohmann::json::object());
+            opts.quality = zenny::core::recordingQualityFromKey(
+                settings.value("recordingQuality", std::string("medium")));
+            opts.codec = zenny::core::recordingCodecFromKey(
+                settings.value("recordingCodec", std::string("h264")));
+            opts.audioSource = zenny::core::recordingAudioSourceFromKey(
+                settings.value("recordingAudioSource", std::string("none")));
+            opts.mouseHighlight =
+                settings.value("recordingMouseHighlight", false);
+            opts.keyboardDisplay =
+                settings.value("recordingKeyboardDisplay", false);
+            return opts;
+        };
+
+        const auto startRecorderNow =
+            [&](int sx, int sy, int sw, int sh,
+                zenny::core::RecordingFormat fmt,
+                zenny::core::ScreenRecordingOptions opts) -> bool {
+            auto path = zenny::core::defaultRecordingPath(fmt);
             if (!path) {
                 showOverlay("⚠", path.error(), false);
                 hideOverlayAfter(2500);
-                return;
+                return false;
             }
-            auto recorder = std::make_shared<zenny::core::ScreenRecorder>();
-            const auto recordingSettings =
-                store.document().value("settings", nlohmann::json::object());
-            const std::string quality = recordingSettings.value(
-                "recordingQuality", std::string("medium"));
-            int maxLongEdge = 1280;
-            int fps = 15;
-            int bitrateKbps = 2000;
-            if (quality == "original") {
-                maxLongEdge = 0;
-                fps = 30;
-                bitrateKbps = 0;
+            if (fmt == zenny::core::RecordingFormat::Gif) {
+                opts.audioSource = zenny::core::RecordingAudioSource::None;
             }
-            else if (quality == "high") {
-                maxLongEdge = 1920;
-                fps = 24;
-                bitrateKbps = 4000;
-            }
-            else if (quality == "low") {
-                maxLongEdge = 854;
-                fps = 10;
-                bitrateKbps = 1000;
-            }
-            const zenny::core::RecordingCodec codec =
-                recordingSettings.value("recordingCodec",
-                                        std::string("h264")) == "h265"
-                    ? zenny::core::RecordingCodec::H265
-                    : zenny::core::RecordingCodec::H264;
+            const auto preset = zenny::core::recordingPresetFor(opts.quality);
             spdlog::info(
-                "[recording] Settings: quality={} maxLongEdge={} fps={} "
-                "bitrate={}kbps codec={}",
-                quality, maxLongEdge, fps, bitrateKbps,
-                codec == zenny::core::RecordingCodec::H265 ? "H.265" : "H.264");
+                "[recording] Starting {}x{} at {},{} ({}) quality={} "
+                "fps={} bitrate={}kbps codec={} audio={} mouse={} keys={}",
+                sw, sh, sx, sy,
+                fmt == zenny::core::RecordingFormat::Gif ? "GIF" : "MP4",
+                zenny::core::recordingQualityKey(opts.quality), preset.fps,
+                preset.bitrateKbps, zenny::core::recordingCodecKey(opts.codec),
+                zenny::core::recordingAudioSourceKey(opts.audioSource),
+                opts.mouseHighlight ? "on" : "off",
+                opts.keyboardDisplay ? "on" : "off");
+            auto recorder = std::make_shared<zenny::core::ScreenRecorder>();
             zenny::core::ScreenRecordingSpec spec;
-            spec.format = format;
+            spec.format = fmt;
             spec.outputPath = *path;
-            spec.x = x;
-            spec.y = y;
-            spec.width = std::max(2, width & ~1);
-            spec.height = std::max(2, height & ~1);
-            spec.fps = fps;
-            spec.maxLongEdge = maxLongEdge;
-            spec.bitrateKbps = bitrateKbps;
-            spec.codec = codec;
+            spec.x = sx;
+            spec.y = sy;
+            spec.width = std::max(2, sw & ~1);
+            spec.height = std::max(2, sh & ~1);
+            spec.fps = preset.fps;
+            spec.maxLongEdge = preset.maxLongEdge;
+            spec.bitrateKbps = preset.bitrateKbps;
+            spec.codec = opts.codec;
+            spec.audioSource = opts.audioSource;
+            spec.mouseHighlight = opts.mouseHighlight;
+            spec.keyboardDisplay = opts.keyboardDisplay;
             {
                 std::lock_guard lock(screenRecordingMutex);
                 screenRecorder = recorder;
             }
             recordingActive.store(true);
+            recordingPaused.store(false);
             const bool chinese = isZhOverlay();
-            if (recordingOverlay) {
-                recordingOverlay->show(x, y, spec.width, spec.height, chinese,
-                                       [&] { stopScreenRecording(); });
-            }
             const auto started = recorder->start(
                 spec,
                 [&, path = *path, chinese](
                     std::expected<std::filesystem::path, std::string> result) {
                     recordingActive.store(false);
+                    recordingPreparing.store(false);
+                    recordingPaused.store(false);
                     if (recordingOverlay) {
                         recordingOverlay->hide();
                     }
@@ -1163,9 +1181,6 @@ int zenny::core::runService(const ServiceOptions &options,
                 });
             if (!started) {
                 recordingActive.store(false);
-                if (recordingOverlay) {
-                    recordingOverlay->hide();
-                }
                 {
                     std::lock_guard lock(screenRecordingMutex);
                     if (screenRecorder == recorder) {
@@ -1174,8 +1189,117 @@ int zenny::core::runService(const ServiceOptions &options,
                 }
                 showOverlay("⚠", started.error(), false);
                 hideOverlayAfter(2500);
+                return false;
             }
+            return true;
         };
+
+        const auto startScreenRecording =
+            [&](int x, int y, int width, int height,
+                zenny::core::RecordingFormat format) {
+                if (recordingActive.load() || recordingPreparing.load()) {
+                    return;
+                }
+                const auto options = loadScreenRecordingOptions();
+                if (!recordingOverlay) {
+                    recordingPreparing.store(true);
+                    if (startRecorderNow(x, y, width, height, format,
+                                         options)) {
+                        recordingPreparing.store(false);
+                    }
+                    return;
+                }
+                auto prepare = std::make_shared<PrepareData>();
+                prepare->x = x;
+                prepare->y = y;
+                prepare->width = width;
+                prepare->height = height;
+                prepare->format = format;
+                prepare->options = options;
+                recordingPreparing.store(true);
+                const bool chinese = isZhOverlay();
+
+                zenny::core::RecordingOverlayCallbacks callbacks;
+                callbacks.onStart = [&, prepare]() {
+                    if (startRecorderNow(prepare->x, prepare->y, prepare->width,
+                                         prepare->height, prepare->format,
+                                         prepare->options))
+                    {
+                        recordingPreparing.store(false);
+                        if (recordingOverlay) {
+                            recordingOverlay->setState(
+                                zenny::core::RecordingOverlayState::Recording);
+                        }
+                    }
+                    else if (recordingOverlay) {
+                        recordingOverlay->setState(
+                            zenny::core::RecordingOverlayState::Preparing);
+                    }
+                };
+                callbacks.onPause = [&]() {
+                    std::shared_ptr<zenny::core::ScreenRecorder> recorder;
+                    {
+                        std::lock_guard lock(screenRecordingMutex);
+                        recorder = screenRecorder;
+                    }
+                    if (recorder) {
+                        recorder->pause();
+                        recordingPaused.store(true);
+                        spdlog::info("[recording] Paused");
+                    }
+                };
+                callbacks.onResume = [&]() {
+                    std::shared_ptr<zenny::core::ScreenRecorder> recorder;
+                    {
+                        std::lock_guard lock(screenRecordingMutex);
+                        recorder = screenRecorder;
+                    }
+                    if (recorder) {
+                        recorder->resume();
+                        recordingPaused.store(false);
+                        spdlog::info("[recording] Resumed");
+                    }
+                };
+                callbacks.onStop = [&]() {
+                    if (recordingOverlay) {
+                        recordingOverlay->setState(
+                            zenny::core::RecordingOverlayState::Finishing);
+                    }
+                    spdlog::info("[recording] Stopping recording");
+                    stopScreenRecording();
+                };
+                callbacks.onCancel = [&]() {
+                    recordingPreparing.store(false);
+                    spdlog::info("[recording] Preparation cancelled");
+                };
+                callbacks.onOptionsChanged =
+                    [&,
+                     prepare](const zenny::core::ScreenRecordingOptions &opts) {
+                        prepare->options = opts;
+                        nlohmann::json patch = {
+                            {"recordingQuality",
+                             zenny::core::recordingQualityKey(opts.quality)},
+                            {"recordingCodec",
+                             zenny::core::recordingCodecKey(opts.codec)},
+                            {"recordingAudioSource",
+                             zenny::core::recordingAudioSourceKey(
+                                 opts.audioSource)},
+                            {"recordingMouseHighlight", opts.mouseHighlight},
+                            {"recordingKeyboardDisplay", opts.keyboardDisplay},
+                        };
+                        std::string patchError;
+                        if (!store.applyPatch(patch, patchError)) {
+                            spdlog::error(
+                                "[recording] Failed to save options: {}",
+                                patchError);
+                            return;
+                        }
+                        notifyConfigChanged();
+                    };
+                recordingOverlay->show(x, y, std::max(2, width & ~1),
+                                       std::max(2, height & ~1), chinese,
+                                       format, options, std::move(callbacks));
+            };
         const auto reviseSelection = [&](std::string_view text)
             -> std::expected<std::string, std::string> {
             try {
@@ -1381,7 +1505,16 @@ int zenny::core::runService(const ServiceOptions &options,
                     [&] {
                         if (recordingActive.load()) {
                             spdlog::info("[recording] Stopping recording");
+                            if (recordingOverlay) {
+                                recordingOverlay->setState(
+                                    zenny::core::RecordingOverlayState::
+                                        Finishing);
+                            }
                             stopScreenRecording();
+                            return;
+                        }
+                        if (recordingPreparing.load()) {
+                            cancelRecordingPreparation();
                             return;
                         }
                         if (screenshotActive.exchange(true)) {

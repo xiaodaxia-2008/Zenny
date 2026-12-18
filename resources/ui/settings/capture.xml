@@ -13,14 +13,6 @@
       <SettingRow Label="@settings.capture.screenshot_format">
         <ComboBox Name="screenshotFormatCombo" Slot.Fill="1"/>
       </SettingRow>
-      <Separator/>
-      <Label Text="@settings.capture.codec_note" TextSize="12" Wrap="true"/>
-      <SettingRow Label="@settings.capture.recording_quality">
-        <ComboBox Name="recordingQualityCombo" Slot.Fill="1"/>
-      </SettingRow>
-      <SettingRow Label="@settings.capture.recording_codec">
-        <ComboBox Name="recordingCodecCombo" Slot.Fill="1"/>
-      </SettingRow>
       <Label Text="@settings.capture.hint" TextSize="12" Wrap="true"/>
     </VBox>
   </Border>

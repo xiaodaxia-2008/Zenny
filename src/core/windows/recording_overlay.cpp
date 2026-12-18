@@ -59,18 +59,27 @@ public:
     }
 
     void show(int x, int y, int width, int height, bool chinese,
-              std::function<void()> onStop) override
+              RecordingFormat, const ScreenRecordingOptions &,
+              RecordingOverlayCallbacks callbacks) override
     {
+        auto onStart = std::move(callbacks.onStart);
         HWND border = nullptr;
         {
             std::lock_guard lock(m_mutex);
-            m_pendingShow =
-                PendingShow{x, y, width, height, chinese, std::move(onStop)};
+            m_pendingShow = PendingShow{
+                x, y, width, height, chinese, std::move(callbacks.onStop)};
             border = m_borderHwnd;
+        }
+        if (onStart) {
+            onStart();
         }
         if (border) {
             PostMessageW(border, kMsgShow, 0, 0);
         }
+    }
+
+    void setState(RecordingOverlayState) override
+    {
     }
 
     void hide() override

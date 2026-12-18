@@ -78,6 +78,7 @@ add_library(zenny_core STATIC
     recognition_history.cpp
     recording_service.cpp
     recording_encoder.cpp
+    recording_options.cpp
     screen_recorder.cpp
     scroll_stitcher.cpp
     screenshot.cpp

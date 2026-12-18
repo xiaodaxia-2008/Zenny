@@ -217,31 +217,10 @@ void ChatPage::updateAttachmentBar()
 
 core::LlmConfig ChatPage::loadLlmConfig() const
 {
-    core::LlmConfig config;
     if (!m_configStore) {
-        return config;
+        return {};
     }
-
-    const auto document = m_configStore->document();
-    if (!document.is_object()) {
-        return config;
-    }
-
-    const auto settings = document.value("settings", nlohmann::json::object());
-    const auto providerId = settings.value("llmProviderId", std::string{});
-
-    const auto presets = document.value("llmPresets", nlohmann::json::object());
-    if (!providerId.empty() && presets.contains(providerId) &&
-        presets.at(providerId).is_object())
-    {
-        const auto &provider = presets.at(providerId);
-        config.endpoint = provider.value("endpoint", std::string{});
-        config.model = provider.value("currentModel", std::string{});
-        config.apiKey = provider.value("apiKey", std::string{});
-        config.managedLocalService =
-            provider.value("managedLocalService", false);
-    }
-    return config;
+    return core::loadLlmConfig(*m_configStore);
 }
 
 void ChatPage::refreshModelStatus()

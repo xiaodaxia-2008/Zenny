@@ -93,7 +93,15 @@ add_executable(Zenny
     recording_overlay.cpp
     recording_editor.cpp
     voice_overlay.cpp
+    ../core/video_preview_renderer_vk.cpp
 )
+find_path(ZENNY_VULKAN_INCLUDE_DIR vulkan/vulkan.hpp
+    HINTS "${CMAKE_BINARY_DIR}/_deps/raven_vulkan_headers-src/include" "$ENV{VULKAN_SDK}/Include"
+    PATH_SUFFIXES include)
+if(NOT ZENNY_VULKAN_INCLUDE_DIR)
+    message(FATAL_ERROR "Vulkan headers (vulkan.hpp) were not found")
+endif()
+target_include_directories(Zenny PRIVATE "${ZENNY_VULKAN_INCLUDE_DIR}")
 if(WIN32)
     target_sources(Zenny PRIVATE windows/clipboard.cpp windows/window_appearance.cpp windows/session_alive.cpp windows/window_activation.cpp)
 elseif(APPLE)
@@ -120,7 +128,7 @@ if(WIN32)
     target_sources(Zenny PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/zenny_gui.rc")
 endif()
 target_include_directories(Zenny PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(Zenny PRIVATE zenny_core raven::raven)
+target_link_libraries(Zenny PRIVATE zenny_core raven::raven ${CMAKE_DL_LIBS})
 target_compile_definitions(Zenny PRIVATE
     ZENNY_GUI_VERSION="${PROJECT_VERSION}")
 install(TARGETS Zenny

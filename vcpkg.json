@@ -20,6 +20,11 @@
     "catch2",
     "clipper2",
     "leptonica",
-    "sqlite3"
+    "sqlite3",
+    {
+      "name": "ffmpeg",
+      "default-features": false,
+      "features": ["avcodec", "avformat", "swscale", "swresample", "mp3lame", "x264"]
+    }
   ]
 }

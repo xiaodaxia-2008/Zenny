@@ -1,19 +1,51 @@
 #include "recording_editor.h"
+#include "window_appearance.h"
 #include "xml_loader.h"
 
+#include "../core/http_client.h"
+#include "../core/llm_service.h"
 #include "../core/screenshot.h"
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <fstream>
+#include <mutex>
 #include <string_view>
 #include <utility>
 
 namespace zenny::gui
 {
+struct EditorPreviewState
+{
+    std::mutex mutex;
+    std::condition_variable cv;
+    RecordingEditor *editor = nullptr;
+    std::filesystem::path path;
+    double requestedMs = 0.0;
+    std::uint64_t generation = 0;
+    std::uint64_t session = 0;
+    int maxWidth = 1280;
+    int maxHeight = 1280;
+    bool useGpu = false;
+    bool hasRequest = false;
+    bool stop = false;
+};
+
 namespace
 {
+constexpr auto kPreviewThrottle = std::chrono::milliseconds(40);
+
+struct PreviewCompletion
+{
+    std::shared_ptr<EditorPreviewState> state;
+    std::uint64_t generation = 0;
+    core::VideoPreviewFrame frame;
+    bool gpu = false;
+    std::string error;
+};
+
 std::string formatTime(double ms, bool withMillis)
 {
     const long long totalMs =
@@ -45,17 +77,24 @@ struct EditorCompletion
     zenny::gui::RecordingEditor *editor = nullptr;
     bool success = false;
     bool subtitleTask = false;
+    bool aiFixTask = false;
     std::vector<core::SubtitleCue> cues;
+    std::vector<std::string> texts;
     std::string message;
 };
 } // namespace
 
 RecordingEditor::RecordingEditor(
     std::filesystem::path path,
-    std::shared_ptr<core::ServiceSubtitleContext> subtitleContext, bool chinese)
+    std::shared_ptr<core::ServiceSubtitleContext> subtitleContext,
+    std::shared_ptr<core::ConfigStore> configStore, bool chinese)
     : m_path(std::move(path)), m_subtitleContext(std::move(subtitleContext)),
-      m_chinese(chinese)
+      m_configStore(std::move(configStore)), m_chinese(chinese)
 {
+    m_previewState = std::make_shared<EditorPreviewState>();
+    m_previewState->editor = this;
+    m_previewWorker =
+        std::thread(&RecordingEditor::previewWorkerLoop, this, m_previewState);
     if (!m_path.empty()) {
         loadVideo(m_path);
     }
@@ -67,11 +106,24 @@ RecordingEditor::RecordingEditor(
 
 RecordingEditor::~RecordingEditor()
 {
+    if (m_previewState) {
+        {
+            std::lock_guard lock(m_previewState->mutex);
+            m_previewState->editor = nullptr;
+            m_previewState->stop = true;
+            m_previewState->hasRequest = false;
+        }
+        m_previewState->cv.notify_all();
+    }
+    if (m_previewWorker.joinable()) {
+        m_previewWorker.join();
+    }
     m_cancelTasks.store(true);
     if (m_worker.joinable()) {
         m_worker.join();
     }
     destroyPreviewTexture();
+    m_vkRenderer.reset();
     if (m_timer != R_INVALID_ID) {
         Rtimer_destroy(m_timer);
         m_timer = R_INVALID_ID;
@@ -96,7 +148,12 @@ void RecordingEditor::buildUi()
     Rwindow_set_title(m_window, tr("Zenny 视频剪辑", "Zenny Video Editor"));
     Rwindow_set_close_callback(m_window, &RecordingEditor::closeEntry, this);
 
+    m_windowSurface = Rwidget_find(m_window, "editorWindowSurface");
+    m_headerBorder = Rwidget_find(m_window, "editorHeaderBorder");
+    m_headerBar = Rwidget_find(m_window, "editorHeaderBar");
     m_previewViewport = Rwidget_find(m_window, "editorPreview");
+    m_subtitleBox = Rwidget_find(m_window, "editorSubtitleBox");
+    m_subtitleOverlay = Rwidget_find(m_window, "editorSubtitleOverlay");
     m_fileLabel = Rwidget_find(m_window, "editorFileLabel");
     m_timeLabel = Rwidget_find(m_window, "editorTimeLabel");
     m_clipLabel = Rwidget_find(m_window, "editorClipLabel");
@@ -107,13 +164,13 @@ void RecordingEditor::buildUi()
     m_statusLabel = Rwidget_find(m_window, "editorStatusLabel");
     m_buttons = {
         Rwidget_find(m_window, "editorOpenBtn"),
-        Rwidget_find(m_window, "editorSetStartBtn"),
-        Rwidget_find(m_window, "editorSetEndBtn"),
+        Rwidget_find(m_window, "editorPlayBtn"),
         Rwidget_find(m_window, "editorSplitBtn"),
         Rwidget_find(m_window, "editorDeleteClipBtn"),
-        Rwidget_find(m_window, "editorResetBtn"),
+        Rwidget_find(m_window, "editorRestoreClipBtn"),
         Rwidget_find(m_window, "editorBurnBtn"),
         Rwidget_find(m_window, "editorSubtitlesBtn"),
+        Rwidget_find(m_window, "editorAiFixSubtitlesBtn"),
         Rwidget_find(m_window, "editorExportSrtBtn"),
         Rwidget_find(m_window, "editorExportBtn"),
         Rwidget_find(m_window, "editorCloseBtn"),
@@ -149,7 +206,19 @@ void RecordingEditor::buildUi()
             m_subtitleTextInput, &RecordingEditor::subtitleTextChangedEntry,
             this);
     }
-    m_timer = Rtimer_create(0.15, R_TRUE, &RecordingEditor::timerEntry, this);
+    if (m_subtitleOverlay != R_INVALID_ID) {
+        Rlabel_set_color(m_subtitleOverlay, 1.0f, 1.0f, 1.0f, 1.0f);
+        Rlabel_set_wrap(m_subtitleOverlay, R_FALSE);
+    }
+    if (m_subtitleBox != R_INVALID_ID) {
+        Rborder_set_material(m_subtitleBox, R_MATERIAL_SOLID);
+        Rborder_set_background(m_subtitleBox, 0.0f, 0.0f, 0.0f, 0.55f);
+        Rwidget_set_visibility(m_subtitleBox, R_COLLAPSED);
+    }
+    setAppWindowIcon(m_window);
+    configureMainWindowShape(m_window);
+    refreshTheme();
+    m_timer = Rtimer_create(0.033, R_TRUE, &RecordingEditor::timerEntry, this);
     refreshControls();
     refreshSubtitleList();
 }
@@ -159,13 +228,48 @@ void RecordingEditor::show()
     if (m_window == R_INVALID_ID) {
         buildUi();
     }
-    if (m_valid && m_previewTexture == R_INVALID_ID) {
-        requestPreview(m_playheadMs);
-    }
-    refreshControls();
     if (m_window != R_INVALID_ID) {
         Rwindow_show(m_window);
         Rwindow_focus(m_window);
+    }
+    if (!m_vkRenderer && m_previewViewport != R_INVALID_ID) {
+        m_vkRenderer = VideoPreviewRenderer::create(m_previewViewport);
+    }
+    refreshControls();
+    if (m_valid) {
+        requestPreview(m_playheadMs);
+    }
+}
+
+void RecordingEditor::refreshTheme()
+{
+    if (m_windowSurface != R_INVALID_ID) {
+        float r = 0.0f;
+        float g = 0.0f;
+        float b = 0.0f;
+        float a = 1.0f;
+        Rtheme_get_color(R_COLOR_WINDOW, &r, &g, &b, &a);
+        Rborder_set_material(m_windowSurface, R_MATERIAL_SOLID);
+        Rborder_set_background(m_windowSurface, r, g, b, 1.0f);
+    }
+    if (m_headerBorder != R_INVALID_ID) {
+        Rborder_set_material(m_headerBorder, R_MATERIAL_SOLID);
+        Rborder_set_background(m_headerBorder, 0.0f, 0.0f, 0.0f, 0.0f);
+        Rborder_set_outline(m_headerBorder, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    if (m_headerBar != R_INVALID_ID) {
+        Rheader_bar_set_background(m_headerBar, R_FALSE);
+    }
+    if (m_timelineWidget != R_INVALID_ID) {
+        Rwidget_invalidate(m_timelineWidget);
+    }
+    if (m_subtitleOverlay != R_INVALID_ID) {
+        Rlabel_set_color(m_subtitleOverlay, 1.0f, 1.0f, 1.0f, 1.0f);
+    }
+    if (m_subtitleBox != R_INVALID_ID) {
+        Rborder_set_material(m_subtitleBox, R_MATERIAL_SOLID);
+        Rborder_set_background(m_subtitleBox, 0.0f, 0.0f, 0.0f, 0.55f);
+        Rborder_set_outline(m_subtitleBox, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
     }
 }
 
@@ -180,6 +284,7 @@ int RecordingEditor::closeEntry(Rid, void *userData)
                         true);
         return R_FALSE;
     }
+    self->stopPlayback();
     Rwindow_hide(self->m_window);
     return R_FALSE;
 }
@@ -250,6 +355,85 @@ void RecordingEditor::onSubtitleTextChanged(const char *text)
         Rlist_view_set_item_text(m_subtitleList, m_selectedCue,
                                  display.c_str());
     }
+    updateSubtitleOverlay();
+}
+
+void RecordingEditor::updateSubtitleOverlay()
+{
+    if (m_subtitleOverlay == R_INVALID_ID || m_subtitleBox == R_INVALID_ID) {
+        return;
+    }
+    std::string active;
+    if (m_valid && !m_subtitles.empty()) {
+        int activeIndex = -1;
+        if (m_selectedCue >= 0 &&
+            m_selectedCue < static_cast<int>(m_subtitles.size()))
+        {
+            const auto &selected =
+                m_subtitles[static_cast<std::size_t>(m_selectedCue)];
+            if (m_playheadMs >= selected.startMs &&
+                m_playheadMs <= selected.endMs)
+            {
+                activeIndex = m_selectedCue;
+            }
+        }
+        if (activeIndex < 0) {
+            for (std::size_t i = 0; i < m_subtitles.size(); ++i) {
+                const auto &cue = m_subtitles[i];
+                if (m_playheadMs >= cue.startMs && m_playheadMs < cue.endMs) {
+                    activeIndex = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
+        if (activeIndex >= 0) {
+            active = m_subtitles[static_cast<std::size_t>(activeIndex)].text;
+        }
+    }
+    // Keep subtitles on one line; shrink long lines so they fit the preview.
+    const float baseSize = 18.0f;
+    float textSize = baseSize;
+    if (!active.empty()) {
+        float availableWidth = 640.0f;
+        if (m_previewViewport != R_INVALID_ID) {
+            float x = 0.0f;
+            float y = 0.0f;
+            float width = 0.0f;
+            float height = 0.0f;
+            Rwidget_get_rect(m_previewViewport, &x, &y, &width, &height);
+            if (width > 0.0f) {
+                availableWidth = std::max(120.0f, width - 32.0f);
+            }
+        }
+        float estimatedWidth = 0.0f;
+        for (std::size_t i = 0; i < active.size();) {
+            const auto byte = static_cast<unsigned char>(active[i]);
+            std::size_t length = 1;
+            bool wide = false;
+            if ((byte & 0xF0u) == 0xE0u) {
+                length = 3;
+                wide = true;
+            }
+            else if ((byte & 0xF8u) == 0xF0u) {
+                length = 4;
+                wide = true;
+            }
+            else if ((byte & 0xE0u) == 0xC0u) {
+                length = 2;
+            }
+            estimatedWidth += baseSize * (wide ? 1.02f : 0.56f);
+            i += std::min(length, active.size() - i);
+        }
+        if (estimatedWidth > availableWidth && estimatedWidth > 0.0f) {
+            textSize =
+                std::max(10.0f, baseSize * availableWidth / estimatedWidth);
+        }
+    }
+    Rlabel_set_wrap(m_subtitleOverlay, R_FALSE);
+    Rlabel_set_text_size(m_subtitleOverlay, textSize);
+    Rlabel_set_text(m_subtitleOverlay, active.c_str());
+    Rwidget_set_visibility(m_subtitleBox,
+                           active.empty() ? R_COLLAPSED : R_VISIBLE);
 }
 
 void RecordingEditor::selectCue(int index)
@@ -267,7 +451,9 @@ void RecordingEditor::selectCue(int index)
         refreshControls();
         return;
     }
+    stopPlayback();
     m_selectedCue = index;
+    updateSubtitleOverlay();
     m_updatingUi = true;
     if (m_subtitleList != R_INVALID_ID) {
         Rlist_view_set_selected(m_subtitleList, index);
@@ -316,6 +502,7 @@ void RecordingEditor::refreshSubtitleList()
         }
     }
     m_updatingUi = false;
+    updateSubtitleOverlay();
 }
 
 void RecordingEditor::refreshControls()
@@ -346,35 +533,21 @@ void RecordingEditor::refreshControls()
                                  formatTime(m_info.durationMs, false);
         Rlabel_set_text(m_timeLabel, text.c_str());
     }
-    if (m_clipLabel != R_INVALID_ID) {
-        if (m_valid && !m_segments.empty()) {
-            const auto &selected = m_segments[static_cast<std::size_t>(
-                std::clamp(m_selectedSegment, 0,
-                           static_cast<int>(m_segments.size()) - 1))];
-            const std::string index = std::to_string(m_selectedSegment + 1);
-            const std::string count = std::to_string(m_segments.size());
-            const std::string start = formatTime(selected.startMs, false);
-            const std::string end = formatTime(selected.endMs, false);
-            const char *args[4] = {index.c_str(), count.c_str(), start.c_str(),
-                                   end.c_str()};
-            Rlabel_set_text(m_clipLabel,
-                            Rtr_format("editor.clip_label", args, 4));
-        }
-        else {
-            Rlabel_set_text(m_clipLabel, "");
-        }
-    }
+    updateClipLabel();
     if (m_progressLabel != R_INVALID_ID) {
         if (m_busy.load()) {
             const int percent = static_cast<int>(
                 std::clamp(m_busyProgress.load(), 0.0, 1.0) * 100.0);
             const std::string value = std::to_string(percent);
             const char *args[1] = {value.c_str()};
-            Rlabel_set_text(m_progressLabel,
-                            Rtr_format(m_busyIsSubtitle
-                                           ? "editor.progress_subtitles"
-                                           : "editor.progress_export",
-                                       args, 1));
+            const char *progressKey = "editor.progress_export";
+            if (m_busyTask == BusyTask::Subtitles) {
+                progressKey = "editor.progress_subtitles";
+            }
+            else if (m_busyTask == BusyTask::AiFix) {
+                progressKey = "editor.progress_ai_fix";
+            }
+            Rlabel_set_text(m_progressLabel, Rtr_format(progressKey, args, 1));
         }
         else {
             Rlabel_set_text(m_progressLabel, "");
@@ -384,6 +557,19 @@ void RecordingEditor::refreshControls()
         Rlabel_set_text(m_statusLabel, m_status.c_str());
     }
     const bool busy = m_busy.load();
+    const bool hasSelection =
+        m_valid && !m_segments.empty() && m_selectedSegment >= 0 &&
+        m_selectedSegment < static_cast<int>(m_segments.size());
+    const bool selectedDeleted =
+        hasSelection &&
+        m_segments[static_cast<std::size_t>(m_selectedSegment)].deleted;
+    bool canSplit = false;
+    if (hasSelection && !selectedDeleted) {
+        const auto &selected =
+            m_segments[static_cast<std::size_t>(m_selectedSegment)];
+        canSplit = m_playheadMs > selected.startMs + 50.0 &&
+                   m_playheadMs < selected.endMs - 50.0;
+    }
     for (int i = 0; i < BtnCount; ++i) {
         Rid button = m_buttons[static_cast<std::size_t>(i)];
         if (button == R_INVALID_ID) {
@@ -393,14 +579,34 @@ void RecordingEditor::refreshControls()
         if (i != BtnOpen && i != BtnClose) {
             enabled = enabled && m_valid;
         }
+        if (i == BtnPlay) {
+            enabled = enabled && m_valid && !busy;
+        }
+        if (i == BtnSplit) {
+            enabled = enabled && canSplit;
+        }
         if (i == BtnSubtitles) {
             enabled = enabled && m_info.hasAudio;
+        }
+        if (i == BtnDeleteClip) {
+            enabled = enabled && hasSelection && !selectedDeleted;
+        }
+        if (i == BtnRestoreClip) {
+            enabled = enabled && selectedDeleted;
+        }
+        if (i == BtnAiFixSubtitles) {
+            enabled = enabled && !m_subtitles.empty();
         }
         if (i == BtnDeleteCue) {
             enabled = enabled && m_selectedCue >= 0 &&
                       m_selectedCue < static_cast<int>(m_subtitles.size());
         }
         Rwidget_set_enabled(button, enabled ? R_TRUE : R_FALSE);
+    }
+    if (m_buttons[BtnPlay] != R_INVALID_ID) {
+        Rbutton_set_text(m_buttons[BtnPlay],
+                         Rtr(m_playing ? "editor.pause" : "editor.play"));
+        Rwidget_set_tooltip(m_buttons[BtnPlay], Rtr("editor.play_tip"));
     }
     if (m_buttons[BtnBurn] != R_INVALID_ID) {
         Rbutton_set_text(
@@ -409,12 +615,19 @@ void RecordingEditor::refreshControls()
     }
     if (m_buttons[BtnSubtitles] != R_INVALID_ID) {
         Rbutton_set_text(m_buttons[BtnSubtitles],
-                         Rtr(busy && m_busyIsSubtitle ? "editor.subtitles_busy"
-                                                      : "editor.subtitles"));
+                         Rtr(busy && m_busyTask == BusyTask::Subtitles
+                                 ? "editor.subtitles_busy"
+                                 : "editor.subtitles"));
+    }
+    if (m_buttons[BtnAiFixSubtitles] != R_INVALID_ID) {
+        Rbutton_set_text(m_buttons[BtnAiFixSubtitles],
+                         Rtr(busy && m_busyTask == BusyTask::AiFix
+                                 ? "editor.ai_fixing"
+                                 : "editor.ai_fix"));
     }
     if (m_buttons[BtnExportVideo] != R_INVALID_ID) {
         Rbutton_set_text(m_buttons[BtnExportVideo],
-                         Rtr(busy && !m_busyIsSubtitle
+                         Rtr(busy && m_busyTask == BusyTask::Export
                                  ? "editor.exporting"
                                  : "editor.export_video"));
     }
@@ -423,18 +636,57 @@ void RecordingEditor::refreshControls()
     }
 }
 
+void RecordingEditor::updateClipLabel()
+{
+    if (m_clipLabel == R_INVALID_ID) {
+        return;
+    }
+    if (!m_valid || m_segments.empty()) {
+        Rlabel_set_text(m_clipLabel, "");
+        return;
+    }
+    const int index = std::clamp(m_selectedSegment, 0,
+                                 static_cast<int>(m_segments.size()) - 1);
+    const auto &selected = m_segments[static_cast<std::size_t>(index)];
+    const std::string indexText = std::to_string(index + 1);
+    const std::string count = std::to_string(m_segments.size());
+    const std::string start = formatTime(selected.startMs, false);
+    const std::string end = formatTime(selected.endMs, false);
+    const char *args[4] = {indexText.c_str(), count.c_str(), start.c_str(),
+                           end.c_str()};
+    std::string text = Rtr_format("editor.clip_label", args, 4);
+    if (selected.deleted) {
+        text += tr("  [已删除]", "  [Deleted]");
+    }
+    Rlabel_set_text(m_clipLabel, text.c_str());
+}
+
 void RecordingEditor::tick()
 {
+    if (m_playing) {
+        advancePlayback();
+    }
     if (m_busy.load() && m_progressLabel != R_INVALID_ID) {
         const int percent = static_cast<int>(
             std::clamp(m_busyProgress.load(), 0.0, 1.0) * 100.0);
         const std::string value = std::to_string(percent);
         const char *args[1] = {value.c_str()};
-        Rlabel_set_text(m_progressLabel,
-                        Rtr_format(m_busyIsSubtitle
-                                       ? "editor.progress_subtitles"
-                                       : "editor.progress_export",
-                                   args, 1));
+        const char *progressKey = "editor.progress_export";
+        if (m_busyTask == BusyTask::Subtitles) {
+            progressKey = "editor.progress_subtitles";
+        }
+        else if (m_busyTask == BusyTask::AiFix) {
+            progressKey = "editor.progress_ai_fix";
+        }
+        Rlabel_set_text(m_progressLabel, Rtr_format(progressKey, args, 1));
+    }
+    if (m_dragMode == 1 && m_valid && m_previewState &&
+        std::abs(m_playheadMs - m_lastPreviewRequestedMs) > 0.5)
+    {
+        requestPreviewThrottled(m_playheadMs);
+    }
+    if (m_hasPendingGpuFrame) {
+        renderPendingGpuFrame();
     }
 }
 
@@ -449,6 +701,10 @@ void RecordingEditor::setStatus(std::string text, bool error)
 
 bool RecordingEditor::loadVideo(const std::filesystem::path &path)
 {
+    stopPlayback();
+    cancelPendingPreview();
+    m_previewErrorReported = false;
+    m_lastPreviewRequestedMs = -1.0;
     m_path = path;
     m_error.clear();
     m_valid = false;
@@ -481,12 +737,13 @@ bool RecordingEditor::loadVideo(const std::filesystem::path &path)
     m_burnSubtitles = false;
     m_dragMode = 0;
     destroyPreviewTexture();
+    updateSubtitleOverlay();
     setStatus(m_valid ? tr("已导入视频", "Video loaded")
                       : tr("无效的视频文件", "Invalid video file"),
               !m_valid);
     refreshSubtitleList();
     refreshControls();
-    if (m_valid) {
+    if (m_valid && m_window != R_INVALID_ID) {
         requestPreview(0.0);
     }
     return m_valid;
@@ -494,6 +751,11 @@ bool RecordingEditor::loadVideo(const std::filesystem::path &path)
 
 void RecordingEditor::destroyPreviewTexture()
 {
+    m_hasPendingGpuFrame = false;
+    m_pendingGpuFrame = {};
+    if (m_vkRenderer) {
+        m_vkRenderer->clear();
+    }
     if (m_previewViewport != R_INVALID_ID) {
         Rviewport_set_texture(m_previewViewport, R_INVALID_ID);
     }
@@ -507,42 +769,256 @@ void RecordingEditor::destroyPreviewTexture()
 
 void RecordingEditor::requestPreview(double timeMs)
 {
-    if (!m_editor || !m_valid) {
+    if (!m_editor || !m_valid || !m_previewState) {
         return;
     }
     timeMs = std::clamp(timeMs, 0.0, m_info.durationMs);
     m_playheadMs = timeMs;
-    auto frame = m_editor->frameAt(m_path, timeMs);
-    if (!frame) {
-        setStatus(frame.error(), true);
-        return;
-    }
-    const int width = frame->image.width;
-    const int height = frame->image.height;
-    if (width <= 0 || height <= 0) {
-        return;
-    }
-    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * height *
-                                   4);
-    for (int y = 0; y < height; ++y) {
-        const auto *src = frame->image.pixels.data() +
-                          static_cast<std::size_t>(y) * frame->image.stride;
-        auto *dst = rgba.data() + static_cast<std::size_t>(y) * width * 4;
-        for (int x = 0; x < width; ++x) {
-            dst[x * 4] = src[x * 4 + 2];
-            dst[x * 4 + 1] = src[x * 4 + 1];
-            dst[x * 4 + 2] = src[x * 4];
-            dst[x * 4 + 3] = 255;
+    updateSubtitleOverlay();
+    m_lastPreviewRequestedMs = timeMs;
+    m_lastPreviewRequest = std::chrono::steady_clock::now();
+    int previewWidth = 1280;
+    int previewHeight = 1280;
+    if (m_previewViewport != R_INVALID_ID) {
+        int width = 0;
+        int height = 0;
+        Rviewport_get_pixel_size(m_previewViewport, &width, &height);
+        if (width > 0 && height > 0) {
+            previewWidth = width;
+            previewHeight = height;
         }
     }
-    destroyPreviewTexture();
-    m_previewTexture = Rtexture_create_from_pixels(rgba.data(), width, height);
+    {
+        std::lock_guard lock(m_previewState->mutex);
+        m_previewState->requestedMs = timeMs;
+        m_previewState->path = m_path;
+        m_previewState->maxWidth = previewWidth;
+        m_previewState->maxHeight = previewHeight;
+        m_previewState->useGpu = m_vkRenderer != nullptr;
+        m_previewState->generation++;
+        m_previewState->hasRequest = true;
+    }
+    m_previewState->cv.notify_one();
+}
+
+void RecordingEditor::requestPreviewThrottled(double timeMs)
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (m_lastPreviewRequestedMs >= 0.0 &&
+        now - m_lastPreviewRequest < kPreviewThrottle)
+    {
+        return;
+    }
+    requestPreview(timeMs);
+}
+
+void RecordingEditor::cancelPendingPreview()
+{
+    if (!m_previewState) {
+        return;
+    }
+    std::lock_guard lock(m_previewState->mutex);
+    m_previewState->hasRequest = false;
+    m_previewState->generation++;
+    m_previewState->session++;
+}
+
+void RecordingEditor::previewWorkerLoop(
+    std::shared_ptr<EditorPreviewState> state)
+{
+    std::unique_ptr<core::VideoPreview> preview;
+    std::uint64_t currentSession = 0;
+    int currentWidth = 0;
+    int currentHeight = 0;
+    while (true) {
+        double timeMs = 0.0;
+        std::filesystem::path path;
+        std::uint64_t generation = 0;
+        std::uint64_t session = 0;
+        int maxWidth = 1280;
+        int maxHeight = 1280;
+        bool useGpu = false;
+        {
+            std::unique_lock lock(state->mutex);
+            state->cv.wait(lock,
+                           [&] { return state->stop || state->hasRequest; });
+            if (state->stop) {
+                break;
+            }
+            timeMs = state->requestedMs;
+            path = state->path;
+            generation = state->generation;
+            session = state->session;
+            maxWidth = state->maxWidth;
+            maxHeight = state->maxHeight;
+            useGpu = state->useGpu;
+            state->hasRequest = false;
+        }
+        std::string error;
+        core::VideoPreviewFrame frame;
+        if (!preview || session != currentSession) {
+            preview.reset();
+            auto created = core::createVideoPreview(path, maxWidth, maxHeight);
+            if (created) {
+                preview = std::move(*created);
+                currentSession = session;
+                currentWidth = maxWidth;
+                currentHeight = maxHeight;
+            }
+            else {
+                error = created.error();
+                currentSession = 0;
+            }
+        }
+        if (preview && (currentWidth != maxWidth || currentHeight != maxHeight))
+        {
+            preview->setOutputSize(maxWidth, maxHeight);
+            currentWidth = maxWidth;
+            currentHeight = maxHeight;
+        }
+        if (error.empty()) {
+            auto decoded =
+                useGpu ? preview->yuvAt(timeMs) : preview->frameAt(timeMs);
+            if (decoded) {
+                frame = std::move(*decoded);
+            }
+            else {
+                error = decoded.error();
+            }
+        }
+        {
+            std::lock_guard lock(state->mutex);
+            if (state->stop || generation != state->generation) {
+                continue;
+            }
+        }
+        auto *completion = new PreviewCompletion{};
+        completion->state = state;
+        completion->generation = generation;
+        completion->frame = std::move(frame);
+        completion->gpu = useGpu;
+        completion->error = std::move(error);
+        Rtask_post(
+            [](void *data) {
+                std::unique_ptr<PreviewCompletion> done(
+                    static_cast<PreviewCompletion *>(data));
+                auto *editor = done->state->editor;
+                if (!editor) {
+                    return;
+                }
+                if (!done->error.empty()) {
+                    editor->reportPreviewError(std::move(done->error),
+                                               done->generation);
+                    return;
+                }
+                editor->applyPreviewFrame(std::move(done->frame), done->gpu,
+                                          done->generation);
+            },
+            completion);
+    }
+}
+
+void RecordingEditor::applyPreviewFrame(core::VideoPreviewFrame frame, bool gpu,
+                                        std::uint64_t generation)
+{
+    if (!m_previewState || m_previewViewport == R_INVALID_ID) {
+        return;
+    }
+    {
+        std::lock_guard lock(m_previewState->mutex);
+        if (generation != m_previewState->generation) {
+            return;
+        }
+    }
+    if (gpu) {
+        if (m_vkRenderer && frame.hasYuv()) {
+            if (m_vkRenderer->render(frame)) {
+                m_hasPendingGpuFrame = false;
+                m_pendingGpuFrame = {};
+                return;
+            }
+            if (m_vkRenderer->available()) {
+                m_pendingGpuFrame = std::move(frame);
+                m_hasPendingGpuFrame = true;
+                return;
+            }
+        }
+        fallbackToCpuPreview();
+        return;
+    }
+    const int width = frame.rgbaWidth;
+    const int height = frame.rgbaHeight;
+    if (width <= 0 || height <= 0 || frame.rgba.empty()) {
+        return;
+    }
+    if (m_previewTexture != R_INVALID_ID && m_previewWidth == width &&
+        m_previewHeight == height)
+    {
+        Rtexture_update(m_previewTexture, frame.rgba.data(), width, height);
+        return;
+    }
+    if (m_previewTexture != R_INVALID_ID) {
+        if (m_previewViewport != R_INVALID_ID) {
+            Rviewport_set_texture(m_previewViewport, R_INVALID_ID);
+        }
+        Rtexture_destroy(m_previewTexture);
+        m_previewTexture = R_INVALID_ID;
+    }
+    m_previewTexture =
+        Rtexture_create_from_pixels(frame.rgba.data(), width, height);
     m_previewWidth = width;
     m_previewHeight = height;
-    if (m_previewViewport != R_INVALID_ID) {
+    if (m_previewTexture != R_INVALID_ID && m_previewViewport != R_INVALID_ID) {
         Rviewport_set_texture(m_previewViewport, m_previewTexture);
     }
-    refreshControls();
+}
+
+bool RecordingEditor::renderPendingGpuFrame()
+{
+    if (!m_hasPendingGpuFrame || !m_vkRenderer) {
+        return false;
+    }
+    if (m_vkRenderer->render(m_pendingGpuFrame)) {
+        m_hasPendingGpuFrame = false;
+        m_pendingGpuFrame = {};
+        return true;
+    }
+    if (!m_vkRenderer->available()) {
+        fallbackToCpuPreview();
+    }
+    return false;
+}
+
+void RecordingEditor::fallbackToCpuPreview()
+{
+    m_hasPendingGpuFrame = false;
+    m_pendingGpuFrame = {};
+    if (m_vkRenderer) {
+        m_vkRenderer->clear();
+        m_vkRenderer.reset();
+    }
+    if (m_valid && m_window != R_INVALID_ID) {
+        requestPreview(m_playheadMs);
+    }
+}
+
+void RecordingEditor::reportPreviewError(std::string message,
+                                         std::uint64_t generation)
+{
+    if (!m_previewState) {
+        return;
+    }
+    {
+        std::lock_guard lock(m_previewState->mutex);
+        if (generation != m_previewState->generation) {
+            return;
+        }
+    }
+    if (m_previewErrorReported) {
+        return;
+    }
+    m_previewErrorReported = true;
+    setStatus(std::move(message), true);
 }
 
 void RecordingEditor::openVideoDialog()
@@ -550,16 +1026,18 @@ void RecordingEditor::openVideoDialog()
     if (m_busy.load()) {
         return;
     }
-    auto picked =
-        core::openVideoFileDialog(tr("选择视频文件", "Open Video File"));
-    if (!picked) {
-        setStatus(picked.error(), true);
+    const RFileFilter filter{"视频文件 (*.mp4;*.mov;*.m4v;*.avi;*.mkv;*.webm)",
+                             "*.mp4;*.mov;*.m4v;*.avi;*.mkv;*.webm"};
+    RFileDialogDesc desc{};
+    desc.parent = m_window;
+    desc.title = tr("选择视频文件", "Open Video File");
+    desc.filters = &filter;
+    desc.filter_count = 1;
+    const char *picked = Rfile_dialog_open(&desc);
+    if (!picked || !picked[0]) {
         return;
     }
-    if (!picked->has_value()) {
-        return;
-    }
-    loadVideo(**picked);
+    loadVideo(std::filesystem::u8path(picked));
 }
 
 void RecordingEditor::startSubtitleGeneration()
@@ -577,10 +1055,11 @@ void RecordingEditor::startSubtitleGeneration()
         refreshControls();
         return;
     }
+    stopPlayback();
     m_cancelTasks.store(false);
     m_busyProgress.store(0.0);
     m_busy.store(true);
-    m_busyIsSubtitle = true;
+    m_busyTask = BusyTask::Subtitles;
     setStatus(tr("正在识别字幕...", "Generating subtitles..."));
     refreshControls();
     if (m_worker.joinable()) {
@@ -647,6 +1126,7 @@ void RecordingEditor::startSubtitleGeneration()
                 }
                 editor->m_subtitles = std::move(done->cues);
                 editor->m_selectedCue = editor->m_subtitles.empty() ? -1 : 0;
+                editor->m_busyTask = BusyTask::None;
                 editor->setStatus(
                     editor->tr("字幕生成完成", "Subtitles generated"));
                 editor->refreshSubtitleList();
@@ -659,6 +1139,101 @@ void RecordingEditor::startSubtitleGeneration()
     });
 }
 
+void RecordingEditor::startSubtitleAiFix()
+{
+    if (m_busy.load() || !m_valid) {
+        return;
+    }
+    if (m_subtitles.empty()) {
+        setStatus(tr("没有字幕可修正", "No subtitles to fix"), true);
+        refreshControls();
+        return;
+    }
+    if (!m_configStore) {
+        setStatus(tr("LLM 配置不可用", "LLM configuration unavailable"), true);
+        refreshControls();
+        return;
+    }
+    const auto config = core::loadLlmConfig(*m_configStore);
+    if (config.endpoint.empty() || config.model.empty()) {
+        setStatus(tr("请先在设置中配置 LLM 模型和接口",
+                     "Please configure the LLM endpoint and model in Settings"),
+                  true);
+        refreshControls();
+        return;
+    }
+    std::vector<std::string> texts;
+    texts.reserve(m_subtitles.size());
+    for (const auto &cue : m_subtitles) {
+        texts.push_back(cue.text);
+    }
+    stopPlayback();
+    m_cancelTasks.store(false);
+    m_busyProgress.store(0.0);
+    m_busy.store(true);
+    m_busyTask = BusyTask::AiFix;
+    setStatus(tr("正在用 AI 修正字幕...", "Fixing subtitles with AI..."));
+    refreshControls();
+    if (m_worker.joinable()) {
+        m_worker.join();
+    }
+    m_worker = std::thread([this, config, texts = std::move(texts)]() {
+        std::vector<std::string> corrected;
+        std::string error;
+        try {
+            core::CprHttpClient http;
+            auto result = core::correctSubtitles(
+                http, config, texts, [this] { return m_cancelTasks.load(); },
+                [this](int done, int total) {
+                    m_busyProgress.store(
+                        total > 0 ? static_cast<double>(done) / total : 0.0);
+                });
+            if (result) {
+                corrected = std::move(*result);
+            }
+            else {
+                error = result.error();
+            }
+        }
+        catch (const std::exception &e) {
+            error = e.what();
+        }
+        auto *completion = new EditorCompletion{};
+        completion->editor = this;
+        completion->success = error.empty() && corrected.size() == texts.size();
+        completion->aiFixTask = true;
+        completion->texts = std::move(corrected);
+        completion->message = error;
+        Rtask_post(
+            [](void *data) {
+                std::unique_ptr<EditorCompletion> done(
+                    static_cast<EditorCompletion *>(data));
+                auto *editor = done->editor;
+                editor->m_busy.store(false);
+                editor->m_busyTask = BusyTask::None;
+                if (!done->success) {
+                    editor->setStatus(
+                        done->message.empty()
+                            ? editor->tr("AI 修正失败", "AI fix failed")
+                            : done->message,
+                        true);
+                    editor->refreshControls();
+                    return;
+                }
+                const std::size_t count =
+                    std::min(editor->m_subtitles.size(), done->texts.size());
+                for (std::size_t i = 0; i < count; ++i) {
+                    editor->m_subtitles[i].text = std::move(done->texts[i]);
+                }
+                editor->setStatus(
+                    editor->tr("AI 字幕修正完成", "Subtitles fixed with AI"));
+                editor->refreshSubtitleList();
+                editor->refreshControls();
+            },
+            completion);
+    });
+}
+
 void RecordingEditor::startExport()
 {
     if (m_busy.load() || !m_valid || !m_editor || m_segments.empty()) {
@@ -666,10 +1241,12 @@ void RecordingEditor::startExport()
     }
     double total = 0.0;
     for (const auto &segment : m_segments) {
-        total += segment.endMs - segment.startMs;
+        if (!segment.deleted) {
+            total += segment.endMs - segment.startMs;
+        }
     }
     if (total < 50.0) {
-        setStatus(tr("裁剪范围太小", "Trim range is too small"), true);
+        setStatus(tr("没有可导出的片段", "No segments left to export"), true);
         refreshControls();
         return;
     }
@@ -691,10 +1268,11 @@ void RecordingEditor::startExport()
     options.segments = m_segments;
     options.burnSubtitles = m_burnSubtitles && !m_subtitles.empty();
     options.subtitles = m_subtitles;
+    stopPlayback();
     m_cancelTasks.store(false);
     m_busyProgress.store(0.0);
     m_busy.store(true);
-    m_busyIsSubtitle = false;
+    m_busyTask = BusyTask::Export;
     m_lastExportPath = output;
     setStatus(tr("正在导出视频...", "Exporting video..."));
     refreshControls();
@@ -734,6 +1312,7 @@ void RecordingEditor::startExport()
                     static_cast<EditorCompletion *>(data));
                 auto *editor = done->editor;
                 editor->m_busy.store(false);
+                editor->m_busyTask = BusyTask::None;
                 if (!done->success) {
                     editor->setStatus(done->message, true);
                 }
@@ -754,6 +1333,9 @@ std::vector<core::SubtitleCue> RecordingEditor::editedSubtitles() const
     std::vector<core::SubtitleCue> result;
     double offset = 0.0;
     for (const auto &segment : m_segments) {
+        if (segment.deleted) {
+            continue;
+        }
         const double length = segment.endMs - segment.startMs;
         for (const auto &cue : m_subtitles) {
             const double start = std::max(cue.startMs, segment.startMs);
@@ -802,7 +1384,11 @@ void RecordingEditor::exportSrt()
 int RecordingEditor::segmentAt(double timeMs) const
 {
     for (std::size_t i = 0; i < m_segments.size(); ++i) {
-        if (timeMs >= m_segments[i].startMs && timeMs < m_segments[i].endMs) {
+        const bool last = i + 1 == m_segments.size();
+        if (timeMs >= m_segments[i].startMs &&
+            (timeMs < m_segments[i].endMs ||
+             (last && timeMs <= m_segments[i].endMs)))
+        {
             return static_cast<int>(i);
         }
     }
@@ -821,11 +1407,8 @@ void RecordingEditor::onButtonClicked(Rid button)
                 actionOpen();
             }
             break;
-        case BtnSetStart:
-            actionSetStart();
-            break;
-        case BtnSetEnd:
-            actionSetEnd();
+        case BtnPlay:
+            actionTogglePlayback();
             break;
         case BtnSplit:
             actionSplit();
@@ -833,14 +1416,17 @@ void RecordingEditor::onButtonClicked(Rid button)
         case BtnDeleteClip:
             actionDeleteClip();
             break;
-        case BtnReset:
-            actionReset();
+        case BtnRestoreClip:
+            actionRestoreClip();
             break;
         case BtnBurn:
             actionBurn();
             break;
         case BtnSubtitles:
             actionSubtitles();
+            break;
+        case BtnAiFixSubtitles:
+            actionAiFixSubtitles();
             break;
         case BtnExportSrt:
             actionExportSrt();
@@ -863,43 +1449,115 @@ void RecordingEditor::onButtonClicked(Rid button)
 
 void RecordingEditor::actionOpen()
 {
+    stopPlayback();
     openVideoDialog();
 }
 
-void RecordingEditor::actionSetStart()
+void RecordingEditor::actionTogglePlayback()
 {
-    if (m_busy.load() || !m_valid || m_segments.empty()) {
-        return;
-    }
-    auto &segment = m_segments[static_cast<std::size_t>(m_selectedSegment)];
-    if (m_playheadMs > segment.startMs + 50.0 && m_playheadMs < segment.endMs) {
-        segment.startMs = m_playheadMs;
-        setStatus(tr("已设置片段起点", "Segment start updated"));
+    if (m_playing) {
+        stopPlayback();
     }
     else {
-        setStatus(tr("请将播放位置移到选中片段内部",
-                     "Move the playhead inside the selected clip"),
-                  true);
+        startPlayback();
     }
+}
+
+void RecordingEditor::startPlayback()
+{
+    if (!m_valid || m_busy.load() || m_playing) {
+        return;
+    }
+    if (m_playheadMs >= m_info.durationMs - 1.0) {
+        m_playheadMs = 0.0;
+    }
+    while (m_playheadMs < m_info.durationMs) {
+        int hit = segmentAt(m_playheadMs);
+        if (hit < 0) {
+            bool moved = false;
+            for (const auto &segment : m_segments) {
+                if (segment.endMs > m_playheadMs) {
+                    m_playheadMs = segment.startMs;
+                    moved = true;
+                    break;
+                }
+            }
+            if (!moved) {
+                break;
+            }
+            continue;
+        }
+        if (!m_segments[static_cast<std::size_t>(hit)].deleted) {
+            break;
+        }
+        m_playheadMs = m_segments[static_cast<std::size_t>(hit)].endMs;
+    }
+    if (m_playheadMs >= m_info.durationMs - 0.5) {
+        setStatus(tr("没有可播放的片段", "No clips to play"), true);
+        refreshControls();
+        return;
+    }
+    m_playing = true;
+    m_playbackLastTick = std::chrono::steady_clock::now();
+    onTimelinePlayheadChanged();
+    requestPreview(m_playheadMs);
     refreshControls();
 }
 
-void RecordingEditor::actionSetEnd()
+void RecordingEditor::stopPlayback()
 {
-    if (m_busy.load() || !m_valid || m_segments.empty()) {
+    if (!m_playing) {
         return;
     }
-    auto &segment = m_segments[static_cast<std::size_t>(m_selectedSegment)];
-    if (m_playheadMs < segment.endMs - 50.0 && m_playheadMs > segment.startMs) {
-        segment.endMs = m_playheadMs;
-        setStatus(tr("已设置片段终点", "Segment end updated"));
+    m_playing = false;
+    if (m_window != R_INVALID_ID) {
+        refreshControls();
     }
-    else {
-        setStatus(tr("请将播放位置移到选中片段内部",
-                     "Move the playhead inside the selected clip"),
-                  true);
+}
+
+void RecordingEditor::advancePlayback()
+{
+    if (!m_valid || m_busy.load()) {
+        stopPlayback();
+        return;
     }
-    refreshControls();
+    const auto now = std::chrono::steady_clock::now();
+    const double deltaMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            now - m_playbackLastTick)
+            .count();
+    m_playbackLastTick = now;
+    m_playheadMs += std::clamp(deltaMs, 0.0, 100.0);
+    while (m_playheadMs < m_info.durationMs) {
+        int hit = segmentAt(m_playheadMs);
+        if (hit < 0) {
+            bool moved = false;
+            for (const auto &segment : m_segments) {
+                if (segment.endMs > m_playheadMs) {
+                    m_playheadMs = segment.startMs;
+                    moved = true;
+                    break;
+                }
+            }
+            if (!moved) {
+                break;
+            }
+            continue;
+        }
+        if (!m_segments[static_cast<std::size_t>(hit)].deleted) {
+            break;
+        }
+        m_playheadMs = m_segments[static_cast<std::size_t>(hit)].endMs;
+    }
+    if (m_playheadMs >= m_info.durationMs) {
+        m_playheadMs = m_info.durationMs;
+        stopPlayback();
+        onTimelinePlayheadChanged();
+        requestPreview(m_playheadMs);
+        return;
+    }
+    onTimelinePlayheadChanged();
+    requestPreviewThrottled(m_playheadMs);
 }
 
 void RecordingEditor::actionSplit()
@@ -907,15 +1565,8 @@ void RecordingEditor::actionSplit()
     if (m_busy.load() || !m_valid || m_segments.empty()) {
         return;
     }
-    int index = -1;
-    const auto &selected =
-        m_segments[static_cast<std::size_t>(m_selectedSegment)];
-    if (m_playheadMs > selected.startMs && m_playheadMs < selected.endMs) {
-        index = m_selectedSegment;
-    }
-    if (index < 0) {
-        index = segmentAt(m_playheadMs);
-    }
+    stopPlayback();
+    const int index = segmentAt(m_playheadMs);
     if (index >= 0 &&
         m_playheadMs >
             m_segments[static_cast<std::size_t>(index)].startMs + 50.0 &&
@@ -924,8 +1575,9 @@ void RecordingEditor::actionSplit()
         const core::VideoSegment original =
             m_segments[static_cast<std::size_t>(index)];
         m_segments[static_cast<std::size_t>(index)].endMs = m_playheadMs;
-        m_segments.insert(m_segments.begin() + index + 1,
-                          core::VideoSegment{m_playheadMs, original.endMs});
+        m_segments.insert(
+            m_segments.begin() + index + 1,
+            core::VideoSegment{m_playheadMs, original.endMs, original.deleted});
         m_selectedSegment = index + 1;
         setStatus(tr("已在播放处分割片段", "Clip split"));
     }
@@ -942,26 +1594,46 @@ void RecordingEditor::actionDeleteClip()
     if (m_busy.load() || !m_valid || m_segments.empty()) {
         return;
     }
-    if (m_segments.size() <= 1) {
-        setStatus(tr("至少保留一个片段", "Keep at least one clip"), true);
+    stopPlayback();
+    if (m_selectedSegment < 0 ||
+        m_selectedSegment >= static_cast<int>(m_segments.size()))
+    {
+        return;
+    }
+    auto &segment = m_segments[static_cast<std::size_t>(m_selectedSegment)];
+    if (segment.deleted) {
+        setStatus(
+            tr("选中片段已经标记为删除", "Selected clip is already deleted"),
+            true);
     }
     else {
-        m_segments.erase(m_segments.begin() + m_selectedSegment);
-        m_selectedSegment = std::clamp(m_selectedSegment, 0,
-                                       static_cast<int>(m_segments.size()) - 1);
-        setStatus(tr("已删除选中片段", "Clip deleted"));
+        segment.deleted = true;
+        setStatus(tr("已标记选中片段为删除，导出时会跳过该段",
+                     "Clip marked as deleted; it will be skipped on export"));
     }
     refreshControls();
 }
 
-void RecordingEditor::actionReset()
+void RecordingEditor::actionRestoreClip()
 {
-    if (m_busy.load() || !m_valid) {
+    if (m_busy.load() || !m_valid || m_segments.empty()) {
         return;
     }
-    m_segments = {core::VideoSegment{0.0, m_info.durationMs}};
-    m_selectedSegment = 0;
-    setStatus(tr("已重置剪辑", "Timeline reset"));
+    stopPlayback();
+    if (m_selectedSegment < 0 ||
+        m_selectedSegment >= static_cast<int>(m_segments.size()))
+    {
+        return;
+    }
+    auto &segment = m_segments[static_cast<std::size_t>(m_selectedSegment)];
+    if (!segment.deleted) {
+        setStatus(tr("选中片段没有被删除", "Selected clip is not deleted"),
+                  true);
+    }
+    else {
+        segment.deleted = false;
+        setStatus(tr("已取消删除选中片段", "Clip restored"));
+    }
     refreshControls();
 }
 
@@ -977,6 +1649,11 @@ void RecordingEditor::actionBurn()
 void RecordingEditor::actionSubtitles()
 {
     startSubtitleGeneration();
+}
+
+void RecordingEditor::actionAiFixSubtitles()
+{
+    startSubtitleAiFix();
 }
 
 void RecordingEditor::actionExportSrt()
@@ -995,6 +1672,7 @@ void RecordingEditor::actionExportVideo()
 void RecordingEditor::actionClose()
 {
     if (!m_busy.load()) {
+        stopPlayback();
         Rwindow_hide(m_window);
     }
 }
@@ -1041,11 +1719,8 @@ float RecordingEditor::timelineXFromTime(double timeMs, float width) const
 
 void RecordingEditor::onTimelinePlayheadChanged()
 {
-    if (m_timeLabel != R_INVALID_ID) {
-        const std::string text = formatTime(m_playheadMs, false) + " / " +
-                                 formatTime(m_info.durationMs, false);
-        Rlabel_set_text(m_timeLabel, text.c_str());
-    }
+    updateClipLabel();
+    updateSubtitleOverlay();
     refreshControls();
 }
 
@@ -1064,27 +1739,7 @@ int RecordingEditor::handleTimelineEvent(const REvent *event)
         if (!timelineTimeFromX(localX, timeMs)) {
             return R_TRUE;
         }
-        float x = 0.0f;
-        float y = 0.0f;
-        float width = 0.0f;
-        float height = 0.0f;
-        Rwidget_get_rect(m_timelineWidget, &x, &y, &width, &height);
-        if (m_selectedSegment >= 0 &&
-            m_selectedSegment < static_cast<int>(m_segments.size()))
-        {
-            const auto &selected =
-                m_segments[static_cast<std::size_t>(m_selectedSegment)];
-            const float startX = timelineXFromTime(selected.startMs, width);
-            const float endX = timelineXFromTime(selected.endMs, width);
-            if (std::abs(localX - startX) <= 8.0f) {
-                m_dragMode = 2;
-                return R_TRUE;
-            }
-            if (std::abs(localX - endX) <= 8.0f) {
-                m_dragMode = 3;
-                return R_TRUE;
-            }
-        }
+        stopPlayback();
         const int hit = segmentAt(timeMs);
         if (hit >= 0) {
             m_selectedSegment = hit;
@@ -1092,6 +1747,7 @@ int RecordingEditor::handleTimelineEvent(const REvent *event)
         m_dragMode = 1;
         m_playheadMs = std::clamp(timeMs, 0.0, m_info.durationMs);
         onTimelinePlayheadChanged();
+        requestPreview(m_playheadMs);
         return R_TRUE;
     }
     case R_EVENT_MOUSE_MOVE: {
@@ -1102,36 +1758,13 @@ int RecordingEditor::handleTimelineEvent(const REvent *event)
         if (!timelineTimeFromX(localX, timeMs)) {
             return R_TRUE;
         }
-        if (m_dragMode == 1) {
-            m_playheadMs = std::clamp(timeMs, 0.0, m_info.durationMs);
-        }
-        else if (!m_segments.empty()) {
-            auto &segment = m_segments[static_cast<std::size_t>(
-                std::clamp(m_selectedSegment, 0,
-                           static_cast<int>(m_segments.size()) - 1))];
-            if (m_dragMode == 2) {
-                const double prevEnd =
-                    m_selectedSegment > 0
-                        ? m_segments[static_cast<std::size_t>(
-                                         m_selectedSegment - 1)]
-                              .endMs
-                        : 0.0;
-                segment.startMs = std::clamp(
-                    timeMs, prevEnd, std::max(prevEnd, segment.endMs - 50.0));
-            }
-            else {
-                const double nextStart =
-                    m_selectedSegment + 1 < static_cast<int>(m_segments.size())
-                        ? m_segments[static_cast<std::size_t>(
-                                         m_selectedSegment + 1)]
-                              .startMs
-                        : m_info.durationMs;
-                segment.endMs = std::clamp(
-                    timeMs, std::min(nextStart, segment.startMs + 50.0),
-                    nextStart);
-            }
+        m_playheadMs = std::clamp(timeMs, 0.0, m_info.durationMs);
+        const int hit = segmentAt(m_playheadMs);
+        if (hit >= 0) {
+            m_selectedSegment = hit;
         }
         onTimelinePlayheadChanged();
+        requestPreviewThrottled(m_playheadMs);
         return R_TRUE;
     }
     case R_EVENT_MOUSE_UP:
@@ -1149,36 +1782,61 @@ int RecordingEditor::handleTimelineEvent(const REvent *event)
 void RecordingEditor::paintTimeline(RPainter *painter, float width,
                                     float height)
 {
-    Rdraw_rect(painter, 0.0f, 0.0f, width, height, 4.0f, 0.16f, 0.17f, 0.2f,
-               1.0f);
+    auto color = [](RColorRole role, float alphaScale = 1.0f) {
+        float r = 0.5f;
+        float g = 0.5f;
+        float b = 0.5f;
+        float a = 1.0f;
+        Rtheme_get_color(role, &r, &g, &b, &a);
+        return std::array<float, 4>{r, g, b, a * alphaScale};
+    };
+    const auto track = color(R_COLOR_TRACK);
+    const auto border = color(R_COLOR_BORDER, 0.55f);
+    const auto accent = color(R_COLOR_ACCENT);
+    const auto danger = color(R_COLOR_DANGER);
+    const auto text = color(R_COLOR_TEXT);
+    Rdraw_rect(painter, 0.0f, 0.0f, width, height, 4.0f, track[0], track[1],
+               track[2], track[3]);
+    Rdraw_rect_outline(painter, 0.0f, 0.0f, width, height, 4.0f, 1.0f,
+                       border[0], border[1], border[2], border[3]);
     if (!m_valid) {
         return;
     }
-    const float trackLeft = 6.0f;
-    const float trackRight = width - 6.0f;
     const float trackTop = 8.0f;
     const float trackHeight = height - 16.0f;
     for (std::size_t i = 0; i < m_segments.size(); ++i) {
         const auto &segment = m_segments[i];
         const float x0 = timelineXFromTime(segment.startMs, width);
         const float x1 = timelineXFromTime(segment.endMs, width);
+        const float segmentWidth = std::max(1.0f, x1 - x0);
         const bool selected = static_cast<int>(i) == m_selectedSegment;
-        Rdraw_rect(painter, x0, trackTop, std::max(1.0f, x1 - x0), trackHeight,
-                   3.0f, selected ? 0.26f : 0.18f, selected ? 0.56f : 0.38f,
-                   0.95f, 0.9f);
-        if (selected) {
-            Rdraw_rect_outline(painter, x0, trackTop, x1 - x0, trackHeight,
-                               3.0f, 2.0f, 1.0f, 0.9f, 0.5f, 1.0f);
-            Rdraw_rect(painter, x0 - 2.0f, trackTop - 4.0f, 4.0f,
-                       trackHeight + 8.0f, 2.0f, 1.0f, 0.92f, 0.55f, 1.0f);
-            Rdraw_rect(painter, x1 - 2.0f, trackTop - 4.0f, 4.0f,
-                       trackHeight + 8.0f, 2.0f, 1.0f, 0.92f, 0.55f, 1.0f);
+        if (segment.deleted) {
+            Rdraw_rect(painter, x0, trackTop, segmentWidth, trackHeight, 3.0f,
+                       danger[0], danger[1], danger[2],
+                       selected ? 0.42f : 0.2f);
+            Rdraw_push_clip_rect(painter, x0, trackTop, segmentWidth,
+                                 trackHeight);
+            for (float sx = x0 - trackHeight; sx < x1; sx += 10.0f) {
+                Rdraw_line(painter, sx, trackTop + trackHeight,
+                           sx + trackHeight, trackTop, 1.2f, danger[0],
+                           danger[1], danger[2], 0.55f);
+            }
+            Rdraw_pop_clip_rect(painter);
+            Rdraw_rect_outline(painter, x0, trackTop, segmentWidth, trackHeight,
+                               3.0f, selected ? 1.8f : 1.0f, danger[0],
+                               danger[1], danger[2], selected ? 0.95f : 0.7f);
+        }
+        else {
+            Rdraw_rect(painter, x0, trackTop, segmentWidth, trackHeight, 3.0f,
+                       accent[0], accent[1], accent[2],
+                       selected ? 0.5f : 0.24f);
+            Rdraw_rect_outline(painter, x0, trackTop, segmentWidth, trackHeight,
+                               3.0f, selected ? 1.5f : 1.0f, accent[0],
+                               accent[1], accent[2], selected ? 0.95f : 0.45f);
         }
     }
     const float playX = timelineXFromTime(m_playheadMs, width);
-    Rdraw_rect(painter, playX - 1.0f, 1.0f, 2.0f, height - 2.0f, 1.0f, 1.0f,
-               0.45f, 0.35f, 1.0f);
-    (void)trackLeft;
-    (void)trackRight;
+    Rdraw_rect(painter, playX - 1.0f, 1.0f, 2.0f, height - 2.0f, 1.0f, text[0],
+               text[1], text[2], 0.95f);
 }
 } // namespace zenny::gui

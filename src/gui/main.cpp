@@ -19,6 +19,7 @@
 #include "../core/config_store.h"
 #include "../core/executable_path.h"
 #include "../core/service_runtime.h"
+#include "../core/video_preview_renderer.h"
 
 #include <Raven.h>
 #include <spdlog/spdlog.h>
@@ -44,6 +45,7 @@ struct OpenRecordingEditorTask
         nullptr;
     std::shared_ptr<zenny::core::ServiceSubtitleContext> *subtitleContext =
         nullptr;
+    std::shared_ptr<zenny::core::ConfigStore> *configStore = nullptr;
     std::filesystem::path path;
     bool chinese = false;
 };
@@ -51,10 +53,11 @@ struct OpenRecordingEditorTask
 void showRecordingEditor(
     std::vector<std::unique_ptr<zenny::gui::RecordingEditor>> &editors,
     const std::shared_ptr<zenny::core::ServiceSubtitleContext> &subtitleContext,
+    const std::shared_ptr<zenny::core::ConfigStore> &configStore,
     std::filesystem::path path, bool chinese)
 {
     auto editor = std::make_unique<zenny::gui::RecordingEditor>(
-        std::move(path), subtitleContext, chinese);
+        std::move(path), subtitleContext, configStore, chinese);
     editor->show();
     editors.push_back(std::move(editor));
 }
@@ -63,11 +66,13 @@ void openRecordingEditorTask(void *data)
 {
     std::unique_ptr<OpenRecordingEditorTask> task(
         static_cast<OpenRecordingEditorTask *>(data));
-    if (!task || !task->editors || !task->subtitleContext) {
+    if (!task || !task->editors || !task->subtitleContext || !task->configStore)
+    {
         return;
     }
     showRecordingEditor(*task->editors, *task->subtitleContext,
-                        std::move(task->path), task->chinese);
+                        *task->configStore, std::move(task->path),
+                        task->chinese);
 }
 
 std::filesystem::path detectAppRoot()
@@ -248,11 +253,15 @@ int main()
     }
     zenny::gui::configureAppIdentity();
     Rapp_set_id("com.myshawn.zenny");
+    zenny::gui::prepareVulkanPreview();
     RInitDesc desc{};
-    desc.backend = R_BACKEND_DEFAULT;
+    desc.backend = R_BACKEND_VULKAN;
     desc.app_name = "Zenny";
     if (!Rinit_ex(&desc)) {
-        return 1;
+        desc.backend = R_BACKEND_DEFAULT;
+        if (!Rinit_ex(&desc)) {
+            return 1;
+        }
     }
 
     zenny::gui::registerEmbeddedResources();
@@ -400,6 +409,11 @@ int main()
             if (toolsPage) {
                 toolsPage->refreshTheme();
             }
+            for (auto &editor : recordingEditors) {
+                if (editor) {
+                    editor->refreshTheme();
+                }
+            }
         },
         [&] {
             {
@@ -420,7 +434,7 @@ int main()
             std::lock_guard lock(activeLangMutex);
             chinese = activeLang.rfind("zh", 0) == 0;
         }
-        showRecordingEditor(recordingEditors, subtitleContext,
+        showRecordingEditor(recordingEditors, subtitleContext, configStore,
                             std::filesystem::path{}, chinese);
     });
 
@@ -543,8 +557,9 @@ int main()
             std::lock_guard lock(activeLangMutex);
             chinese = activeLang.rfind("zh", 0) == 0;
         }
-        auto *task = new OpenRecordingEditorTask{
-            &recordingEditors, &subtitleContext, std::move(path), chinese};
+        auto *task =
+            new OpenRecordingEditorTask{&recordingEditors, &subtitleContext,
+                                        &configStore, std::move(path), chinese};
         Rtask_post(&openRecordingEditorTask, task);
     };
 
@@ -590,6 +605,7 @@ int main()
     }
 
     serviceRuntime.stop();
+    recordingEditors.clear();
     settingsPage.reset();
     logPage.reset();
     historyPage.reset();

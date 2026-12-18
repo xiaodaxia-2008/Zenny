@@ -3,12 +3,15 @@
 #include "http_client.h"
 #include <expected>
 #include <functional>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace zenny::core
 {
+class ConfigStore;
+
 struct LlmConfig
 {
     std::string endpoint;
@@ -83,4 +86,16 @@ chat(HttpClient &http, const LlmConfig &config,
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
            const std::string &context, const std::string &hotwords);
+
+// Reads the active LLM provider from the application configuration.
+LlmConfig loadLlmConfig(const ConfigStore &store);
+LlmConfig loadLlmConfigFromDocument(const nlohmann::json &document);
+
+// Batch-corrects subtitle cue texts while preserving entry count and order.
+// Each returned element corresponds to the same index of `texts`.
+std::expected<std::vector<std::string>, std::string>
+correctSubtitles(HttpClient &http, const LlmConfig &config,
+                 const std::vector<std::string> &texts,
+                 const std::function<bool()> &isCancelled = {},
+                 const std::function<void(int, int)> &onProgress = {});
 } // namespace zenny::core

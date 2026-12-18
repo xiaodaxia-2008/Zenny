@@ -6,6 +6,7 @@ find_package(Boost REQUIRED COMPONENTS process system)
 find_package(Leptonica CONFIG REQUIRED)
 find_package(LibArchive REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(FFMPEG REQUIRED)
 find_path(MINIAUDIO_INCLUDE_DIRS "miniaudio.h" REQUIRED)
 
 include(FetchContent)
@@ -87,6 +88,8 @@ add_library(zenny_core STATIC
     service_runtime.cpp
     llm_service.cpp
     ffmpeg_decode.cpp
+    ffmpeg_hw.cpp
+    video_pipeline.cpp
     frame_overlay.cpp
     asr_service.cpp
     asr_session.cpp
@@ -104,8 +107,7 @@ add_library(zenny_core STATIC
     wake_word_service.cpp
     speaker_embedding.cpp
     miniaudio_capture.cpp
-    executable_path.cpp
-    audio_process.cpp)
+    executable_path.cpp)
 set_source_files_properties(llm_service.cpp
     PROPERTIES COMPILE_DEFINITIONS NOMINMAX)
 
@@ -117,11 +119,13 @@ target_include_directories(zenny_core PRIVATE "${MINIAUDIO_INCLUDE_DIRS}"
     "${ZENNY_ONNXRUNTIME_HEADERS_DIR}"
     "${agent_sdk_cpp_SOURCE_DIR}"
     "${CMAKE_BINARY_DIR}/third_parties/agent-sdk-cpp/include"
-    "${PROJECT_SOURCE_DIR}/third_parties/msf_gif")
+    "${PROJECT_SOURCE_DIR}/third_parties/msf_gif"
+    ${FFMPEG_INCLUDE_DIRS})
+target_link_directories(zenny_core PRIVATE ${FFMPEG_LIBRARY_DIRS})
 target_link_libraries(zenny_core PUBLIC nlohmann_json::nlohmann_json cpr::cpr
-    OpenSSL::SSL OpenSSL::Crypto Boost::process Boost::system sherpa-onnx-c-api leptonica
+    OpenSSL::SSL OpenSSL::Crypto Boost::system sherpa-onnx-c-api leptonica
     Clipper2::Clipper2 unofficial::sqlite3::sqlite3 LibArchive::LibArchive
-    utf8proc::utf8proc spdlog::spdlog)
+    utf8proc::utf8proc spdlog::spdlog ${FFMPEG_LIBRARIES})
 
 if(WIN32)
     set(ZENNY_CORE_PLATFORM windows)
@@ -164,7 +168,7 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/screenshot_platform.cpp
         ${ZENNY_CORE_PLATFORM}/recording_audio.cpp
         ${ZENNY_CORE_PLATFORM}/input_tracker.cpp
-        ${ZENNY_CORE_PLATFORM}/video_editor.cpp
+        ${ZENNY_CORE_PLATFORM}/subtitle_rasterizer.cpp
         ${ZENNY_CORE_PLATFORM}/screen_snap.cpp
         ${ZENNY_CORE_PLATFORM}/screenshot_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/video_encoder.cpp

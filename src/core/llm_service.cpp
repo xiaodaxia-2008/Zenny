@@ -1,5 +1,6 @@
 #include "llm_service.h"
 #include "app_data_dir.h"
+#include "config_store.h"
 #include "file_replace.h"
 #define AGENT_SDK_ENABLE_MULTIMODAL
 #define AGENT_SDK_CORE_ONLY
@@ -834,5 +835,161 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
         return std::unexpected(std::string("LLM response error: ") +
                                error.what());
     }
+}
+
+LlmConfig loadLlmConfigFromDocument(const nlohmann::json &document)
+{
+    LlmConfig config;
+    if (!document.is_object()) {
+        return config;
+    }
+    const auto settings = document.value("settings", nlohmann::json::object());
+    const auto providerId = settings.value("llmProviderId", std::string{});
+    const auto presets = document.value("llmPresets", nlohmann::json::object());
+    if (!providerId.empty() && presets.contains(providerId) &&
+        presets.at(providerId).is_object())
+    {
+        const auto &provider = presets.at(providerId);
+        config.endpoint = provider.value("endpoint", std::string{});
+        config.model = provider.value("currentModel", std::string{});
+        config.apiKey = provider.value("apiKey", std::string{});
+        config.managedLocalService =
+            provider.value("managedLocalService", false);
+    }
+    return config;
+}
+
+LlmConfig loadLlmConfig(const ConfigStore &store)
+{
+    return loadLlmConfigFromDocument(store.document());
+}
+
+std::expected<std::vector<std::string>, std::string>
+correctSubtitles(HttpClient &http, const LlmConfig &config,
+                 const std::vector<std::string> &texts,
+                 const std::function<bool()> &isCancelled,
+                 const std::function<void(int, int)> &onProgress)
+{
+    if (texts.empty()) {
+        return std::vector<std::string>{};
+    }
+    if (config.endpoint.empty() || config.model.empty()) {
+        return std::unexpected("LLM endpoint or model is not configured");
+    }
+    constexpr std::size_t kBatchSize = 30;
+    constexpr std::size_t kMaxBatchChars = 2400;
+    std::vector<std::string> result = texts;
+    const int totalBatches =
+        static_cast<int>((texts.size() + kBatchSize - 1) / kBatchSize);
+    int doneBatches = 0;
+    std::size_t index = 0;
+    while (index < texts.size()) {
+        if (isCancelled && isCancelled()) {
+            return std::unexpected("cancelled");
+        }
+        std::size_t end = index;
+        std::size_t chars = 0;
+        while (end < texts.size() && end - index < kBatchSize) {
+            const std::size_t nextChars = texts[end].size();
+            if (end > index && chars + nextChars > kMaxBatchChars) {
+                break;
+            }
+            chars += nextChars;
+            ++end;
+        }
+        nlohmann::json input = nlohmann::json::array();
+        for (std::size_t i = index; i < end; ++i) {
+            input.push_back(texts[i]);
+        }
+        try {
+            const std::string systemPrompt =
+                "You are a careful subtitle proofreader. Correct speech "
+                "recognition errors, homophones, typos and punctuation in each "
+                "subtitle entry. Do not translate, summarize, merge, split or "
+                "otherwise change the number or order of entries. Return ONLY "
+                "a JSON array of strings with exactly the same number of "
+                "elements in the same order, each element being the corrected "
+                "text of the corresponding input entry.";
+            nlohmann::json payload = {
+                {"model", config.model},
+                {"stream", false},
+                {"temperature", 0.1},
+                {"messages",
+                 nlohmann::json::array(
+                     {{{"role", "system"}, {"content", systemPrompt}},
+                      {{"role", "user"}, {"content", input.dump()}}})}};
+            if (config.managedLocalService) {
+                payload["chat_template_kwargs"] = {{"enable_thinking", false}};
+            }
+            HttpRequest request;
+            request.url = config.endpoint;
+            request.body = payload.dump();
+            request.timeout = std::chrono::seconds(120);
+            request.headers["Content-Type"] = "application/json";
+            for (const auto &[name, value] : providerHeaders(config.endpoint)) {
+                request.headers[name] = value;
+            }
+            if (!config.apiKey.empty()) {
+                request.headers["Authorization"] = "Bearer " + config.apiKey;
+            }
+            const auto response = http.post(request);
+            logLlmExchangeAndAccumulate("subtitle", request.body,
+                                        static_cast<int>(response.status),
+                                        response.body, response.error);
+            if (!response.error.empty() || response.status < 200 ||
+                response.status >= 300)
+            {
+                return std::unexpected("LLM request failed (HTTP " +
+                                       std::to_string(response.status) +
+                                       "): " + response.error);
+            }
+            const auto document = nlohmann::json::parse(response.body);
+            std::string content = document.at("choices")
+                                      .at(0)
+                                      .at("message")
+                                      .at("content")
+                                      .get<std::string>();
+            const auto think = content.find("</think>");
+            if (think != std::string::npos) {
+                content.erase(0, think + 8);
+            }
+            trimWhitespace(content);
+            const auto firstBracket = content.find('[');
+            const auto lastBracket = content.rfind(']');
+            if (firstBracket == std::string::npos ||
+                lastBracket == std::string::npos || lastBracket < firstBracket)
+            {
+                return std::unexpected(
+                    "LLM response did not contain a JSON array");
+            }
+            const auto parsed = nlohmann::json::parse(
+                content.substr(firstBracket, lastBracket - firstBracket + 1));
+            if (!parsed.is_array() || parsed.size() != end - index) {
+                return std::unexpected(
+                    "LLM response entry count does not match subtitles");
+            }
+            for (std::size_t i = 0; i < parsed.size(); ++i) {
+                if (!parsed[i].is_string()) {
+                    return std::unexpected(
+                        "LLM response contains a non-string subtitle entry");
+                }
+                auto corrected = parsed[i].get<std::string>();
+                trimWhitespace(corrected);
+                if (!corrected.empty()) {
+                    result[index + i] = std::move(corrected);
+                }
+            }
+        }
+        catch (const std::exception &error) {
+            return std::unexpected(std::string("LLM response error: ") +
+                                   error.what());
+        }
+        index = end;
+        ++doneBatches;
+        if (onProgress) {
+            onProgress(doneBatches, totalBatches);
+        }
+    }
+    return result;
 }
 } // namespace zenny::core

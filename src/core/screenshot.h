@@ -68,6 +68,9 @@ struct ScreenMetrics
 ScreenRect virtualScreenBounds();
 // Work area and scale of the monitor under the pointer.
 ScreenMetrics cursorMonitorMetrics();
+// True when the Escape key is currently held or was pressed since the
+// previous query, read from the global keyboard state.
+bool escapeKeyDown();
 
 // Captures every monitor of the virtual desktop into one BGRA image.
 std::expected<CapturedImage, std::string> captureVirtualScreen();

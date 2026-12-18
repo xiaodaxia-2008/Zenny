@@ -2,6 +2,7 @@
 
 #include "../core/screen_snap.h"
 #include "../core/screenshot.h"
+#include "../core/scroll_stitcher.h"
 
 #include <Raven.h>
 
@@ -519,6 +520,7 @@ private:
         Undo,
         Delete,
         Ocr,
+        LongShot,
         AskAi,
         Copy,
         Save,
@@ -602,7 +604,12 @@ private:
             }
         }
         if (cancel) {
-            hideOverlay();
+            if (longShotActive) {
+                cancelLongShot();
+            }
+            else {
+                hideOverlay();
+            }
         }
         else if (request) {
             onShow(std::move(*request));
@@ -699,6 +706,9 @@ private:
 
     void onShow(core::ScreenshotRequest newRequest)
     {
+        if (longShotActive) {
+            cancelLongShot();
+        }
         if (showing) {
             hideOverlay(false);
         }
@@ -1429,6 +1439,7 @@ private:
             {ButtonId::Ocr,
              ocrActive ? "复制文字" : (ocrBusy ? "识别中..." : "OCR"),
              ocrActive ? "Copy Text" : (ocrBusy ? "OCR..." : "OCR")},
+            {ButtonId::LongShot, "长截图", "Long Shot"},
             {ButtonId::AskAi, "问 AI", "Ask AI"},
             {ButtonId::Copy, "复制", "Copy"},
             {ButtonId::Save, "保存", "Save"},
@@ -2478,6 +2489,9 @@ private:
             shapeMenuOpen = false;
             startOcr();
             return;
+        case ButtonId::LongShot:
+            startLongShot();
+            return;
         case ButtonId::AskAi:
             askAi();
             return;
@@ -2492,6 +2506,395 @@ private:
             return;
         }
         invalidate();
+    }
+
+    // ---- long screenshot ----
+
+    struct LongBarRects
+    {
+        Rect copy;
+        Rect save;
+        Rect cancel;
+    };
+
+    LongBarRects longBarRects() const
+    {
+        const float scale = longScale;
+        const float width = 420.0f * scale;
+        const float height = 44.0f * scale;
+        const float pad = 12.0f * scale;
+        const float gap = 6.0f * scale;
+        const float buttonWidth = 56.0f * scale;
+        const float buttonHeight = 28.0f * scale;
+        const float y = (height - buttonHeight) * 0.5f;
+        LongBarRects rects;
+        rects.cancel =
+            Rect{width - pad - buttonWidth, y, width - pad, y + buttonHeight};
+        rects.save = Rect{rects.cancel.left - gap - buttonWidth, y,
+                          rects.cancel.left - gap, y + buttonHeight};
+        rects.copy = Rect{rects.save.left - gap - buttonWidth, y,
+                          rects.save.left - gap, y + buttonHeight};
+        return rects;
+    }
+
+    static void longBorderPaintEntry(Rid, RPainter *painter, float width,
+                                     float height, void *)
+    {
+        constexpr float r = 0.15f;
+        constexpr float g = 0.45f;
+        constexpr float b = 1.0f;
+        Rdraw_rect(painter, 0.0f, 0.0f, width, 2.0f, 0.0f, r, g, b, 1.0f);
+        Rdraw_rect(painter, 0.0f, height - 2.0f, width, 2.0f, 0.0f, r, g, b,
+                   1.0f);
+        Rdraw_rect(painter, 0.0f, 2.0f, 2.0f, height - 4.0f, 0.0f, r, g, b,
+                   1.0f);
+        Rdraw_rect(painter, width - 2.0f, 2.0f, 2.0f, height - 4.0f, 0.0f, r, g,
+                   b, 1.0f);
+    }
+
+    static void longBarPaintEntry(Rid, RPainter *painter, float width,
+                                  float height, void *userData)
+    {
+        auto *self = static_cast<ScreenshotState *>(userData);
+        if (self) {
+            self->paintLongBar(painter, width, height);
+        }
+    }
+
+    static int longBarEventEntry(Rid, const REvent *event, void *userData)
+    {
+        auto *self = static_cast<ScreenshotState *>(userData);
+        if (!self || !event || !self->longShotActive) {
+            return R_FALSE;
+        }
+        self->handleLongBarEvent(event);
+        return R_TRUE;
+    }
+
+    static void longTimerEntry(Rid, void *userData)
+    {
+        auto *self = static_cast<ScreenshotState *>(userData);
+        if (self) {
+            self->captureLongShotFrame();
+        }
+    }
+
+    void paintLongBar(RPainter *painter, float width, float height)
+    {
+        const float scale = longScale;
+        Rdraw_rect(painter, 0.0f, 0.0f, width, height, 10.0f * scale, 0.11f,
+                   0.11f, 0.13f, 0.96f);
+        Rdraw_rect_outline(painter, 0.0f, 0.0f, width, height, 10.0f * scale,
+                           1.0f * scale, 0.28f, 0.28f, 0.32f, 0.96f);
+        const LongBarRects rects = longBarRects();
+        const float pad = 12.0f * scale;
+        const float gap = 6.0f * scale;
+        const float statusWidth = std::max(0.0f, rects.copy.left - gap - pad);
+        std::string status;
+        if (!longError.empty()) {
+            status = longError;
+        }
+        else {
+            status = tr("请滚动页面", "Scroll the page") + " · " +
+                     std::to_string(longStitcher.stitchedFrames()) +
+                     tr(" 帧", " frames") + " · " +
+                     std::to_string(longStitcher.totalHeight()) + "px";
+        }
+        const float statusSize = 14.0f * scale;
+        float statusTextWidth = 0.0f;
+        float statusTextHeight = 0.0f;
+        measureText(status, statusSize, statusTextWidth, statusTextHeight);
+        if (statusWidth > 0.0f) {
+            Rdraw_push_clip_rect(painter, pad, 0.0f, statusWidth, height);
+            if (longError.empty()) {
+                Rdraw_text(painter, R_INVALID_ID, statusSize, pad,
+                           (height - statusTextHeight) * 0.5f, status.c_str(),
+                           0.92f, 0.92f, 0.94f, 1.0f);
+            }
+            else {
+                Rdraw_text(painter, R_INVALID_ID, statusSize, pad,
+                           (height - statusTextHeight) * 0.5f, status.c_str(),
+                           1.0f, 0.62f, 0.62f, 1.0f);
+            }
+            Rdraw_pop_clip_rect(painter);
+        }
+        const auto drawButton = [&](const Rect &rect, const std::string &label,
+                                    bool hovered, float baseR, float baseG,
+                                    float baseB) {
+            const float boost = hovered ? 0.14f : 0.0f;
+            Rdraw_rect(painter, rect.left, rect.top, rect.right - rect.left,
+                       rect.bottom - rect.top, 5.0f * scale, baseR + boost,
+                       baseG + boost, baseB + boost, 1.0f);
+            drawTextCentered(painter, label, rect.left, rect.top,
+                             rect.right - rect.left, rect.bottom - rect.top,
+                             13.0f * scale, {1.0f, 1.0f, 1.0f, 1.0f});
+        };
+        drawButton(rects.copy, tr("复制", "Copy"), longHoverCopy, 0.15f, 0.42f,
+                   0.9f);
+        drawButton(rects.save, tr("保存", "Save"), longHoverSave, 0.15f, 0.42f,
+                   0.9f);
+        drawButton(rects.cancel, tr("取消", "Cancel"), longHoverCancel, 0.3f,
+                   0.3f, 0.34f);
+    }
+
+    static bool rectContains(const Rect &rect, float x, float y)
+    {
+        return x >= rect.left && x <= rect.right && y >= rect.top &&
+               y <= rect.bottom;
+    }
+
+    void handleLongBarEvent(const REvent *event)
+    {
+        const LongBarRects rects = longBarRects();
+        if (event->type == R_EVENT_MOUSE_MOVE) {
+            const bool copyHover = rectContains(rects.copy, event->x, event->y);
+            const bool saveHover = rectContains(rects.save, event->x, event->y);
+            const bool cancelHover =
+                rectContains(rects.cancel, event->x, event->y);
+            if (copyHover != longHoverCopy || saveHover != longHoverSave ||
+                cancelHover != longHoverCancel)
+            {
+                longHoverCopy = copyHover;
+                longHoverSave = saveHover;
+                longHoverCancel = cancelHover;
+                if (longBarWindow != R_INVALID_ID) {
+                    Rwindow_request_redraw(longBarWindow);
+                }
+            }
+            if (longBarWidget != R_INVALID_ID) {
+                Rwidget_set_cursor(longBarWidget,
+                                   (copyHover || saveHover || cancelHover)
+                                       ? R_CURSOR_HAND
+                                       : R_CURSOR_ARROW);
+            }
+            return;
+        }
+        if (event->type == R_EVENT_MOUSE_DOWN && event->button == R_MOUSE_LEFT)
+        {
+            if (rectContains(rects.copy, event->x, event->y)) {
+                finishLongShot(true, false);
+            }
+            else if (rectContains(rects.save, event->x, event->y)) {
+                finishLongShot(false, true);
+            }
+            else if (rectContains(rects.cancel, event->x, event->y)) {
+                cancelLongShot();
+            }
+        }
+    }
+
+    void startLongShot()
+    {
+        if (!hasSelection || request.desktop.empty()) {
+            return;
+        }
+        const int left = std::clamp(
+            static_cast<int>(std::round(selection.left)), 0, desktopWidth);
+        const int top = std::clamp(static_cast<int>(std::round(selection.top)),
+                                   0, desktopHeight);
+        const int right = std::clamp(
+            static_cast<int>(std::round(selection.right)), left, desktopWidth);
+        const int bottom = std::clamp(
+            static_cast<int>(std::round(selection.bottom)), top, desktopHeight);
+        const int width = right - left;
+        const int height = bottom - top;
+        if (width < 16 || height < 16) {
+            setStatus(tr("选区太小，无法长截图", "Selection is too small"),
+                      true);
+            return;
+        }
+        // Discard any Escape press latched before long screenshot started.
+        (void)core::escapeKeyDown();
+        const core::CapturedImage first =
+            core::cropImage(request.desktop, left, top, width, height);
+        if (!longStitcher.start(first)) {
+            setStatus(tr("无法开始长截图", "Cannot start long screenshot"),
+                      true);
+            return;
+        }
+        longRegion =
+            core::ScreenRect{request.desktop.originX + left,
+                             request.desktop.originY + top, width, height};
+        const core::ScreenMetrics metrics = core::cursorMonitorMetrics();
+        longScale = metrics.scale > 0.0f ? metrics.scale : 1.0f;
+        hideOverlay(false);
+        longShotActive = true;
+        longError.clear();
+        longHoverCopy = false;
+        longHoverSave = false;
+        longHoverCancel = false;
+
+        longBorderWindow = Rwindow_create(
+            "Zenny Long Screenshot", width + 4, height + 4,
+            R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN | R_WINDOW_TRANSPARENT |
+                R_WINDOW_TOOL | R_WINDOW_CLICK_THROUGH | R_WINDOW_NO_ACTIVATE |
+                R_WINDOW_PIXEL_EXACT);
+        if (longBorderWindow != R_INVALID_ID) {
+            Rwindow_set_clear_color(longBorderWindow, 0.0f, 0.0f, 0.0f, 0.0f);
+            Rwindow_set_position(longBorderWindow, longRegion.x - 2,
+                                 longRegion.y - 2);
+            longBorderWidget = Rwidget_create(R_WIDGET_CUSTOM);
+            Rcustom_set_paint_callback(
+                longBorderWidget, &ScreenshotState::longBorderPaintEntry, this);
+            Rwindow_set_content(longBorderWindow, longBorderWidget);
+            Rwindow_show(longBorderWindow);
+            Rwindow_set_topmost(longBorderWindow, R_TRUE);
+        }
+
+        const int barWidth = static_cast<int>(std::lround(420.0f * longScale));
+        const int barHeight = static_cast<int>(std::lround(44.0f * longScale));
+        const core::ScreenRect bounds = core::virtualScreenBounds();
+        const int screenX = bounds.width > 0 ? bounds.x : 0;
+        const int screenY = bounds.height > 0 ? bounds.y : 0;
+        const int screenWidth = bounds.width > 0 ? bounds.width : 4000;
+        const int screenHeight = bounds.height > 0 ? bounds.height : 3000;
+        const int gap = static_cast<int>(std::lround(10.0f * longScale));
+        int barX =
+            std::clamp(longRegion.x, screenX,
+                       std::max(screenX, screenX + screenWidth - barWidth));
+        int barY = longRegion.y - barHeight - gap;
+        if (bounds.height > 0 && barY < screenY) {
+            barY = longRegion.y + longRegion.height + gap;
+        }
+        barY =
+            std::clamp(barY, screenY,
+                       std::max(screenY, screenY + screenHeight - barHeight));
+        longBarWindow = Rwindow_create(
+            "Zenny Long Screenshot Bar", barWidth, barHeight,
+            R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN | R_WINDOW_TOOL |
+                R_WINDOW_NO_ACTIVATE | R_WINDOW_PIXEL_EXACT);
+        if (longBarWindow != R_INVALID_ID) {
+            Rwindow_set_position(longBarWindow, barX, barY);
+            longBarWidget = Rwidget_create(R_WIDGET_CUSTOM);
+            Rcustom_set_paint_callback(
+                longBarWidget, &ScreenshotState::longBarPaintEntry, this);
+            Rwidget_set_event_callback(
+                longBarWidget, &ScreenshotState::longBarEventEntry, this);
+            Rwidget_set_cursor(longBarWidget, R_CURSOR_ARROW);
+            Rwindow_set_content(longBarWindow, longBarWidget);
+            Rwindow_show(longBarWindow);
+            Rwindow_set_topmost(longBarWindow, R_TRUE);
+        }
+        longTimer =
+            Rtimer_create(0.16, R_TRUE, &ScreenshotState::longTimerEntry, this);
+    }
+
+    void stopLongShotWindows()
+    {
+        if (longTimer != R_INVALID_ID) {
+            Rtimer_destroy(longTimer);
+            longTimer = R_INVALID_ID;
+        }
+        if (longBarWindow != R_INVALID_ID) {
+            Rwindow_destroy(longBarWindow);
+            longBarWindow = R_INVALID_ID;
+            longBarWidget = R_INVALID_ID;
+        }
+        if (longBorderWindow != R_INVALID_ID) {
+            Rwindow_destroy(longBorderWindow);
+            longBorderWindow = R_INVALID_ID;
+            longBorderWidget = R_INVALID_ID;
+        }
+        longStitcher = core::ScrollStitcher{};
+        longHoverCopy = false;
+        longHoverSave = false;
+        longHoverCancel = false;
+        longError.clear();
+    }
+
+    void finishLongShot(bool copy, bool save)
+    {
+        if (!longShotActive) {
+            return;
+        }
+        const core::CapturedImage image = longStitcher.snapshot();
+        if (image.empty()) {
+            longError = tr("长截图失败：没有可用内容",
+                           "Long screenshot failed: empty image");
+            if (longBarWindow != R_INVALID_ID) {
+                Rwindow_request_redraw(longBarWindow);
+            }
+            return;
+        }
+        std::string message;
+        if (copy) {
+            auto copied = core::setClipboardImage(image);
+            if (!copied) {
+                longError = tr("复制失败：", "Copy failed: ") + copied.error();
+                if (longBarWindow != R_INVALID_ID) {
+                    Rwindow_request_redraw(longBarWindow);
+                }
+                return;
+            }
+            message = isChinese() ? "长截图已复制到剪贴板"
+                                  : "Long screenshot copied to clipboard";
+        }
+        else if (save) {
+            auto saved = core::saveScreenshotPng(image);
+            if (!saved) {
+                longError = tr("保存失败：", "Save failed: ") + saved.error();
+                if (longBarWindow != R_INVALID_ID) {
+                    Rwindow_request_redraw(longBarWindow);
+                }
+                return;
+            }
+            message =
+                (isChinese() ? "长截图已保存：" : "Long screenshot saved: ") +
+                pathToUtf8(*saved);
+        }
+        auto notify = request.notify;
+        auto finished = std::move(request.onFinished);
+        request.onFinished = {};
+        stopLongShotWindows();
+        longShotActive = false;
+        request = {};
+        if (notify && !message.empty()) {
+            notify(std::move(message), false);
+        }
+        if (finished) {
+            finished();
+        }
+    }
+
+    void cancelLongShot()
+    {
+        if (!longShotActive) {
+            return;
+        }
+        auto finished = std::move(request.onFinished);
+        request.onFinished = {};
+        stopLongShotWindows();
+        longShotActive = false;
+        request = {};
+        if (finished) {
+            finished();
+        }
+    }
+
+    void captureLongShotFrame()
+    {
+        if (!longShotActive || longRegion.width <= 0 || longRegion.height <= 0)
+        {
+            return;
+        }
+        if (core::escapeKeyDown()) {
+            cancelLongShot();
+            return;
+        }
+        auto frame = core::captureScreenRegion(
+            longRegion.x, longRegion.y, longRegion.width, longRegion.height);
+        if (!frame) {
+            return;
+        }
+        const core::StitchUpdate update = longStitcher.addFrame(*frame);
+        if (update == core::StitchUpdate::Appended) {
+            if (!longError.empty()) {
+                longError.clear();
+            }
+            if (longBarWindow != R_INVALID_ID) {
+                Rwindow_request_redraw(longBarWindow);
+            }
+        }
     }
 
     // ---- painting ----
@@ -3682,6 +4085,20 @@ private:
     std::uintptr_t snapWindowHandle = 0;
     std::shared_ptr<std::atomic_bool> snapCancelToken;
     bool autoClickCandidate = false;
+
+    bool longShotActive = false;
+    core::ScrollStitcher longStitcher;
+    core::ScreenRect longRegion;
+    Rid longBorderWindow = R_INVALID_ID;
+    Rid longBorderWidget = R_INVALID_ID;
+    Rid longBarWindow = R_INVALID_ID;
+    Rid longBarWidget = R_INVALID_ID;
+    Rid longTimer = R_INVALID_ID;
+    float longScale = 1.0f;
+    bool longHoverCopy = false;
+    bool longHoverSave = false;
+    bool longHoverCancel = false;
+    std::string longError;
 
     bool ocrActive = false;
     bool ocrBusy = false;

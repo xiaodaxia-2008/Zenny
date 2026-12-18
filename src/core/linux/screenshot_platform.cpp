@@ -41,4 +41,9 @@ saveScreenshotPng(const CapturedImage &)
     return std::unexpected(
         "screenshot saving is not supported on this platform");
 }
+
+bool escapeKeyDown()
+{
+    return false;
+}
 } // namespace zenny::core

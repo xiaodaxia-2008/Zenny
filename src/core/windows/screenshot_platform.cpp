@@ -418,4 +418,10 @@ saveScreenshotPng(const CapturedImage &image)
     }
     return path;
 }
+
+bool escapeKeyDown()
+{
+    // High bit: currently held; low bit: pressed since the previous query.
+    return (GetAsyncKeyState(VK_ESCAPE) & 0x8001) != 0;
+}
 } // namespace zenny::core

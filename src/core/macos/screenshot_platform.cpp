@@ -38,4 +38,9 @@ saveScreenshotPng(const CapturedImage &)
 {
     return std::unexpected("screenshot saving is not supported on macOS");
 }
+
+bool escapeKeyDown()
+{
+    return false;
+}
 } // namespace zenny::core

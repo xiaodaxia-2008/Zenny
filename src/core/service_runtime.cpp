@@ -1120,15 +1120,13 @@ int zenny::core::runService(const ServiceOptions &options,
         std::optional<std::string> activeScreenshotShortcut;
         std::atomic_bool screenshotActive{false};
         auto screenshotOverlay =
-            options.noHotkey ? nullptr
-                             : (options.createScreenshotOverlay
-                                    ? options.createScreenshotOverlay()
-                                    : zenny::core::createScreenshotOverlay());
+            options.noHotkey || !options.createScreenshotOverlay
+                ? nullptr
+                : options.createScreenshotOverlay();
         auto recordingOverlay =
-            options.noHotkey ? nullptr
-                             : (options.createRecordingOverlay
-                                    ? options.createRecordingOverlay()
-                                    : zenny::core::createRecordingOverlay());
+            options.noHotkey || !options.createRecordingOverlay
+                ? nullptr
+                : options.createRecordingOverlay();
 
         struct PrepareData
         {

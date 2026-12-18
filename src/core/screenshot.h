@@ -135,7 +135,4 @@ public:
     virtual void show(ScreenshotRequest request) = 0;
     virtual void cancel() = 0;
 };
-
-// Returns nullptr on platforms without a native screenshot overlay.
-std::unique_ptr<ScreenshotOverlay> createScreenshotOverlay();
 } // namespace zenny::core

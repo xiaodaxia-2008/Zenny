@@ -83,7 +83,6 @@ add_library(zenny_core STATIC
     screen_recorder.cpp
     scroll_stitcher.cpp
     screenshot.cpp
-    overlay_fallback.cpp
     http_client.cpp
     http_request_parser.cpp
     service_runtime.cpp

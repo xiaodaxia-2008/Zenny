@@ -40,7 +40,4 @@ public:
     virtual void setState(RecordingOverlayState state) = 0;
     virtual void hide() = 0;
 };
-
-// Returns nullptr on platforms without a native recording overlay.
-std::unique_ptr<RecordingOverlay> createRecordingOverlay();
 } // namespace zenny::core

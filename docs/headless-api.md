@@ -1,67 +1,43 @@
-# Headless API
+# Local HTTP API
 
-`ZennyCLI` is a standalone HTTP host for the Qt-independent core. Open
+Zenny embeds an HTTP host for the Qt-independent core. Open
 `http://127.0.0.1:8767/ui` to chat, configure the selected LLM provider and
-common settings, or control recording. The page is served by the executable;
+common settings, or control recording. The page is served by the application;
 it sends LLM requests through the service, and the configured API key is never
-returned to the page. By
-default it listens on `127.0.0.1:8767` (the port is configurable). The service
-rejects cross-origin browser requests by default and accepts only `Host: 127.0.0.1:8767` or
-`Host: localhost:8767`. This protects the local service from browser-based
-cross-origin access; it is not an authentication mechanism and must not be
-exposed on a network interface.
+returned to the page. By default it listens on `127.0.0.1:8767` (the port is
+configurable). The service rejects cross-origin browser requests by default and
+accepts only `Host: 127.0.0.1:8767` or `Host: localhost:8767`. This protects the
+local service from browser-based cross-origin access; it is not an
+authentication mechanism and must not be exposed on a network interface.
 
-The GUI uses the same HTTP runtime. Its configured host must be a loopback IP
-address; older settings such as `0.0.0.0` must be changed to `127.0.0.1` or
-`::1`. Browser-origin requests are rejected by default. The CLI's explicit
-`--allow-origin` option is not currently exposed in the GUI.
+The configured host must be a loopback IP address; older settings such as
+`0.0.0.0` must be changed to `127.0.0.1` or `::1`. Browser-origin requests are
+rejected by default.
 
-The CLI accepts an explicit data root and port:
-
-```sh
-ZennyCLI --root /path/to/zenny --port 8767
-ZennyCLI --root /path/to/zenny --config-file /etc/zenny/config.json
-ZennyCLI --root /path/to/zenny --validate
-ZennyCLI --root /path/to/zenny --print-state
-```
-
-`--root` must contain `resources/misc/config.json` (otherwise embedded defaults are used). User configuration is stored in the per-user AppData directory shared with the GUI (`%APPDATA%\ZenShawn\Zenny\config.json` on Windows, `~/.local/share/ZenShawn/Zenny/config.json` on Linux, `~/Library/Application Support/Zenny/config.json` on macOS, or `$ZENNY_DATA_DIR/config.json`), unless `--config-file` or a legacy `<root>/zenny-data` directory is present. If no root is provided, the service checks the current directory, then the executable directory, and then the installed `share/zenny` directory next to `bin`. The user configuration file is created on the first successful update, so a clean data directory works without a pre-existing user config.
-
-After `cmake --install`, the installed `bin/ZennyCLI` automatically finds
-`<install-prefix>/share/zenny` when started from another directory.
-The install includes the OCR and SenseVoice models, and includes the CampPlus
-speaker and Silero VAD model directories when they exist at install time.
-The root is also the default location for writable `zenny-data`; use
-`--config-file` and `--history-file` to place user data elsewhere if needed.
+User configuration is stored in the per-user AppData directory (`%APPDATA%\ZenShawn\Zenny\config.json` on Windows, `~/.local/share/ZenShawn/Zenny/config.json` on Linux, `~/Library/Application Support/Zenny/config.json` on macOS, or `$ZENNY_DATA_DIR/config.json`). The application locates the data root from the current directory, the executable directory, and the installed `share/zenny` directory next to `bin`. The user configuration file is created on the first successful update.
 
 History is stored in `history.db` next to the selected configuration file.
-Use `--history-file /path/to/history.db` to select another database; pointing
-it at the GUI's history database lets both applications use the same records.
 Successful non-empty file, streaming, and microphone transcriptions are saved.
-The GUI normally uses its platform application-data directory; set
-`ZENNY_DATA_DIR` to select another directory for its configuration, history,
+Set `ZENNY_DATA_DIR` to select another directory for configuration, history,
 logs and downloaded models.
 
 The Windows GUI API integration test is opt-in. With the OCR model installed,
 set `ZENNY_TEST_GUI_API=1` and run `ctest --test-dir build/tests -R ZennyGuiApiIntegration --output-on-failure`. It uses a temporary data directory and skips when another GUI instance is running.
 
-The service runs in the foreground. Ctrl+C or SIGTERM stops accepting requests
-and waits for active requests to finish (up to their configured request
-timeouts). `--validate` loads and validates configuration without starting the
-server; `--print-state` prints only the public settings view.
+The service stops when the application exits and waits for active requests to
+finish (up to their configured request timeouts).
 
-Browser access is disabled by default. To allow a web interface hosted at a
-specific origin, start the service with `--allow-origin http://localhost:3000`.
-The value must match the browser's Origin header exactly; the service still
-binds only to a loopback address. An allowed origin can call the configuration
-and other API operations, so select only an origin you control.
+Browser access is disabled by default. An allowed origin must match the
+browser's Origin header exactly, and the service still binds only to a loopback
+address. An allowed origin can call the configuration and other API operations,
+so select only an origin you control.
 
 On Windows, the configured `triggerHotkey` is registered at startup: one
 press starts microphone capture and another stops it and runs recognition.
 The selected processing mode can add LLM polishing and OCR context. The
 result is available through `/api/recording`; on Windows a hotkey-triggered
 result is also typed into the focused application. API-triggered recordings
-return text without typing it. Use `--no-hotkey` to disable registration.
+return text without typing it.
 The selected processing mode is configured in the application settings.
 On Windows, `revisionHotkey` revises the selected text of the focused control:
 the service copies the selection and gathers window context from the platform
@@ -164,13 +140,10 @@ The HTTP host and persistent configuration adapter are complete for the
 currently exposed settings. The Qt application also uses `ConfigStore` for
 defaults merging and atomic persistence, while retaining its typed UI model.
 LLM completion, the settings assistant, and model-catalog queries use the
-Qt-independent `CprHttpClient` from background QtConcurrent tasks in the GUI
-host. The CLI uses the same HTTP client for its polish endpoint; requests honor
-the `HTTP_PROXY`/`HTTPS_PROXY` environment of the service process. Model archive
-downloads use the shared core downloader. GUI adapters call the core OCR, ASR,
-TTS and recording implementations; the GUI and CLI HTTP servers and some
-audio and platform paths still have separate implementations. The CLI provides
-speech transcription through sherpa-onnx and
+Qt-independent `CprHttpClient`; requests honor the `HTTP_PROXY`/`HTTPS_PROXY`
+environment of the service process. Model archive downloads use the shared
+core downloader. The application calls the core OCR, ASR, TTS and recording
+implementations and provides speech transcription through sherpa-onnx and
 PP-OCRv6 image recognition through statically linked ONNX Runtime, Leptonica,
 and Clipper2. Models are loaded
 lazily from `ROOT/models` or the directory specified by `--models-dir`. ASR

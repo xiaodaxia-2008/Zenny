@@ -13,7 +13,6 @@
     "boost-dll",
     "boost-process",
     "boost-system",
-    "cli11",
     "utf8proc",
     "miniaudio",
     "cpr",

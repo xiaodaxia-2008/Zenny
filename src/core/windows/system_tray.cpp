@@ -19,7 +19,7 @@ constexpr UINT kMsgTray = WM_APP + 10;
 constexpr UINT kCmdOpenUi = 1001;
 constexpr UINT kCmdExit = 1002;
 constexpr UINT kCmdOpenDataDir = 1003;
-constexpr wchar_t kTrayClassName[] = L"ZennyCliTrayWindowClass";
+constexpr wchar_t kTrayClassName[] = L"ZennyTrayWindowClass";
 
 std::wstring utf8ToWide(const std::string &text)
 {
@@ -180,7 +180,7 @@ private:
         }
 
         HWND hwnd =
-            CreateWindowExW(0, kTrayClassName, L"ZennyCLI Tray", WS_POPUP, 0, 0,
+            CreateWindowExW(0, kTrayClassName, L"Zenny Tray", WS_POPUP, 0, 0,
                             0, 0, nullptr, nullptr, instance, this);
         {
             std::lock_guard lock(m_mutex);

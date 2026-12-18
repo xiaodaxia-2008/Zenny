@@ -18,7 +18,7 @@ A lightweight local voice input tool and speech service. It captures microphone 
 
 ## Installation
 
-On Windows, download the pre-built `ZennyCLI.exe` from [GitHub Releases](https://github.com/xiaodaxia-2008/Zenny/releases) and run it directly.
+On Windows, download the pre-built `Zenny.exe` from [GitHub Releases](https://github.com/xiaodaxia-2008/Zenny/releases) and run it directly.
 
 On macOS / Linux, build from source.
 
@@ -26,7 +26,7 @@ On macOS / Linux, build from source.
 
 ### 1. Launch & Tray Menu
 
-Running `ZennyCLI.exe` starts the local service on `127.0.0.1:8767` and adds a system tray icon:
+Running `Zenny.exe` starts the local service on `127.0.0.1:8767`.
 - **Left-click**: Open the Web Console (`http://127.0.0.1:8767/ui`).
 - **Right-click**: Open Web Config, Open Data Directory, or Exit.
 
@@ -62,16 +62,6 @@ Default base URL: `http://127.0.0.1:8767` (OpenAI-compatible base URL: `http://1
 
 > FFmpeg must be available on `PATH` to decode non-PCM16 WAV formats such as MP3 or M4A.
 
-## CLI Options
-
-```powershell
-ZennyCLI.exe --root . --validate      # Validate configuration and exit
-ZennyCLI.exe --root . --port 8767     # Specify listen port (default: 8767)
-ZennyCLI.exe --no-hotkey              # Disable global hotkeys and tray icon
-```
-
-See the [Headless API documentation](docs/headless-api.md) for full routes and options.
-
 ## Build from Source
 
 **Prerequisites:**
@@ -85,7 +75,7 @@ git clone https://github.com/xiaodaxia-2008/Zenny.git
 cd Zenny
 pwsh msvc.ps1 cmake --preset win-release
 pwsh msvc.ps1 cmake --build build
-.\build\bin\ZennyCLI.exe
+.\build\bin\Zenny.exe
 ```
 
 ## Credits

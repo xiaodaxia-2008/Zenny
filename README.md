@@ -18,7 +18,7 @@
 
 ## 安装与运行
 
-Windows 用户可从 [GitHub Releases](https://github.com/xiaodaxia-2008/Zenny/releases) 下载预编译的 `ZennyCLI.exe` 直接运行。
+Windows 用户可从 [GitHub Releases](https://github.com/xiaodaxia-2008/Zenny/releases) 下载预编译的 `Zenny.exe` 直接运行。
 
 macOS / Linux 用户目前需要从源码编译。
 
@@ -26,7 +26,7 @@ macOS / Linux 用户目前需要从源码编译。
 
 ### 1. 启动与托盘操作
 
-运行 `ZennyCLI.exe` 后，程序会在后台监听 `127.0.0.1:8767` 并在系统托盘显示图标：
+运行 `Zenny.exe` 后，程序会在后台监听 `127.0.0.1:8767`：
 - **左键点击托盘图标**：打开 Web 控制台（`http://127.0.0.1:8767/ui`）。
 - **右键点击托盘图标**：可选择「打开网页配置」「打开数据目录」或「退出」。
 
@@ -62,16 +62,6 @@ macOS / Linux 用户目前需要从源码编译。
 
 > 识别 MP3、M4A 等非 PCM16 WAV 音频文件时，需确保系统 `PATH` 中有可用的 `ffmpeg`。
 
-## 命令行参数
-
-```powershell
-ZennyCLI.exe --root . --validate      # 校验配置后退出
-ZennyCLI.exe --root . --port 8767     # 指定监听端口（默认 8767）
-ZennyCLI.exe --no-hotkey              # 禁用全局快捷键与托盘图标
-```
-
-详细接口与参数说明参见 [Headless API 文档](docs/headless-api.md)。
-
 ## 从源码构建
 
 **前置要求：**
@@ -85,7 +75,7 @@ git clone https://github.com/xiaodaxia-2008/Zenny.git
 cd Zenny
 pwsh msvc.ps1 cmake --preset win-release
 pwsh msvc.ps1 cmake --build build
-.\build\bin\ZennyCLI.exe
+.\build\bin\Zenny.exe
 ```
 
 ## 致谢

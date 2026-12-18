@@ -12,7 +12,6 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 project(Zenny VERSION 1.8.0 DESCRIPTION "Voice input method")
 
 option(ZENNY_BUILD_TESTS "Build tests" OFF)
-option(ZENNY_BUILD_CLI "Build headless CLI executable" OFF)
 
 include(GNUInstallDirs)
 

@@ -8,7 +8,7 @@ set_tests_properties(ZennySpeakerEmbedding PROPERTIES SKIP_RETURN_CODE 77)
 find_program(ZENNY_UV_EXECUTABLE uv)
 set(ZENNY_ASR_TEST_MODELS_DIR "" CACHE PATH "Optional directory containing Paraformer and FunASR Nano models for integration tests")
 set(ZENNY_TTS_TEST_MODELS_DIR "" CACHE PATH "Optional directory containing MeloTTS models for integration tests")
-if(ZENNY_UV_EXECUTABLE AND TARGET ZennyCLI)
+if(ZENNY_UV_EXECUTABLE)
     if(UNIX AND NOT APPLE)
         add_executable(ZennyLinuxScreenCaptureTest linux_screen_capture_test.cpp)
         target_link_libraries(ZennyLinuxScreenCaptureTest PRIVATE zenny_core)
@@ -38,22 +38,7 @@ if(ZENNY_UV_EXECUTABLE AND TARGET ZennyCLI)
         target_link_libraries(ZennyWindowsSelectionRevisionTest PRIVATE zenny_core)
         add_test(NAME ZennyWindowsSelectionRevision COMMAND ZennyWindowsSelectionRevisionTest)
         set_tests_properties(ZennyWindowsSelectionRevision PROPERTIES SKIP_RETURN_CODE 77)
-        add_test(NAME ZennyHeadlessDependencies COMMAND ${ZENNY_UV_EXECUTABLE} run --script
-            ${CMAKE_CURRENT_SOURCE_DIR}/headless_dependencies_test.py
-            $<TARGET_FILE:ZennyCLI>)
-        set_tests_properties(ZennyHeadlessDependencies PROPERTIES SKIP_RETURN_CODE 77)
-        add_test(NAME ZennyBrowserUi COMMAND ${ZENNY_UV_EXECUTABLE} run --script
-            ${CMAKE_CURRENT_SOURCE_DIR}/browser_ui_test.py
-            $<TARGET_FILE:ZennyCLI> ${PROJECT_SOURCE_DIR})
-        set_tests_properties(ZennyBrowserUi PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
-        add_test(NAME ZennyHttpProxy COMMAND ${ZENNY_UV_EXECUTABLE} run --script
-            ${CMAKE_CURRENT_SOURCE_DIR}/http_proxy_test.py
-            $<TARGET_FILE:ZennyCLI> ${PROJECT_SOURCE_DIR})
-        set_tests_properties(ZennyHttpProxy PROPERTIES TIMEOUT 120)
     endif()
-    add_test(NAME ZennyCliOptions COMMAND ${ZENNY_UV_EXECUTABLE} run --script
-        ${CMAKE_CURRENT_SOURCE_DIR}/cli_options_test.py
-        $<TARGET_FILE:ZennyCLI> ${PROJECT_SOURCE_DIR})
     add_executable(ZennyAudioDecodeLimitTest audio_decode_limit_test.cpp)
     target_link_libraries(ZennyAudioDecodeLimitTest PRIVATE zenny_core)
     add_test(NAME ZennyAudioDecodeLimit COMMAND ${ZENNY_UV_EXECUTABLE} run --script
@@ -81,15 +66,6 @@ if(ZENNY_UV_EXECUTABLE AND TARGET ZennyCLI)
             ${CMAKE_CURRENT_SOURCE_DIR}/asr_incremental_test.py
             $<TARGET_FILE:ZennyAsrIncrementalTest> ${PROJECT_SOURCE_DIR})
     set_tests_properties(ZennyAsrIncremental PROPERTIES SKIP_RETURN_CODE 77)
-    add_test(NAME ZennyHeadlessApi
-        COMMAND ${ZENNY_UV_EXECUTABLE} run --script
-            ${CMAKE_CURRENT_SOURCE_DIR}/headless_api_test.py
-            $<TARGET_FILE:ZennyCLI> ${PROJECT_SOURCE_DIR})
-    add_test(NAME ZennyHeadlessMicrophone
-        COMMAND ${ZENNY_UV_EXECUTABLE} run --script
-            ${CMAKE_CURRENT_SOURCE_DIR}/headless_microphone_integration.py
-            $<TARGET_FILE:ZennyCLI> ${PROJECT_SOURCE_DIR})
-    set_tests_properties(ZennyHeadlessMicrophone PROPERTIES SKIP_RETURN_CODE 77)
     add_executable(ZennyServiceRuntimeTest service_runtime_test.cpp)
     target_link_libraries(ZennyServiceRuntimeTest PRIVATE zenny_core)
     add_test(NAME ZennyServiceRuntime COMMAND ZennyServiceRuntimeTest ${PROJECT_SOURCE_DIR})
@@ -98,11 +74,6 @@ if(ZENNY_UV_EXECUTABLE AND TARGET ZennyCLI)
         target_link_libraries(ZennyTtsModelCacheTest PRIVATE zenny_core)
         add_test(NAME ZennyTtsModelCache COMMAND ZennyTtsModelCacheTest ${ZENNY_TTS_TEST_MODELS_DIR})
         set_tests_properties(ZennyTtsModelCache PROPERTIES SKIP_RETURN_CODE 77)
-        add_test(NAME ZennyMeloTts
-            COMMAND ${ZENNY_UV_EXECUTABLE} run --script
-                ${CMAKE_CURRENT_SOURCE_DIR}/melo_model_integration.py
-                $<TARGET_FILE:ZennyCLI> ${PROJECT_SOURCE_DIR}
-                ${ZENNY_TTS_TEST_MODELS_DIR})
     endif()
     if(ZENNY_ASR_TEST_MODELS_DIR)
         add_test(NAME ZennyAsrIncrementalFormats
@@ -111,12 +82,5 @@ if(ZENNY_UV_EXECUTABLE AND TARGET ZennyCLI)
                 $<TARGET_FILE:ZennyAsrIncrementalTest> ${PROJECT_SOURCE_DIR}
                 ${ZENNY_ASR_TEST_MODELS_DIR})
         set_tests_properties(ZennyAsrIncrementalFormats PROPERTIES SKIP_RETURN_CODE 77)
-        foreach(ASR_PRESET IN ITEMS streaming-paraformer-bilingual-zh-en-punct-int8 funasr-nano-int8-2025-12-30)
-            add_test(NAME "ZennyAsr-${ASR_PRESET}"
-                COMMAND ${ZENNY_UV_EXECUTABLE} run --script
-                    ${CMAKE_CURRENT_SOURCE_DIR}/asr_model_integration.py
-                    $<TARGET_FILE:ZennyCLI> ${PROJECT_SOURCE_DIR}
-                    ${ZENNY_ASR_TEST_MODELS_DIR} ${ASR_PRESET})
-        endforeach()
     endif()
 endif()

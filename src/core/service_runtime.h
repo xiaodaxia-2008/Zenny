@@ -71,8 +71,6 @@ struct ServiceOptions
     std::string listenAddress = "127.0.0.1";
     std::optional<std::string> allowedOrigin;
     unsigned short port = 8767;
-    bool printState = false;
-    bool validateOnly = false;
     bool noHotkey = false;
     bool disableSystemTray = false;
     // A host can provide its own capture device; the default uses miniaudio.

@@ -102,7 +102,6 @@ int zenny::core::runService(const ServiceOptions &options,
         options.configFile.value_or(defaultUserConfigPath());
     std::error_code configExistsError;
     const bool firstLaunch =
-        !options.printState && !options.validateOnly &&
         !std::filesystem::exists(resolvedConfigPath, configExistsError);
     std::string error;
     auto storeOwner = options.configStore;
@@ -164,15 +163,6 @@ int zenny::core::runService(const ServiceOptions &options,
             return zenny::core::ApiResult(
                 zenny::core::ApiResponse{message, store.state()});
         });
-
-    if (options.printState) {
-        std::cout << store.state().dump(2) << '\n';
-        return 0;
-    }
-    if (options.validateOnly) {
-        std::cout << "configuration is valid\n";
-        return 0;
-    }
 
     try {
         if (options.streamingRecognizer &&

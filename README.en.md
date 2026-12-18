@@ -78,7 +78,7 @@ See the [Headless API documentation](docs/headless-api.md) for full routes and o
 - C++23 compiler (MSVC / Clang / GCC)
 - [CMake](https://cmake.org/) ≥ 3.21
 - [vcpkg](https://github.com/microsoft/vcpkg) (`libarchive`, `spdlog`, `nlohmann-json`, etc.)
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v1.13.3 static release archive under `third_parties/sherpa-onnx/`
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v1.13.3 static release archive under `third_parties/sherpa-onnx/` (downloaded automatically during configure if missing)
 
 ```powershell
 git clone https://github.com/xiaodaxia-2008/Zenny.git

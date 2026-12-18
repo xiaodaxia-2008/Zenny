@@ -7,8 +7,8 @@ set(RAVEN_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(RAVEN_BUILD_WEB OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(raven
-    GIT_REPOSITORY https://github.com/oscar-soirey/Raven.git
-    GIT_TAG 36384c87a83c1aed93ae25cd8bb982c661846770
-    GIT_SHALLOW FALSE
+    URL https://github.com/oscar-soirey/Raven/archive/36384c87a83c1aed93ae25cd8bb982c661846770.tar.gz
+    URL_HASH SHA256=5c85ccee01edb66a3c6efd58df81ad2a4c5557c56043139b49095121374f37a2
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(raven)

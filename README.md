@@ -78,7 +78,7 @@ ZennyCLI.exe --no-hotkey              # 禁用全局快捷键与托盘图标
 - C++23 编译器（MSVC / Clang / GCC）
 - [CMake](https://cmake.org/) ≥ 3.21
 - [vcpkg](https://github.com/microsoft/vcpkg)（管理 `libarchive`、`spdlog`、`nlohmann-json` 等依赖）
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v1.13.3 静态发布包（置于 `third_parties/sherpa-onnx/`）
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v1.13.3 静态发布包（置于 `third_parties/sherpa-onnx/`，不存在时 configure 会自动下载）
 
 ```powershell
 git clone https://github.com/xiaodaxia-2008/Zenny.git

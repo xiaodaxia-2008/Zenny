@@ -19,28 +19,7 @@ include(GNUInstallDirs)
 find_package(LibArchive REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
-# Clipper2 is needed by PP-OCRv6 polygon post-processing.
-find_package(Clipper2 CONFIG QUIET)
-
-include(FetchContent)
-
-# Clipper2 is required by PP-OCRv6 polygon post-processing. Prefer a system
-# package (vcpkg on Windows); otherwise fetch the upstream sources.
-if(NOT TARGET Clipper2::Clipper2)
-    FetchContent_Declare(Clipper2
-        URL https://codeload.github.com/AngusJohnson/Clipper2/zip/refs/tags/Clipper2_1.5.4
-        SOURCE_SUBDIR CPP
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    )
-    set(CLIPPER2_TESTS OFF CACHE BOOL "" FORCE)
-    set(CLIPPER2_EXAMPLES OFF CACHE BOOL "" FORCE)
-    set(CLIPPER2_UTILS OFF CACHE BOOL "" FORCE)
-    set(CLIPPER2_USINGZ OFF CACHE STRING "" FORCE)
-    FetchContent_MakeAvailable(Clipper2)
-    if(TARGET Clipper2 AND NOT TARGET Clipper2::Clipper2)
-        add_library(Clipper2::Clipper2 ALIAS Clipper2)
-    endif()
-endif()
+find_package(Clipper2 CONFIG REQUIRED)
 
 include(cmake/SherpaOnnxRelease.cmake)
 include(cmake/OnnxRuntimeHeaders.cmake)

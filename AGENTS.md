@@ -4,7 +4,7 @@
 
 Requires C++23, the **Raven** UI toolkit (fetched by `cmake/Raven.cmake`), libarchive (vcpkg), spdlog (vcpkg), **sherpa-onnx v1.13.3** static release archive under `third_parties/sherpa-onnx/`. Qt is not used anywhere in the build.
 
-The CMake module `cmake/SherpaOnnxRelease.cmake` auto-extracts the matching Debug/Release archive into `build/third_parties/sherpa-onnx/`. If the archive is missing, configure fails with a clear message.
+The CMake module `cmake/SherpaOnnxRelease.cmake` downloads the matching Debug/Release archive into `third_parties/sherpa-onnx/` when it is missing (verified by SHA-256) and extracts it into `build/third_parties/sherpa-onnx/`. A pre-placed local archive is used as-is.
 
 kill the `build/bin/Zenny` process if it's locked before build.
 
@@ -43,6 +43,6 @@ Default listen port: `8767` (`http://127.0.0.1:8767`, OpenAI-compatible base URL
 ## Dependencies
 
 - `Raven` (UI toolkit) is fetched by FetchContent in `cmake/Raven.cmake` at a pinned commit; when no Vulkan SDK is installed it also fetches the Khronos Vulkan-Headers. The first configure needs network access for this.
-- `sherpa-onnx` prebuilt binaries are downloaded from the GitHub release archive shown above.
+- `sherpa-onnx` prebuilt binaries are downloaded from the GitHub release archive shown above when missing and extracted into `build/third_parties/sherpa-onnx/`.
 - Everything else is installed with vcpkg (`vcpkg.json`, toolchain at `../vcpkg`); Qt is not among them.
 - `CMakePresets.json` sets `VCPKG_MANIFEST_INSTALL` to "ON", so a `--fresh` configure verifies/installs the manifest and can take ~15 minutes on a cold cache. Put `"VCPKG_MANIFEST_INSTALL": "OFF"` in `CMakeUserPresets.json` to keep reconfigure fast while `vcpkg.json` is unchanged.

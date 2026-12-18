@@ -476,12 +476,24 @@ int zenny::core::runService(const ServiceOptions &options,
                         "[context] OCR fallback extracted {} bytes ({} ms)",
                         context.size(), elapsedMs);
                 }
-                auto filtered = filterContextText(
-                    std::move(context),
-                    settings.value("ocrEnglishWordsOnly", false));
+                const bool englishOnly =
+                    settings.value("ocrEnglishWordsOnly", false);
+                const auto rawContextBytes = context.size();
+                spdlog::info(
+                    "[context] Filtering context ({} bytes, englishOnly={})",
+                    rawContextBytes, englishOnly);
+                const auto filterStart = std::chrono::steady_clock::now();
+                auto filtered =
+                    filterContextText(std::move(context), englishOnly);
                 if (!filtered) {
                     throw std::runtime_error(filtered.error());
                 }
+                const auto filterMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - filterStart)
+                        .count();
+                spdlog::info("[context] Filtered context: {} -> {} bytes ({} ms)",
+                             rawContextBytes, filtered->size(), filterMs);
                 return std::move(*filtered);
             }
             catch (const std::exception &error) {
@@ -1431,10 +1443,13 @@ int zenny::core::runService(const ServiceOptions &options,
                     spdlog::warn("[revision] Context unavailable: {}",
                                  collected.error());
                 }
+                spdlog::info("[revision] Updating overlay before LLM request");
                 showOverlay("✨",
                             overlayText("Correcting selected text with AI..."),
                             true);
                 zenny::core::CprHttpClient http;
+                spdlog::info("[revision] Calling polishText (endpoint={}, model={})",
+                             config.endpoint, config.model);
                 const auto polishStart = std::chrono::steady_clock::now();
                 auto polished = zenny::core::polishText(
                     http, config, std::string(text), context, hotwords);

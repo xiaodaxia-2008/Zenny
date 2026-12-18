@@ -12,11 +12,115 @@ namespace zenny::core
 {
 namespace
 {
-const std::string &ocrExtensions()
+bool isAsciiUpper(char c)
 {
-    static const std::string pattern =
-        R"(\.(?:cmake|json|jpeg|dylib|html|yaml|toml|scss|cpp|hpp|cxx|hxx|java|qrc|pro|txt|yml|ini|cfg|conf|png|jpg|gif|svg|ico|xml|css|less|exe|dll|lib|zip|tar|bz2|bat|ps1|cmd|cc|hh|py|rs|js|ts|go|ui|md|so|gz|7z|sh|h|c|a)(?![A-Za-z0-9_]))";
-    return pattern;
+    return c >= 'A' && c <= 'Z';
+}
+
+bool isAsciiLower(char c)
+{
+    return c >= 'a' && c <= 'z';
+}
+
+bool isAsciiAlpha(char c)
+{
+    return isAsciiUpper(c) || isAsciiLower(c);
+}
+
+bool isAsciiDigit(char c)
+{
+    return c >= '0' && c <= '9';
+}
+
+bool isAsciiWord(char c)
+{
+    return isAsciiAlpha(c) || isAsciiDigit(c) || c == '_';
+}
+
+bool isAsciiSpace(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' ||
+           c == '\f';
+}
+
+bool isPathChar(char c)
+{
+    return isAsciiWord(c) || c == '.' || c == '~' || c == '-';
+}
+
+bool isBrokenIdChar(char c)
+{
+    return isAsciiWord(c) || c == '-' || c == '~';
+}
+
+bool isPathSeparator(char c)
+{
+    return c == '/' || c == '\\';
+}
+
+bool isPathDelimiterAscii(char c)
+{
+    if (isAsciiSpace(c)) {
+        return true;
+    }
+    switch (c) {
+    case ',':
+    case ';':
+    case ':':
+    case '(':
+    case ')':
+    case '[':
+    case ']':
+    case '{':
+    case '}':
+    case '<':
+    case '>':
+    case '"':
+    case '\'':
+    case '`':
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::size_t ocrExtensionLengthAt(std::string_view text, std::size_t pos)
+{
+    if (pos >= text.size() || text[pos] != '.') {
+        return 0;
+    }
+    static constexpr std::string_view kExtensions[] = {
+        "cmake", "json", "jpeg", "dylib", "html", "yaml", "toml", "scss",
+        "cpp",   "hpp",  "cxx",  "hxx",   "java", "qrc",  "pro",  "txt",
+        "yml",   "ini",  "cfg",  "conf",  "png",  "jpg",  "gif",  "svg",
+        "ico",   "xml",  "css",  "less",  "exe",  "dll",  "lib",  "zip",
+        "tar",   "bz2",  "bat",  "ps1",   "cmd",  "cc",   "hh",   "py",
+        "rs",    "js",   "ts",   "go",    "ui",   "md",   "so",   "gz",
+        "7z",    "sh",   "h",    "c",     "a",
+    };
+    const std::string_view rest = text.substr(pos + 1);
+    for (const auto ext : kExtensions) {
+        if (rest.starts_with(ext) &&
+            (rest.size() == ext.size() || !isAsciiWord(rest[ext.size()])))
+        {
+            return 1 + ext.size();
+        }
+    }
+    return 0;
+}
+
+bool endsWithOcrExtension(std::string_view text, std::size_t baseStart,
+                          std::size_t end)
+{
+    if (end <= baseStart + 3) {
+        return false;
+    }
+    const auto dot = text.rfind('.', end - 1);
+    if (dot == std::string_view::npos || dot < baseStart + 3) {
+        return false;
+    }
+    const auto extLen = ocrExtensionLengthAt(text, dot);
+    return extLen > 0 && dot + extLen == end;
 }
 } // namespace
 
@@ -181,22 +285,53 @@ std::vector<std::string> extractOcrPaths(std::string_view text)
     if (text.empty()) {
         return {};
     }
-    static const std::regex pattern(
-        R"re((?:^|[\s,;:()\[\]{}<>"'\x60]|（|）)(?:[\w.~\-]+[\\/])?[\w.~\-]{3,})re" +
-        ocrExtensions());
     std::vector<std::string> result;
-    for (std::cregex_iterator
-             it(text.data(), text.data() + text.size(), pattern),
-         end;
-         it != end; ++it)
-    {
-        auto match = it->str();
-        const auto first =
-            match.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst"
-                                "uvwxyz0123456789.~-_\\/");
-        if (first != std::string::npos) {
-            result.push_back(match.substr(first));
+    bool atBoundary = true;
+    for (std::size_t i = 0; i < text.size();) {
+        const char c = text[i];
+        if (isPathDelimiterAscii(c)) {
+            atBoundary = true;
+            ++i;
+            continue;
         }
+        const auto remaining = text.substr(i);
+        if (remaining.starts_with("\xEF\xBC\x88") ||
+            remaining.starts_with("\xEF\xBC\x89"))
+        {
+            atBoundary = true;
+            i += 3;
+            continue;
+        }
+        if (atBoundary && isPathChar(c)) {
+            const auto start = i;
+            std::size_t j = i;
+            while (j < text.size() && isPathChar(text[j])) {
+                ++j;
+            }
+            if (j < text.size() && isPathSeparator(text[j]) &&
+                j + 1 < text.size() && isPathChar(text[j + 1]))
+            {
+                const auto baseStart = j + 1;
+                std::size_t end = baseStart;
+                while (end < text.size() && isPathChar(text[end])) {
+                    ++end;
+                }
+                if (endsWithOcrExtension(text, baseStart, end)) {
+                    result.emplace_back(text.substr(start, end - start));
+                }
+                atBoundary = false;
+                i = end;
+                continue;
+            }
+            if (endsWithOcrExtension(text, start, j)) {
+                result.emplace_back(text.substr(start, j - start));
+            }
+            atBoundary = false;
+            i = j;
+            continue;
+        }
+        atBoundary = false;
+        ++i;
     }
     return result;
 }
@@ -206,21 +341,61 @@ std::vector<std::string> extractBrokenOcrIdentifiers(std::string_view text)
     if (text.empty()) {
         return {};
     }
-    static const std::regex pattern(
-        R"([\w\-~]+_[\w\-~]*\s+[\w\-~]*_[\w\-~]{2,})" + std::string("(?:") +
-        ocrExtensions() + ")?");
     std::vector<std::string> result;
-    for (std::cregex_iterator
-             it(text.data(), text.data() + text.size(), pattern),
-         end;
-         it != end; ++it)
-    {
-        auto match = it->str();
+    for (std::size_t i = 0; i < text.size();) {
+        if (!isBrokenIdChar(text[i])) {
+            ++i;
+            continue;
+        }
+        const auto start1 = i;
+        std::size_t end1 = i;
+        bool hasValidUnderscore1 = false;
+        while (end1 < text.size() && isBrokenIdChar(text[end1])) {
+            if (text[end1] == '_' && end1 > start1) {
+                hasValidUnderscore1 = true;
+            }
+            ++end1;
+        }
+        if (!hasValidUnderscore1 || end1 >= text.size() ||
+            !isAsciiSpace(text[end1]))
+        {
+            i = end1;
+            continue;
+        }
+        std::size_t start2 = end1;
+        while (start2 < text.size() && isAsciiSpace(text[start2])) {
+            ++start2;
+        }
+        if (start2 >= text.size() || !isBrokenIdChar(text[start2])) {
+            i = start2;
+            continue;
+        }
+        std::size_t end2 = start2;
+        std::size_t firstUnderscore2 = std::string_view::npos;
+        while (end2 < text.size() && isBrokenIdChar(text[end2])) {
+            if (text[end2] == '_' &&
+                firstUnderscore2 == std::string_view::npos)
+            {
+                firstUnderscore2 = end2;
+            }
+            ++end2;
+        }
+        if (firstUnderscore2 == std::string_view::npos ||
+            end2 - (firstUnderscore2 + 1) < 2)
+        {
+            i = start2;
+            continue;
+        }
+        if (const auto extLen = ocrExtensionLengthAt(text, end2); extLen > 0) {
+            end2 += extLen;
+        }
+        std::string match(text.substr(start1, end2 - start1));
         const auto oldSize = match.size();
         std::erase(match, ' ');
         if (match.size() != oldSize) {
             result.push_back(std::move(match));
         }
+        i = end2;
     }
     return result;
 }
@@ -230,17 +405,63 @@ std::vector<std::string> extractOcrIdentifiers(std::string_view text)
     if (text.empty()) {
         return {};
     }
-    static const std::regex pattern(
-        R"([A-Z][a-z]+(?:[A-Z][a-z]*)+|[a-z]+_[a-z][\w]*|[a-z]+[A-Z][a-zA-Z]*)");
     std::vector<std::string> result;
-    for (std::cregex_iterator
-             it(text.data(), text.data() + text.size(), pattern),
-         end;
-         it != end; ++it)
-    {
-        if (it->length() >= 4) {
-            result.emplace_back(it->str());
+    for (std::size_t i = 0; i < text.size();) {
+        const char c = text[i];
+        if (isAsciiUpper(c)) {
+            std::size_t j = i + 1;
+            while (j < text.size() && isAsciiLower(text[j])) {
+                ++j;
+            }
+            if (j > i + 1 && j < text.size() && isAsciiUpper(text[j])) {
+                while (j < text.size() && isAsciiUpper(text[j])) {
+                    ++j;
+                    while (j < text.size() && isAsciiLower(text[j])) {
+                        ++j;
+                    }
+                }
+                if (j - i >= 4) {
+                    result.emplace_back(text.substr(i, j - i));
+                }
+                i = j;
+                continue;
+            }
+            i = j;
+            continue;
         }
+        if (isAsciiLower(c)) {
+            std::size_t j = i;
+            while (j < text.size() && isAsciiLower(text[j])) {
+                ++j;
+            }
+            if (j < text.size() && text[j] == '_' && j + 1 < text.size() &&
+                isAsciiLower(text[j + 1]))
+            {
+                j += 2;
+                while (j < text.size() && isAsciiWord(text[j])) {
+                    ++j;
+                }
+                if (j - i >= 4) {
+                    result.emplace_back(text.substr(i, j - i));
+                }
+                i = j;
+                continue;
+            }
+            if (j < text.size() && isAsciiUpper(text[j])) {
+                ++j;
+                while (j < text.size() && isAsciiAlpha(text[j])) {
+                    ++j;
+                }
+                if (j - i >= 4) {
+                    result.emplace_back(text.substr(i, j - i));
+                }
+                i = j;
+                continue;
+            }
+            i = j;
+            continue;
+        }
+        ++i;
     }
     return result;
 }

@@ -250,10 +250,35 @@ private:
 
 void trimWhitespace(std::string &text)
 {
-    // Unicode White_Space in UTF-8.
+    // Unicode White_Space in UTF-8. Use hex escapes so invisible code points
+    // cannot be stripped into empty strings (which would loop forever).
     static constexpr std::string_view whitespace[] = {
-        " ", "\t", "\n", "\r", "\v", "\f", "", " ", " ", " ", " ", " ", " ",
-        " ", " ",  " ",  " ",  " ",  " ",  " ",  "",  "",  " ", " ", "　"};
+        " ",
+        "\t",
+        "\n",
+        "\r",
+        "\v",
+        "\f",
+        "\xC2\x85",     // U+0085 NEXT LINE
+        "\xC2\xA0",     // U+00A0 NO-BREAK SPACE
+        "\xE1\x9A\x80", // U+1680 OGHAM SPACE MARK
+        "\xE2\x80\x80", // U+2000 EN QUAD
+        "\xE2\x80\x81", // U+2001 EM QUAD
+        "\xE2\x80\x82", // U+2002 EN SPACE
+        "\xE2\x80\x83", // U+2003 EM SPACE
+        "\xE2\x80\x84", // U+2004 THREE-PER-EM SPACE
+        "\xE2\x80\x85", // U+2005 FOUR-PER-EM SPACE
+        "\xE2\x80\x86", // U+2006 SIX-PER-EM SPACE
+        "\xE2\x80\x87", // U+2007 FIGURE SPACE
+        "\xE2\x80\x88", // U+2008 PUNCTUATION SPACE
+        "\xE2\x80\x89", // U+2009 THIN SPACE
+        "\xE2\x80\x8A", // U+200A HAIR SPACE
+        "\xE2\x80\xA8", // U+2028 LINE SEPARATOR
+        "\xE2\x80\xA9", // U+2029 PARAGRAPH SEPARATOR
+        "\xE2\x80\xAF", // U+202F NARROW NO-BREAK SPACE
+        "\xE2\x81\x9F", // U+205F MEDIUM MATHEMATICAL SPACE
+        "\xE3\x80\x80", // U+3000 IDEOGRAPHIC SPACE
+    };
     bool removed = true;
     while (removed) {
         removed = false;

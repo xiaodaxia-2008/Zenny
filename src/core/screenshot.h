@@ -54,8 +54,17 @@ struct ScreenRect
     int height = 0;
 };
 
+struct ScreenMetrics
+{
+    ScreenRect workArea;
+    // Pixels per logical pixel of the monitor (1.0 at 96 DPI).
+    float scale = 1.0f;
+};
+
 // Bounds of the virtual desktop in physical pixels.
 ScreenRect virtualScreenBounds();
+// Work area and scale of the monitor under the pointer.
+ScreenMetrics cursorMonitorMetrics();
 
 // Captures every monitor of the virtual desktop into one BGRA image.
 std::expected<CapturedImage, std::string> captureVirtualScreen();

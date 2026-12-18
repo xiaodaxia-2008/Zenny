@@ -112,6 +112,44 @@ ScreenRect virtualScreenBounds()
                       GetSystemMetrics(SM_CYVIRTUALSCREEN)};
 }
 
+ScreenMetrics cursorMonitorMetrics()
+{
+    ScreenMetrics metrics;
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (monitor && GetMonitorInfoW(monitor, &info)) {
+        metrics.workArea = ScreenRect{info.rcWork.left, info.rcWork.top,
+                                      info.rcWork.right - info.rcWork.left,
+                                      info.rcWork.bottom - info.rcWork.top};
+    }
+    else {
+        metrics.workArea = virtualScreenBounds();
+    }
+
+    using GetDpiForMonitorFn = HRESULT(WINAPI *)(HMONITOR, int, UINT *, UINT *);
+    HMODULE shcore = LoadLibraryW(L"shcore.dll");
+    if (shcore) {
+        auto getDpiForMonitor =
+            reinterpret_cast<GetDpiForMonitorFn>(reinterpret_cast<void *>(
+                GetProcAddress(shcore, "GetDpiForMonitor")));
+        UINT dpiX = 96;
+        UINT dpiY = 96;
+        if (getDpiForMonitor &&
+            SUCCEEDED(getDpiForMonitor(monitor, 0, &dpiX, &dpiY)) && dpiX > 0)
+        {
+            metrics.scale = static_cast<float>(dpiX) / 96.0f;
+        }
+        FreeLibrary(shcore);
+    }
+    if (metrics.scale <= 0.0f) {
+        metrics.scale = 1.0f;
+    }
+    return metrics;
+}
+
 std::expected<CapturedImage, std::string> captureVirtualScreen()
 {
     const ScreenRect bounds = virtualScreenBounds();

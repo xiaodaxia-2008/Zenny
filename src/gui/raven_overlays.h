@@ -2,6 +2,7 @@
 
 #include "../core/recording_overlay.h"
 #include "../core/screenshot.h"
+#include "../core/voice_overlay.h"
 
 #include <memory>
 
@@ -12,4 +13,5 @@ namespace zenny::gui
 // threads are marshalled to the Raven UI thread with Rtask_post.
 std::unique_ptr<core::ScreenshotOverlay> createRavenScreenshotOverlay();
 std::unique_ptr<core::RecordingOverlay> createRavenRecordingOverlay();
+std::unique_ptr<core::VoiceOverlay> createRavenVoiceOverlay();
 } // namespace zenny::gui

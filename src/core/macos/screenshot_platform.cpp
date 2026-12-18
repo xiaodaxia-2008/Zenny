@@ -7,6 +7,11 @@ ScreenRect virtualScreenBounds()
     return {};
 }
 
+ScreenMetrics cursorMonitorMetrics()
+{
+    return {};
+}
+
 std::expected<CapturedImage, std::string> captureVirtualScreen()
 {
     return std::unexpected("screenshot capture is not supported on macOS");

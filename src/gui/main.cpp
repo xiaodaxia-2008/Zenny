@@ -446,6 +446,9 @@ int main()
     serviceOptions.createRecordingOverlay = []() {
         return zenny::gui::createRavenRecordingOverlay();
     };
+    serviceOptions.createVoiceOverlay = []() {
+        return zenny::gui::createRavenVoiceOverlay();
+    };
     serviceOptions.copyTextToClipboard = [](std::string text) {
         Rtask_post(copyClipboardTask, new std::string(std::move(text)));
     };

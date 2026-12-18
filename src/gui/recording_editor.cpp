@@ -73,6 +73,73 @@ std::string pathToUtf8(const std::filesystem::path &path)
     return {reinterpret_cast<const char *>(text.data()), text.size()};
 }
 
+std::size_t utf8SequenceLength(unsigned char first)
+{
+    if ((first & 0xF8u) == 0xF0u) {
+        return 4;
+    }
+    if ((first & 0xF0u) == 0xE0u) {
+        return 3;
+    }
+    if ((first & 0xE0u) == 0xC0u) {
+        return 2;
+    }
+    return 1;
+}
+
+// Wraps subtitle text only when a single line does not fit maxWidth, measured
+// with Raven's own font so a line that fits never breaks prematurely.
+std::string wrapSubtitleText(const std::string &text, float maxWidth,
+                             float fontSize)
+{
+    if (text.empty()) {
+        return {};
+    }
+    float fullWidth = 0.0f;
+    Rfont_measure_text(R_INVALID_ID, fontSize, text.c_str(), &fullWidth,
+                       nullptr);
+    if (fullWidth <= maxWidth) {
+        return text;
+    }
+    std::string wrapped;
+    std::string line;
+    for (std::size_t i = 0; i < text.size();) {
+        const auto first = static_cast<unsigned char>(text[i]);
+        const std::size_t length =
+            std::min(utf8SequenceLength(first), text.size() - i);
+        const std::string codepoint = text.substr(i, length);
+        i += length;
+        if (codepoint == "\n") {
+            wrapped += line;
+            wrapped += '\n';
+            line.clear();
+            continue;
+        }
+        const std::string candidate = line + codepoint;
+        float candidateWidth = 0.0f;
+        Rfont_measure_text(R_INVALID_ID, fontSize, candidate.c_str(),
+                           &candidateWidth, nullptr);
+        if (line.empty() || candidateWidth <= maxWidth) {
+            line = candidate;
+            continue;
+        }
+        const auto lastSpace = line.find_last_of(' ');
+        if (lastSpace != std::string::npos && lastSpace > 0 && codepoint != " ")
+        {
+            wrapped += line.substr(0, lastSpace);
+            wrapped += '\n';
+            line = line.substr(lastSpace + 1) + codepoint;
+        }
+        else {
+            wrapped += line;
+            wrapped += '\n';
+            line = codepoint == " " ? std::string{} : codepoint;
+        }
+    }
+    wrapped += line;
+    return wrapped;
+}
+
 struct EditorCompletion
 {
     zenny::gui::RecordingEditor *editor = nullptr;
@@ -153,7 +220,6 @@ void RecordingEditor::buildUi()
     m_headerBorder = Rwidget_find(m_window, "editorHeaderBorder");
     m_headerBar = Rwidget_find(m_window, "editorHeaderBar");
     m_previewViewport = Rwidget_find(m_window, "editorPreview");
-    m_playbackBar = Rwidget_find(m_window, "editorPlaybackBar");
     m_subtitleBox = Rwidget_find(m_window, "editorSubtitleBox");
     m_subtitleOverlay = Rwidget_find(m_window, "editorSubtitleOverlay");
     m_fileLabel = Rwidget_find(m_window, "editorFileLabel");
@@ -213,16 +279,12 @@ void RecordingEditor::buildUi()
     }
     if (m_subtitleOverlay != R_INVALID_ID) {
         Rlabel_set_color(m_subtitleOverlay, 1.0f, 1.0f, 1.0f, 1.0f);
-        Rlabel_set_wrap(m_subtitleOverlay, R_TRUE);
+        Rlabel_set_wrap(m_subtitleOverlay, R_FALSE);
     }
     if (m_subtitleBox != R_INVALID_ID) {
         Rborder_set_material(m_subtitleBox, R_MATERIAL_SOLID);
         Rborder_set_background(m_subtitleBox, 0.0f, 0.0f, 0.0f, 0.55f);
         Rwidget_set_visibility(m_subtitleBox, R_COLLAPSED);
-    }
-    if (m_playbackBar != R_INVALID_ID) {
-        Rborder_set_material(m_playbackBar, R_MATERIAL_SOLID);
-        Rborder_set_background(m_playbackBar, 0.0f, 0.0f, 0.0f, 0.45f);
     }
     setAppWindowIcon(m_window);
     configureMainWindowShape(m_window);
@@ -279,11 +341,6 @@ void RecordingEditor::refreshTheme()
         Rborder_set_material(m_subtitleBox, R_MATERIAL_SOLID);
         Rborder_set_background(m_subtitleBox, 0.0f, 0.0f, 0.0f, 0.55f);
         Rborder_set_outline(m_subtitleBox, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    }
-    if (m_playbackBar != R_INVALID_ID) {
-        Rborder_set_material(m_playbackBar, R_MATERIAL_SOLID);
-        Rborder_set_background(m_playbackBar, 0.0f, 0.0f, 0.0f, 0.45f);
-        Rborder_set_outline(m_playbackBar, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
     }
 }
 
@@ -489,9 +546,11 @@ void RecordingEditor::updateSubtitleOverlay()
         Rwidget_set_max_size(m_subtitleOverlay,
                              std::max(80.0f, boxMaxWidth - 24.0f), -1.0f);
     }
-    Rlabel_set_wrap(m_subtitleOverlay, R_TRUE);
+    Rlabel_set_wrap(m_subtitleOverlay, R_FALSE);
     Rlabel_set_text_size(m_subtitleOverlay, 18.0f);
-    Rlabel_set_text(m_subtitleOverlay, active.c_str());
+    const std::string wrapped =
+        wrapSubtitleText(active, std::max(80.0f, boxMaxWidth - 24.0f), 18.0f);
+    Rlabel_set_text(m_subtitleOverlay, wrapped.c_str());
     Rwidget_set_visibility(m_subtitleBox,
                            active.empty() ? R_COLLAPSED : R_VISIBLE);
 }

@@ -11,18 +11,16 @@
         </HBox>
         <Overlay Slot.Fill="1" MinHeight="140">
           <Viewport Name="editorPreview" Stretch="Fit"/>
-          <Border Name="editorPlaybackBar" Slot.HAlign="Left" Slot.VAlign="Bottom" Slot.Padding="10,10,10,10" Padding="6,4,6,4" CornerRadius="6">
-            <HBox Spacing="4">
-              <Button Name="editorRestartBtn" Text="@editor.restart" Tooltip="@editor.restart.tip" Style="Flat"/>
-              <Button Name="editorPrevFrameBtn" Text="@editor.prev_frame" Tooltip="@editor.prev_frame.tip" Style="Flat"/>
-              <Button Name="editorPlayBtn" Text="@editor.play" Tooltip="@editor.play_tip" Style="Flat"/>
-              <Button Name="editorNextFrameBtn" Text="@editor.next_frame" Tooltip="@editor.next_frame.tip" Style="Flat"/>
-            </HBox>
-          </Border>
           <Border Name="editorSubtitleBox" Slot.HAlign="Center" Slot.VAlign="Bottom" Padding="12,6,12,6" CornerRadius="6">
-            <Label Name="editorSubtitleOverlay" Text="" TextSize="18" TextAlign="Center" Wrap="true"/>
+            <Label Name="editorSubtitleOverlay" Text="" TextSize="18" TextAlign="Center" Wrap="false"/>
           </Border>
         </Overlay>
+        <HBox Spacing="8">
+          <Button Name="editorRestartBtn" Text="@editor.restart" Tooltip="@editor.restart.tip"/>
+          <Button Name="editorPrevFrameBtn" Text="@editor.prev_frame" Tooltip="@editor.prev_frame.tip"/>
+          <Button Name="editorPlayBtn" Text="@editor.play" Tooltip="@editor.play_tip"/>
+          <Button Name="editorNextFrameBtn" Text="@editor.next_frame" Tooltip="@editor.next_frame.tip"/>
+        </HBox>
         <HBox Spacing="12">
           <Label Name="editorTimeLabel" Text="00:00.000 / 00:00.000" TextSize="13" Slot.VAlign="Center"/>
           <Label Name="editorClipLabel" Text="" TextSize="12" Slot.VAlign="Center"/>

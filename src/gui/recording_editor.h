@@ -154,7 +154,6 @@ private:
     Rid m_headerBorder = R_INVALID_ID;
     Rid m_headerBar = R_INVALID_ID;
     Rid m_previewViewport = R_INVALID_ID;
-    Rid m_playbackBar = R_INVALID_ID;
     Rid m_subtitleBox = R_INVALID_ID;
     Rid m_subtitleOverlay = R_INVALID_ID;
     float m_subtitleMaxWidth = 0.0f;

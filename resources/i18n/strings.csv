@@ -31,11 +31,11 @@ editor.quality_high,高质量,High
 editor.cancel_export,取消,Cancel
 editor.exporting,导出中...,Exporting...
 editor.close,关闭,Close
-editor.restart,⏮,⏮
+editor.restart,⏮ 开头,⏮ Start
 editor.restart.tip,回到视频开头,Jump to the beginning
-editor.prev_frame,⏪,⏪
+editor.prev_frame,⏪ 上一帧,⏪ Prev
 editor.prev_frame.tip,上一帧,Previous frame
-editor.next_frame,⏩,⏩
+editor.next_frame,⏩ 下一帧,⏩ Next
 editor.next_frame.tip,下一帧,Next frame
 editor.play,▶ 播放,▶ Play
 editor.pause,⏸ 暂停,⏸ Pause

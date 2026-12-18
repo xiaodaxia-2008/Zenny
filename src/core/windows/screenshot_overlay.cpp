@@ -136,7 +136,6 @@ struct Annotation
         Ellipse,
         Diamond,
         Arrow,
-        Star,
         Heart,
         Triangle,
         Line,
@@ -167,7 +166,6 @@ const std::vector<ShapeDef> &shapeDefs()
         {Annotation::Kind::Ellipse, L"椭圆", L"Ellipse"},
         {Annotation::Kind::Diamond, L"菱形", L"Diamond"},
         {Annotation::Kind::Arrow, L"箭头", L"Arrow"},
-        {Annotation::Kind::Star, L"五角星", L"Star"},
         {Annotation::Kind::Heart, L"心形", L"Heart"},
         {Annotation::Kind::Triangle, L"三角形", L"Triangle"},
         {Annotation::Kind::Line, L"直线", L"Line"},
@@ -956,21 +954,6 @@ private:
             drawClosed({D2D1::Point2F(centerX, top),
                         D2D1::Point2F(right, bottom),
                         D2D1::Point2F(left, bottom)});
-            return;
-        }
-        if (annotation.kind == Annotation::Kind::Star) {
-            std::vector<D2D1_POINT_2F> points;
-            points.reserve(10);
-            for (int i = 0; i < 10; ++i) {
-                const float angle =
-                    -3.14159265358979323846f / 2.0f +
-                    static_cast<float>(i) * 3.14159265358979323846f / 5.0f;
-                const float radius = (i % 2 == 0) ? 1.0f : 0.45f;
-                points.push_back(D2D1::Point2F(
-                    centerX + std::cos(angle) * width * 0.5f * radius,
-                    centerY + std::sin(angle) * height * 0.5f * radius));
-            }
-            drawClosed(points);
             return;
         }
         if (annotation.kind == Annotation::Kind::Heart) {

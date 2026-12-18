@@ -46,6 +46,17 @@ struct ScreenshotOcrResult
     std::vector<ScreenshotOcrRegion> regions;
 };
 
+struct ScreenRect
+{
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+};
+
+// Bounds of the virtual desktop in physical pixels.
+ScreenRect virtualScreenBounds();
+
 // Captures every monitor of the virtual desktop into one BGRA image.
 std::expected<CapturedImage, std::string> captureVirtualScreen();
 // Captures one rectangle in absolute virtual-screen physical coordinates.

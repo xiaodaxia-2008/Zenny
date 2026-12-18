@@ -2,6 +2,11 @@
 
 namespace zenny::core
 {
+ScreenRect virtualScreenBounds()
+{
+    return {};
+}
+
 std::expected<CapturedImage, std::string> captureVirtualScreen()
 {
     return std::unexpected(

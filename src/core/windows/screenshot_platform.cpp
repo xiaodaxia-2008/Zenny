@@ -104,16 +104,21 @@ std::filesystem::path screenshotDirectory()
 }
 } // namespace
 
+ScreenRect virtualScreenBounds()
+{
+    return ScreenRect{GetSystemMetrics(SM_XVIRTUALSCREEN),
+                      GetSystemMetrics(SM_YVIRTUALSCREEN),
+                      GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                      GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+}
+
 std::expected<CapturedImage, std::string> captureVirtualScreen()
 {
-    const int originX = GetSystemMetrics(SM_XVIRTUALSCREEN);
-    const int originY = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    if (width <= 0 || height <= 0) {
+    const ScreenRect bounds = virtualScreenBounds();
+    if (bounds.width <= 0 || bounds.height <= 0) {
         return std::unexpected("cannot determine virtual screen bounds");
     }
-    return captureScreenRegion(originX, originY, width, height);
+    return captureScreenRegion(bounds.x, bounds.y, bounds.width, bounds.height);
 }
 
 std::expected<CapturedImage, std::string>

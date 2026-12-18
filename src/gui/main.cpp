@@ -4,6 +4,7 @@
 #include "log_capture.h"
 #include "log_page.h"
 #include "onboarding_dialog.h"
+#include "raven_overlays.h"
 #include "settings_page.h"
 #include "single_instance.h"
 #include "theme_manager.h"
@@ -439,6 +440,12 @@ int main()
     serviceOptions.historyFile = historyPath;
     serviceOptions.version = ZENNY_GUI_VERSION;
     serviceOptions.disableSystemTray = true;
+    serviceOptions.createScreenshotOverlay = []() {
+        return zenny::gui::createRavenScreenshotOverlay();
+    };
+    serviceOptions.createRecordingOverlay = []() {
+        return zenny::gui::createRavenRecordingOverlay();
+    };
     serviceOptions.copyTextToClipboard = [](std::string text) {
         Rtask_post(copyClipboardTask, new std::string(std::move(text)));
     };

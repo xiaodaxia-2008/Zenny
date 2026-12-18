@@ -85,6 +85,8 @@ add_executable(Zenny
     onboarding_dialog.cpp
     single_instance.cpp
     window_appearance.cpp
+    screenshot_overlay.cpp
+    recording_overlay.cpp
 )
 if(WIN32)
     target_sources(Zenny PRIVATE windows/clipboard.cpp windows/window_appearance.cpp windows/session_alive.cpp windows/window_activation.cpp)

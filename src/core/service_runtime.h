@@ -20,6 +20,8 @@ namespace zenny::core
 {
 class ConfigStore;
 class AudioCapture;
+class ScreenshotOverlay;
+class RecordingOverlay;
 
 struct ServiceTranscription
 {
@@ -65,6 +67,10 @@ struct ServiceOptions
     // A host can provide its own voice overlay; the default uses the native
     // platform overlay.
     std::function<std::unique_ptr<VoiceOverlay>()> createVoiceOverlay;
+    // A host with its own UI loop (the Raven GUI) supplies its overlay
+    // implementations; the default uses the native platform overlays.
+    std::function<std::unique_ptr<ScreenshotOverlay>()> createScreenshotOverlay;
+    std::function<std::unique_ptr<RecordingOverlay>()> createRecordingOverlay;
     std::function<std::expected<void, std::string>(std::string_view)>
         insertText;
     // Called for hotkey recognition when copyToClipboard is enabled, before

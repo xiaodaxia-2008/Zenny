@@ -7,8 +7,8 @@ set(RAVEN_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(RAVEN_BUILD_WEB OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(raven
-    URL https://github.com/oscar-soirey/Raven/archive/36384c87a83c1aed93ae25cd8bb982c661846770.tar.gz
-    URL_HASH SHA256=5c85ccee01edb66a3c6efd58df81ad2a4c5557c56043139b49095121374f37a2
+    URL https://github.com/xiaodaxia-2008/Raven/archive/ef52d61985484652369c904a3471fc47c6904163.tar.gz
+    URL_HASH SHA256=dff85d3e7b207dfcfe8abcc64d5665db712722f1d36ee6c67a6306f06efa2133
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(raven)

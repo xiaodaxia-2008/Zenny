@@ -1,5 +1,7 @@
 #include "../desktop_text_input.h"
 
+#include "clipboard_snapshot.h"
+
 #include <cstring>
 #include <initializer_list>
 #include <limits>
@@ -15,93 +17,6 @@ namespace zenny::core
 {
 namespace
 {
-struct ClipboardSnapshot
-{
-    std::vector<std::pair<UINT, HGLOBAL>> data;
-
-    ~ClipboardSnapshot()
-    {
-        for (const auto &[format, memory] : data) {
-            if (memory) {
-                GlobalFree(memory);
-            }
-        }
-    }
-
-    ClipboardSnapshot() = default;
-    ClipboardSnapshot(const ClipboardSnapshot &) = delete;
-    ClipboardSnapshot &operator=(const ClipboardSnapshot &) = delete;
-};
-
-std::expected<void, std::string> captureClipboard(ClipboardSnapshot &snapshot)
-{
-    if (!OpenClipboard(nullptr)) {
-        return std::unexpected("cannot open clipboard");
-    }
-    UINT format = 0;
-    bool ok = true;
-    while ((format = EnumClipboardFormats(format)) != 0) {
-        if (format == CF_BITMAP || format == CF_PALETTE ||
-            format == CF_METAFILEPICT || format == CF_ENHMETAFILE ||
-            format == CF_OWNERDISPLAY ||
-            (format >= CF_GDIOBJFIRST && format <= CF_GDIOBJLAST))
-        {
-            ok = false;
-            break;
-        }
-        const auto source = GetClipboardData(format);
-        const auto size = source ? GlobalSize(source) : 0;
-        if (!size) {
-            ok = false;
-            break;
-        }
-        auto copy = GlobalAlloc(GMEM_MOVEABLE, size);
-        auto from = GlobalLock(source);
-        auto to = copy ? GlobalLock(copy) : nullptr;
-        if (!from || !to) {
-            if (from) {
-                GlobalUnlock(source);
-            }
-            if (to) {
-                GlobalUnlock(copy);
-            }
-            if (copy) {
-                GlobalFree(copy);
-            }
-            ok = false;
-            break;
-        }
-        std::memcpy(to, from, size);
-        GlobalUnlock(source);
-        GlobalUnlock(copy);
-        snapshot.data.emplace_back(format, copy);
-    }
-    CloseClipboard();
-    if (!ok) {
-        return std::unexpected(
-            "clipboard contains data that cannot be safely preserved");
-    }
-    return {};
-}
-
-bool restoreClipboard(ClipboardSnapshot &snapshot)
-{
-    if (!OpenClipboard(nullptr)) {
-        return false;
-    }
-    bool ok = EmptyClipboard();
-    for (auto &[format, memory] : snapshot.data) {
-        if (SetClipboardData(format, memory)) {
-            memory = nullptr;
-        }
-        else {
-            ok = false;
-        }
-    }
-    CloseClipboard();
-    return ok;
-}
-
 bool waitForModifiers()
 {
     const auto released = [] {
@@ -186,15 +101,15 @@ outputTextToActiveWindow(std::string_view utf8, TextOutputOptions options)
     ClipboardSnapshot previous;
     const bool restore = options.restoreClipboard && !options.copyToClipboard;
     if (restore) {
-        auto captured = captureClipboard(previous);
+        auto captured = previous.capture();
         if (!captured) {
-            return captured;
+            return std::unexpected(captured.error());
         }
     }
     auto written = setClipboardText(utf8);
     if (!written) {
         if (restore) {
-            (void)restoreClipboard(previous);
+            (void)previous.restore();
         }
         return written;
     }
@@ -208,7 +123,7 @@ outputTextToActiveWindow(std::string_view utf8, TextOutputOptions options)
     if (restore) {
         Sleep(100);
         if (GetClipboardSequenceNumber() == sequence) {
-            if (!restoreClipboard(previous)) {
+            if (!previous.restore()) {
                 return std::unexpected("cannot restore clipboard");
             }
         }

@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -85,6 +86,12 @@ std::expected<void, std::string> setClipboardText(std::string_view utf8);
 // Saves the image as a PNG under the user's Pictures folder.
 std::expected<std::filesystem::path, std::string>
 saveScreenshotPng(const CapturedImage &image);
+
+// Shows a native Save As dialog defaulting to the screenshot folder, then
+// writes the image as PNG. Returns std::nullopt when the user cancels.
+std::expected<std::optional<std::filesystem::path>, std::string>
+saveScreenshotPngWithDialog(const CapturedImage &image,
+                            std::string_view dialogTitle);
 
 CapturedImage cropImage(const CapturedImage &source, int x, int y, int width,
                         int height);

@@ -32,7 +32,7 @@ defaultRecordingPath(RecordingFormat format)
     std::tm local{};
     localtime_r(&now, &local);
     char name[64]{};
-    std::strftime(name, sizeof(name), "recording_%Y%m%d_%H%M%S", &local);
+    std::strftime(name, sizeof(name), "zenny_recording_%Y%m%d_%H%M%S", &local);
     const char *extension = format == RecordingFormat::Gif ? ".gif" : ".mp4";
     std::filesystem::path path = directory / (std::string(name) + extension);
     int suffix = 1;

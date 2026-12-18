@@ -284,7 +284,7 @@ defaultRecordingPath(RecordingFormat format)
     GetLocalTime(&time);
     char name[80]{};
     std::snprintf(name, sizeof(name),
-                  "recording_%04u%02u%02u_%02u%02u%02u_%03u", time.wYear,
+                  "zenny_recording_%04u%02u%02u_%02u%02u%02u_%03u", time.wYear,
                   time.wMonth, time.wDay, time.wHour, time.wMinute,
                   time.wSecond, time.wMilliseconds);
     const char *extension = format == RecordingFormat::Gif ? ".gif" : ".mp4";

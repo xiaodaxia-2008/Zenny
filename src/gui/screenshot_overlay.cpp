@@ -2390,12 +2390,16 @@ private:
             setStatus(tr("没有可保存的区域", "No selection to save"), true);
             return;
         }
-        auto saved = core::saveScreenshotPng(image);
+        auto saved = core::saveScreenshotPngWithDialog(
+            image, isChinese() ? "保存截图" : "Save Screenshot");
         if (!saved) {
             setStatus(tr("保存失败：", "Save failed: ") + saved.error(), true);
             return;
         }
-        std::string path = pathToUtf8(*saved);
+        if (!saved->has_value()) {
+            return;
+        }
+        std::string path = pathToUtf8(**saved);
         if (request.notify) {
             request.notify(
                 (isChinese() ? "截图已保存：" : "Screenshot saved: ") + path,
@@ -2830,7 +2834,10 @@ private:
                                   : "Long screenshot copied to clipboard";
         }
         else if (save) {
-            auto saved = core::saveScreenshotPng(image);
+            longDialogOpen = true;
+            auto saved = core::saveScreenshotPngWithDialog(
+                image, isChinese() ? "保存长截图" : "Save Long Screenshot");
+            longDialogOpen = false;
             if (!saved) {
                 longError = tr("保存失败：", "Save failed: ") + saved.error();
                 if (longBarWindow != R_INVALID_ID) {
@@ -2838,9 +2845,12 @@ private:
                 }
                 return;
             }
+            if (!saved->has_value()) {
+                return;
+            }
             message =
                 (isChinese() ? "长截图已保存：" : "Long screenshot saved: ") +
-                pathToUtf8(*saved);
+                pathToUtf8(**saved);
         }
         auto notify = request.notify;
         auto finished = std::move(request.onFinished);
@@ -2873,7 +2883,8 @@ private:
 
     void captureLongShotFrame()
     {
-        if (!longShotActive || longRegion.width <= 0 || longRegion.height <= 0)
+        if (!longShotActive || longDialogOpen || longRegion.width <= 0 ||
+            longRegion.height <= 0)
         {
             return;
         }
@@ -4087,6 +4098,7 @@ private:
     bool autoClickCandidate = false;
 
     bool longShotActive = false;
+    bool longDialogOpen = false;
     core::ScrollStitcher longStitcher;
     core::ScreenRect longRegion;
     Rid longBorderWindow = R_INVALID_ID;

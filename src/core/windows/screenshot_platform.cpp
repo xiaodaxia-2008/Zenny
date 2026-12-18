@@ -13,10 +13,12 @@
 #define NOMINMAX
 #endif
 #include <shlobj.h>
+#include <shobjidl.h>
 #include <string>
 #include <type_traits>
 #include <vector>
 #include <windows.h>
+#include <wrl/client.h>
 
 namespace zenny::core
 {
@@ -101,6 +103,35 @@ std::filesystem::path screenshotDirectory()
         CoTaskMemFree(pictures);
     }
     return appDataDir() / "screenshots";
+}
+
+std::string screenshotBaseName()
+{
+    SYSTEMTIME time{};
+    GetLocalTime(&time);
+    char name[80]{};
+    std::snprintf(name, sizeof(name),
+                  "zenny_screenshot_%04u%02u%02u_%02u%02u%02u_%03u", time.wYear,
+                  time.wMonth, time.wDay, time.wHour, time.wMinute,
+                  time.wSecond, time.wMilliseconds);
+    return name;
+}
+
+std::expected<void, std::string>
+writePngFile(const std::filesystem::path &path,
+             const std::vector<std::uint8_t> &png)
+{
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output) {
+        return std::unexpected("cannot open screenshot file for writing");
+    }
+    output.write(reinterpret_cast<const char *>(png.data()),
+                 static_cast<std::streamsize>(png.size()));
+    output.close();
+    if (!output) {
+        return std::unexpected("cannot write screenshot file");
+    }
+    return {};
 }
 } // namespace
 
@@ -393,30 +424,115 @@ saveScreenshotPng(const CapturedImage &image)
         return std::unexpected("cannot create screenshot directory: " +
                                ec.message());
     }
-    SYSTEMTIME time{};
-    GetLocalTime(&time);
-    char name[64]{};
-    std::snprintf(name, sizeof(name),
-                  "screenshot_%04u%02u%02u_%02u%02u%02u_%03u", time.wYear,
-                  time.wMonth, time.wDay, time.wHour, time.wMinute,
-                  time.wSecond, time.wMilliseconds);
-    std::filesystem::path path = directory / (std::string(name) + ".png");
+    const std::string baseName = screenshotBaseName();
+    std::filesystem::path path = directory / (baseName + ".png");
     int suffix = 1;
     while (std::filesystem::exists(path, ec)) {
-        path = directory /
-               (std::string(name) + "_" + std::to_string(suffix++) + ".png");
+        path = directory / (baseName + "_" + std::to_string(suffix++) + ".png");
     }
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    if (!output) {
-        return std::unexpected("cannot open screenshot file for writing");
-    }
-    output.write(reinterpret_cast<const char *>(png->data()),
-                 static_cast<std::streamsize>(png->size()));
-    output.close();
-    if (!output) {
-        return std::unexpected("cannot write screenshot file");
+    if (auto written = writePngFile(path, *png); !written) {
+        return std::unexpected(written.error());
     }
     return path;
+}
+
+std::expected<std::optional<std::filesystem::path>, std::string>
+saveScreenshotPngWithDialog(const CapturedImage &image,
+                            std::string_view dialogTitle)
+{
+    const HRESULT initResult = CoInitializeEx(
+        nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const bool shouldUninitialize = SUCCEEDED(initResult);
+
+    struct ComGuard
+    {
+        bool active = false;
+
+        ~ComGuard()
+        {
+            if (active) {
+                CoUninitialize();
+            }
+        }
+    } comGuard{shouldUninitialize};
+
+    Microsoft::WRL::ComPtr<IFileSaveDialog> dialog;
+    HRESULT hr = CoCreateInstance(CLSID_FileSaveDialog, nullptr,
+                                  CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
+    if (FAILED(hr) || !dialog) {
+        return std::unexpected("cannot create save dialog");
+    }
+    DWORD options = 0;
+    if (SUCCEEDED(dialog->GetOptions(&options))) {
+        dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST |
+                           FOS_OVERWRITEPROMPT | FOS_NOCHANGEDIR);
+    }
+    if (!dialogTitle.empty()) {
+        dialog->SetTitle(utf8ToWide(dialogTitle).c_str());
+    }
+    const auto directory = screenshotDirectory();
+    std::error_code ec;
+    std::filesystem::create_directories(directory, ec);
+    if (!ec) {
+        Microsoft::WRL::ComPtr<IShellItem> folder;
+        if (SUCCEEDED(SHCreateItemFromParsingName(directory.c_str(), nullptr,
+                                                  IID_PPV_ARGS(&folder))) &&
+            folder)
+        {
+            dialog->SetFolder(folder.Get());
+        }
+    }
+    const std::wstring suggested = utf8ToWide(screenshotBaseName() + ".png");
+    dialog->SetFileName(suggested.c_str());
+    dialog->SetDefaultExtension(L"png");
+    const COMDLG_FILTERSPEC fileTypes[] = {
+        {L"PNG (*.png)", L"*.png"},
+        {L"All Files (*.*)", L"*.*"},
+    };
+    dialog->SetFileTypes(2, fileTypes);
+    dialog->SetFileTypeIndex(1);
+
+    HWND owner = GetActiveWindow();
+    if (!owner) {
+        const HWND foreground = GetForegroundWindow();
+        DWORD processId = 0;
+        if (foreground) {
+            GetWindowThreadProcessId(foreground, &processId);
+        }
+        if (processId == GetCurrentProcessId()) {
+            owner = foreground;
+        }
+    }
+    hr = dialog->Show(owner);
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+        return std::optional<std::filesystem::path>{};
+    }
+    if (FAILED(hr)) {
+        return std::unexpected("save dialog failed");
+    }
+    Microsoft::WRL::ComPtr<IShellItem> result;
+    hr = dialog->GetResult(&result);
+    if (FAILED(hr) || !result) {
+        return std::unexpected("save dialog returned no file");
+    }
+    PWSTR pathText = nullptr;
+    hr = result->GetDisplayName(SIGDN_FILESYSPATH, &pathText);
+    if (FAILED(hr) || !pathText) {
+        return std::unexpected("save dialog returned no path");
+    }
+    std::filesystem::path path(pathText);
+    CoTaskMemFree(pathText);
+    if (path.extension().empty()) {
+        path += ".png";
+    }
+    auto png = encodePng(image);
+    if (!png) {
+        return std::unexpected(png.error());
+    }
+    if (auto written = writePngFile(path, *png); !written) {
+        return std::unexpected(written.error());
+    }
+    return std::optional<std::filesystem::path>{std::move(path)};
 }
 
 bool escapeKeyDown()

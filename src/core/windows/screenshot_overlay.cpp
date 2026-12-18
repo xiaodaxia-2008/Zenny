@@ -2258,14 +2258,18 @@ private:
             setStatus(tr(L"没有可保存的区域", L"No selection to save"), true);
             return;
         }
-        auto saved = saveScreenshotPng(image);
+        auto saved = saveScreenshotPngWithDialog(
+            image, isChinese() ? "保存截图" : "Save Screenshot");
         if (!saved) {
             setStatus(tr(L"保存失败：", L"Save failed: ") +
                           utf8ToWide(saved.error()),
                       true);
             return;
         }
-        std::string path = wideToUtf8(saved->wstring());
+        if (!saved->has_value()) {
+            return;
+        }
+        std::string path = wideToUtf8((*saved)->wstring());
         if (m_request.notify) {
             m_request.notify(
                 (isChinese() ? "截图已保存：" : "Screenshot saved: ") + path,

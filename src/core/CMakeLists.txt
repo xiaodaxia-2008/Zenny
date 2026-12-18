@@ -83,6 +83,7 @@ add_library(zenny_core STATIC
     screen_recorder.cpp
     scroll_stitcher.cpp
     screenshot.cpp
+    overlay_fallback.cpp
     http_client.cpp
     http_request_parser.cpp
     service_runtime.cpp
@@ -170,9 +171,7 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/input_tracker.cpp
         ${ZENNY_CORE_PLATFORM}/subtitle_rasterizer.cpp
         ${ZENNY_CORE_PLATFORM}/screen_snap.cpp
-        ${ZENNY_CORE_PLATFORM}/screenshot_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/video_encoder.cpp
-        ${ZENNY_CORE_PLATFORM}/recording_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/tls_roots.cpp)
 endif()
 

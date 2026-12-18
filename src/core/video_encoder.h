@@ -21,6 +21,8 @@ struct RecordingConfig
     int width = 0;
     int height = 0;
     int fps = 15;
+    // Target average video bitrate in kilobits per second; 0 = automatic.
+    int bitrateKbps = 0;
 };
 
 struct RecordedFrame

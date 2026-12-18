@@ -1041,17 +1041,15 @@ int zenny::core::runService(const ServiceOptions &options,
         std::optional<std::string> activeScreenshotShortcut;
         std::atomic_bool screenshotActive{false};
         auto screenshotOverlay =
-            options.noHotkey
-                ? nullptr
-                : (options.createScreenshotOverlay
-                       ? options.createScreenshotOverlay()
-                       : zenny::core::createScreenshotOverlay());
+            options.noHotkey ? nullptr
+                             : (options.createScreenshotOverlay
+                                    ? options.createScreenshotOverlay()
+                                    : zenny::core::createScreenshotOverlay());
         auto recordingOverlay =
-            options.noHotkey
-                ? nullptr
-                : (options.createRecordingOverlay
-                       ? options.createRecordingOverlay()
-                       : zenny::core::createRecordingOverlay());
+            options.noHotkey ? nullptr
+                             : (options.createRecordingOverlay
+                                    ? options.createRecordingOverlay()
+                                    : zenny::core::createRecordingOverlay());
         std::shared_ptr<zenny::core::ScreenRecorder> screenRecorder;
         std::mutex screenRecordingMutex;
         std::atomic_bool recordingActive{false};
@@ -1082,6 +1080,28 @@ int zenny::core::runService(const ServiceOptions &options,
                 return;
             }
             auto recorder = std::make_shared<zenny::core::ScreenRecorder>();
+            const auto recordingSettings =
+                store.document().value("settings", nlohmann::json::object());
+            const std::string resolution = recordingSettings.value(
+                "recordingResolution", std::string("1080p"));
+            int maxLongEdge = 0;
+            if (resolution == "1080p") {
+                maxLongEdge = 1920;
+            }
+            else if (resolution == "720p") {
+                maxLongEdge = 1280;
+            }
+            else if (resolution == "480p") {
+                maxLongEdge = 854;
+            }
+            const int fps =
+                std::clamp(recordingSettings.value("recordingFps", 15), 5, 60);
+            const int bitrateKbps = std::clamp(
+                recordingSettings.value("recordingBitrateKbps", 2000), 0,
+                50000);
+            spdlog::info(
+                "[recording] Settings: maxLongEdge={} fps={} bitrate={}kbps",
+                maxLongEdge, fps, bitrateKbps);
             zenny::core::ScreenRecordingSpec spec;
             spec.format = format;
             spec.outputPath = *path;
@@ -1089,7 +1109,9 @@ int zenny::core::runService(const ServiceOptions &options,
             spec.y = y;
             spec.width = std::max(2, width & ~1);
             spec.height = std::max(2, height & ~1);
-            spec.fps = format == zenny::core::RecordingFormat::Gif ? 12 : 25;
+            spec.fps = fps;
+            spec.maxLongEdge = maxLongEdge;
+            spec.bitrateKbps = bitrateKbps;
             {
                 std::lock_guard lock(screenRecordingMutex);
                 screenRecorder = recorder;
@@ -1370,6 +1392,14 @@ int zenny::core::runService(const ServiceOptions &options,
                         zenny::core::ScreenshotRequest request;
                         request.desktop = std::move(*desktop);
                         request.chinese = isZhOverlay();
+                        const auto screenshotSettings = store.document().value(
+                            "settings", nlohmann::json::object());
+                        request.saveFormat =
+                            screenshotSettings.value("screenshotFormat",
+                                                     std::string("webp")) ==
+                                    "png"
+                                ? zenny::core::ScreenshotFormat::Png
+                                : zenny::core::ScreenshotFormat::WebP;
                         request.recognizePng =
                             [&](const std::vector<std::uint8_t> &png)
                             -> zenny::core::ScreenshotOcrResult {

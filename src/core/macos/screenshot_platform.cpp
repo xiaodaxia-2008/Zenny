@@ -40,7 +40,8 @@ saveScreenshotPng(const CapturedImage &)
 }
 
 std::expected<std::optional<std::filesystem::path>, std::string>
-saveScreenshotPngWithDialog(const CapturedImage &, std::string_view)
+saveScreenshotWithDialog(const CapturedImage &, ScreenshotFormat,
+                         std::string_view)
 {
     return std::unexpected("screenshot saving is not supported on macOS");
 }

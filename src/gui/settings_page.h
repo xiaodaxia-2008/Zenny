@@ -42,6 +42,7 @@ private:
     void buildUi();
     void populateModeCombo();
     void populateLanguageCombo();
+    void populateCaptureCombos();
     void populateTtsProviderCombo();
     void populateEdgeVoiceCombo();
     void updateModelInstallStatus();
@@ -155,5 +156,11 @@ private:
     Rid m_restoreClipboardCheck = R_INVALID_ID;
     Rid m_ocrEnglishOnlyCheck = R_INVALID_ID;
     Rid m_startMinimizedCheck = R_INVALID_ID;
+
+    // Capture & recording
+    Rid m_screenshotFormatCombo = R_INVALID_ID;
+    Rid m_recordingResolutionCombo = R_INVALID_ID;
+    Rid m_recordingFpsCombo = R_INVALID_ID;
+    Rid m_recordingBitrateCombo = R_INVALID_ID;
 };
 } // namespace zenny::gui

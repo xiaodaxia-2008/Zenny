@@ -3,6 +3,7 @@
 #include "../app_data_dir.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -17,6 +18,7 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+#include <webp/encode.h>
 #include <windows.h>
 #include <wrl/client.h>
 
@@ -118,20 +120,48 @@ std::string screenshotBaseName()
 }
 
 std::expected<void, std::string>
-writePngFile(const std::filesystem::path &path,
-             const std::vector<std::uint8_t> &png)
+writeImageFile(const std::filesystem::path &path,
+               const std::vector<std::uint8_t> &bytes)
 {
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output) {
         return std::unexpected("cannot open screenshot file for writing");
     }
-    output.write(reinterpret_cast<const char *>(png.data()),
-                 static_cast<std::streamsize>(png.size()));
+    output.write(reinterpret_cast<const char *>(bytes.data()),
+                 static_cast<std::streamsize>(bytes.size()));
     output.close();
     if (!output) {
         return std::unexpected("cannot write screenshot file");
     }
     return {};
+}
+
+std::expected<std::vector<std::uint8_t>, std::string>
+encodeScreenshotImage(const CapturedImage &image, ScreenshotFormat format)
+{
+    if (format == ScreenshotFormat::Png) {
+        return encodePng(image);
+    }
+    if (image.empty() || image.stride < image.width * 4 ||
+        image.pixels.size() <
+            static_cast<std::size_t>(image.stride) * image.height)
+    {
+        return std::unexpected("invalid image buffer");
+    }
+    std::uint8_t *output = nullptr;
+    constexpr float kWebpQuality = 80.0f;
+    const std::size_t size =
+        WebPEncodeBGRA(image.pixels.data(), image.width, image.height,
+                       image.stride, kWebpQuality, &output);
+    if (size == 0 || !output) {
+        if (output) {
+            WebPFree(output);
+        }
+        return std::unexpected("WebP encoding failed");
+    }
+    std::vector<std::uint8_t> bytes(output, output + size);
+    WebPFree(output);
+    return bytes;
 }
 } // namespace
 
@@ -430,15 +460,15 @@ saveScreenshotPng(const CapturedImage &image)
     while (std::filesystem::exists(path, ec)) {
         path = directory / (baseName + "_" + std::to_string(suffix++) + ".png");
     }
-    if (auto written = writePngFile(path, *png); !written) {
+    if (auto written = writeImageFile(path, *png); !written) {
         return std::unexpected(written.error());
     }
     return path;
 }
 
 std::expected<std::optional<std::filesystem::path>, std::string>
-saveScreenshotPngWithDialog(const CapturedImage &image,
-                            std::string_view dialogTitle)
+saveScreenshotWithDialog(const CapturedImage &image, ScreenshotFormat format,
+                         std::string_view dialogTitle)
 {
     const HRESULT initResult = CoInitializeEx(
         nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -482,12 +512,18 @@ saveScreenshotPngWithDialog(const CapturedImage &image,
             dialog->SetFolder(folder.Get());
         }
     }
-    const std::wstring suggested = utf8ToWide(screenshotBaseName() + ".png");
+    const bool preferPng = format == ScreenshotFormat::Png;
+    const std::wstring preferredExtension = preferPng ? L"png" : L"webp";
+    const std::string preferredExtensionUtf8 = preferPng ? ".png" : ".webp";
+    const std::wstring suggested =
+        utf8ToWide(screenshotBaseName() + preferredExtensionUtf8);
     dialog->SetFileName(suggested.c_str());
-    dialog->SetDefaultExtension(L"png");
+    dialog->SetDefaultExtension(preferredExtension.c_str());
+    const COMDLG_FILTERSPEC pngType{L"PNG (*.png)", L"*.png"};
+    const COMDLG_FILTERSPEC webpType{L"WebP (*.webp)", L"*.webp"};
     const COMDLG_FILTERSPEC fileTypes[] = {
-        {L"PNG (*.png)", L"*.png"},
-        {L"All Files (*.*)", L"*.*"},
+        preferPng ? pngType : webpType,
+        preferPng ? webpType : pngType,
     };
     dialog->SetFileTypes(2, fileTypes);
     dialog->SetFileTypeIndex(1);
@@ -522,14 +558,26 @@ saveScreenshotPngWithDialog(const CapturedImage &image,
     }
     std::filesystem::path path(pathText);
     CoTaskMemFree(pathText);
-    if (path.extension().empty()) {
-        path += ".png";
+    std::string extension = path.extension().string();
+    std::transform(
+        extension.begin(), extension.end(), extension.begin(),
+        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    ScreenshotFormat actualFormat = format;
+    if (extension == ".png") {
+        actualFormat = ScreenshotFormat::Png;
     }
-    auto png = encodePng(image);
-    if (!png) {
-        return std::unexpected(png.error());
+    else if (extension == ".webp") {
+        actualFormat = ScreenshotFormat::WebP;
     }
-    if (auto written = writePngFile(path, *png); !written) {
+    else {
+        path.replace_extension(preferPng ? ".png" : ".webp");
+        actualFormat = format;
+    }
+    auto encoded = encodeScreenshotImage(image, actualFormat);
+    if (!encoded) {
+        return std::unexpected(encoded.error());
+    }
+    if (auto written = writeImageFile(path, *encoded); !written) {
         return std::unexpected(written.error());
     }
     return std::optional<std::filesystem::path>{std::move(path)};

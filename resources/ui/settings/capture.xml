@@ -1,0 +1,30 @@
+<VBox Spacing="8" Slot.Padding="0,0,0,0">
+  <Widget Name="SettingRow" Label="">
+    <HBox Spacing="12">
+      <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
+      <Children/>
+    </HBox>
+  </Widget>
+
+  <Border Name="captureCard" Padding="18,16,18,16" CornerRadius="10">
+    <VBox Spacing="10">
+      <Label Text="@settings.capture.section" TextSize="15"/>
+      <Separator/>
+      <SettingRow Label="@settings.capture.screenshot_format">
+        <ComboBox Name="screenshotFormatCombo" Slot.Fill="1"/>
+      </SettingRow>
+      <Separator/>
+      <Label Text="@settings.capture.codec_note" TextSize="12" Wrap="true"/>
+      <SettingRow Label="@settings.capture.recording_resolution">
+        <ComboBox Name="recordingResolutionCombo" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.capture.recording_fps">
+        <ComboBox Name="recordingFpsCombo" Slot.Fill="1"/>
+      </SettingRow>
+      <SettingRow Label="@settings.capture.recording_bitrate">
+        <ComboBox Name="recordingBitrateCombo" Slot.Fill="1"/>
+      </SettingRow>
+      <Label Text="@settings.capture.hint" TextSize="12" Wrap="true"/>
+    </VBox>
+  </Border>
+</VBox>

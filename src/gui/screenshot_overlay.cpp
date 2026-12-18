@@ -1586,10 +1586,11 @@ private:
             };
 
             constexpr std::array<RecordDef, 2> recordDefs{{
+                {core::RecordingFormat::Mp4, "录制 MP4 (H.264)",
+                 "Record MP4 (H.264)"},
                 {core::RecordingFormat::Gif, "录制 GIF", "Record GIF"},
-                {core::RecordingFormat::Mp4, "录制 MP4", "Record MP4"},
             }};
-            constexpr float recordWidth = 156.0f;
+            constexpr float recordWidth = 184.0f;
             constexpr float recordItemHeight = 32.0f;
             constexpr float recordGap = 4.0f;
             constexpr float recordPadding = 8.0f;
@@ -2390,8 +2391,9 @@ private:
             setStatus(tr("没有可保存的区域", "No selection to save"), true);
             return;
         }
-        auto saved = core::saveScreenshotPngWithDialog(
-            image, isChinese() ? "保存截图" : "Save Screenshot");
+        auto saved = core::saveScreenshotWithDialog(
+            image, request.saveFormat,
+            isChinese() ? "保存截图" : "Save Screenshot");
         if (!saved) {
             setStatus(tr("保存失败：", "Save failed: ") + saved.error(), true);
             return;
@@ -2835,8 +2837,9 @@ private:
         }
         else if (save) {
             longDialogOpen = true;
-            auto saved = core::saveScreenshotPngWithDialog(
-                image, isChinese() ? "保存长截图" : "Save Long Screenshot");
+            auto saved = core::saveScreenshotWithDialog(
+                image, request.saveFormat,
+                isChinese() ? "保存长截图" : "Save Long Screenshot");
             longDialogOpen = false;
             if (!saved) {
                 longError = tr("保存失败：", "Save failed: ") + saved.error();

@@ -36,6 +36,10 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("triggerHotkey", settings.triggerHotkey);
     assign("revisionHotkey", settings.revisionHotkey);
     assign("screenshotHotkey", settings.screenshotHotkey);
+    assign("screenshotFormat", settings.screenshotFormat);
+    assign("recordingResolution", settings.recordingResolution);
+    assign("recordingFps", settings.recordingFps);
+    assign("recordingBitrateKbps", settings.recordingBitrateKbps);
     assign("voiceControlKeywordsEnabled", settings.voiceControlKeywordsEnabled);
     assign("voiceStopAsrKeyword", settings.voiceStopAsrKeyword);
     assign("voiceStopLlmKeyword", settings.voiceStopLlmKeyword);
@@ -173,6 +177,30 @@ validateConfigPatch(const nlohmann::json &patch)
             {
                 return fail("ttsEdgeVoice must be a non-empty single-line "
                             "string of at most 128 bytes");
+            }
+        }
+        else if (key == "screenshotFormat") {
+            if (!value.is_string() || (value != "webp" && value != "png")) {
+                return fail("screenshotFormat must be webp or png");
+            }
+        }
+        else if (key == "recordingResolution") {
+            if (!value.is_string() || (value != "source" && value != "1080p" &&
+                                       value != "720p" && value != "480p"))
+            {
+                return fail("recordingResolution must be source, 1080p, "
+                            "720p, or 480p");
+            }
+        }
+        else if (key == "recordingFps") {
+            if (!value.is_number_integer() || value < 5 || value > 60) {
+                return fail("recordingFps must be an integer between 5 and 60");
+            }
+        }
+        else if (key == "recordingBitrateKbps") {
+            if (!value.is_number_integer() || value < 0 || value > 50000) {
+                return fail("recordingBitrateKbps must be an integer between "
+                            "0 and 50000");
             }
         }
         else if (key == "wakeWordLanguage") {

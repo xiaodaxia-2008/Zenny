@@ -67,6 +67,12 @@ struct ScreenMetrics
 
 // Bounds of the virtual desktop in physical pixels.
 ScreenRect virtualScreenBounds();
+
+enum class ScreenshotFormat
+{
+    WebP,
+    Png,
+};
 // Work area and scale of the monitor under the pointer.
 ScreenMetrics cursorMonitorMetrics();
 // True when the Escape key is currently held or was pressed since the
@@ -88,10 +94,10 @@ std::expected<std::filesystem::path, std::string>
 saveScreenshotPng(const CapturedImage &image);
 
 // Shows a native Save As dialog defaulting to the screenshot folder, then
-// writes the image as PNG. Returns std::nullopt when the user cancels.
+// writes the image as WebP or PNG. Returns std::nullopt when the user cancels.
 std::expected<std::optional<std::filesystem::path>, std::string>
-saveScreenshotPngWithDialog(const CapturedImage &image,
-                            std::string_view dialogTitle);
+saveScreenshotWithDialog(const CapturedImage &image, ScreenshotFormat format,
+                         std::string_view dialogTitle);
 
 CapturedImage cropImage(const CapturedImage &source, int x, int y, int width,
                         int height);
@@ -103,6 +109,7 @@ struct ScreenshotRequest
 {
     CapturedImage desktop;
     bool chinese = true;
+    ScreenshotFormat saveFormat = ScreenshotFormat::WebP;
     // Runs on a worker thread; recognizes text from the selected area PNG.
     std::function<ScreenshotOcrResult(const std::vector<std::uint8_t> &)>
         recognizePng;

@@ -5,6 +5,7 @@ nav.history,历史,History
 nav.log,日志,Logs
 nav.settings,设置,Settings
 nav.settings.general,常规与外观,General & Theme
+nav.settings.capture,截图与录屏,Capture & Recording
 nav.settings.hotkeys,模式与热键,Mode & Hotkeys
 nav.settings.keywords,控制与唤醒,Keywords & Wake
 nav.settings.speech,语音与热词,Speech & Hotwords
@@ -150,6 +151,25 @@ settings.overlay.paste_delay,粘贴前延迟 (ms),Paste Delay (ms)
 settings.overlay.paste_delay_invalid,粘贴延迟必须是 0 到 5000 之间的整数,Paste delay must be an integer between 0 and 5000
 settings.overlay.copy_clipboard,识别结果同时复制到剪贴板,Copy recognition result to clipboard
 settings.overlay.start_minimized,启动时最小化到系统托盘,Start minimized to system tray
+
+settings.capture.section,截图与录屏,Capture & Recording
+settings.capture.screenshot_format,截图保存格式,Screenshot Format
+settings.capture.format_webp,WebP（有损，体积小）,WebP (Lossy, smaller)
+settings.capture.format_png,PNG（无损，文字更清晰）,PNG (Lossless, sharper)
+settings.capture.recording_resolution,录屏分辨率,Recording Resolution
+settings.capture.res_source,原始分辨率,Original
+settings.capture.res_1080p,1080P（长边 1920）,1080P (long edge 1920)
+settings.capture.res_720p,720P（长边 1280）,720P (long edge 1280)
+settings.capture.res_480p,480P（长边 854）,480P (long edge 854)
+settings.capture.recording_fps,录屏帧率 (FPS),Recording Frame Rate (FPS)
+settings.capture.recording_bitrate,录屏码率 (MP4),Recording Bitrate (MP4)
+settings.capture.bitrate_auto,自动,Auto
+settings.capture.bitrate_1m,1 Mbps（高压缩）,1 Mbps (High compression)
+settings.capture.bitrate_2m,2 Mbps（推荐）,2 Mbps (Recommended)
+settings.capture.bitrate_4m,4 Mbps（较高画质）,4 Mbps (Higher quality)
+settings.capture.bitrate_8m,8 Mbps（高画质）,8 Mbps (High quality)
+settings.capture.codec_note,录屏使用 MP4 (H.264) 编码；GIF 不支持码率设置。,Recordings use MP4 (H.264); GIF ignores the bitrate setting.
+settings.capture.hint,提示：修改后点击右上角“保存”生效。截图默认 WebP 有损，保存时仍可在对话框中另选 PNG。,Tip: Click Save at the top right to apply. Screenshots default to lossy WebP; PNG can still be chosen in the Save dialog.
 
 settings.about.section,关于,About
 settings.about.name,软件名称,Application

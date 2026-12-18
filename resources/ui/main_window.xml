@@ -38,6 +38,9 @@
             <Button Name="navSettingsGeneral" Style="Flat" OnClicked="nav.settings.general">
               <Label Text="@nav.settings.general" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
             </Button>
+            <Button Name="navSettingsCapture" Style="Flat" OnClicked="nav.settings.capture">
+              <Label Text="@nav.settings.capture" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </Button>
             <Button Name="navSettingsHotkeys" Style="Flat" OnClicked="nav.settings.hotkeys">
               <Label Text="@nav.settings.hotkeys" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
             </Button>

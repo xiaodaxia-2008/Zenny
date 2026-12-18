@@ -22,6 +22,10 @@ struct ScreenRecordingSpec
     int width = 0;
     int height = 0;
     int fps = 15;
+    // Cap the longer output edge (0 = keep the source resolution).
+    int maxLongEdge = 0;
+    // Target video bitrate in kbps; 0 = automatic.
+    int bitrateKbps = 0;
 };
 
 using ScreenRecordingFinished =

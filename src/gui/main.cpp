@@ -114,7 +114,7 @@ struct NavState
     Rid settingsButton = R_INVALID_ID;
     Rid settingsArrow = R_INVALID_ID;
     Rid settingsSubNav = R_INVALID_ID;
-    std::array<Rid, 7> settingsSubButtons{};
+    std::array<Rid, 8> settingsSubButtons{};
     int currentPage = 0;
     int activeSettingsCategory = 0;
     bool settingsExpanded = false;
@@ -317,6 +317,7 @@ int main()
     nav.settingsSubNav = Rwidget_find(window, "settingsSubNav");
     nav.settingsSubButtons = {
         Rwidget_find(window, "navSettingsGeneral"),
+        Rwidget_find(window, "navSettingsCapture"),
         Rwidget_find(window, "navSettingsHotkeys"),
         Rwidget_find(window, "navSettingsKeywords"),
         Rwidget_find(window, "navSettingsSpeech"),
@@ -401,10 +402,10 @@ int main()
         &nav);
     Raction_bind(
         "app.quit", [](Rid, const char *, void *) { Rquit(0); }, nullptr);
-    static constexpr std::array<const char *, 7> kSettingsNavActions = {
-        "nav.settings.general", "nav.settings.hotkeys", "nav.settings.keywords",
-        "nav.settings.speech",  "nav.settings.llm",     "nav.settings.regex",
-        "nav.settings.about",
+    static constexpr std::array<const char *, 8> kSettingsNavActions = {
+        "nav.settings.general",  "nav.settings.capture", "nav.settings.hotkeys",
+        "nav.settings.keywords", "nav.settings.speech",  "nav.settings.llm",
+        "nav.settings.regex",    "nav.settings.about",
     };
     for (int i = 0; i < static_cast<int>(kSettingsNavActions.size()); ++i) {
         Raction_bind(

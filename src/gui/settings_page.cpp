@@ -50,6 +50,41 @@ constexpr std::array<const char *, 2> kTtsProviderLabelKeys = {
     "settings.speech.tts_melo",
 };
 
+constexpr std::array<const char *, 2> kScreenshotFormatIds = {
+    "webp",
+    "png",
+};
+
+constexpr std::array<const char *, 2> kScreenshotFormatLabelKeys = {
+    "settings.capture.format_webp",
+    "settings.capture.format_png",
+};
+
+constexpr std::array<const char *, 4> kRecordingResolutionIds = {
+    "source",
+    "1080p",
+    "720p",
+    "480p",
+};
+
+constexpr std::array<const char *, 4> kRecordingResolutionLabelKeys = {
+    "settings.capture.res_source",
+    "settings.capture.res_1080p",
+    "settings.capture.res_720p",
+    "settings.capture.res_480p",
+};
+
+constexpr std::array<int, 4> kRecordingFpsValues = {10, 15, 24, 30};
+
+constexpr std::array<int, 5> kRecordingBitrateValues = {0, 1000, 2000, 4000,
+                                                        8000};
+
+constexpr std::array<const char *, 5> kRecordingBitrateLabelKeys = {
+    "settings.capture.bitrate_auto", "settings.capture.bitrate_1m",
+    "settings.capture.bitrate_2m",   "settings.capture.bitrate_4m",
+    "settings.capture.bitrate_8m",
+};
+
 constexpr std::array<const char *, 13> kEdgeVoices = {
     "zh-CN-XiaoxiaoNeural",
     "zh-CN-YunxiNeural",
@@ -235,11 +270,11 @@ void SettingsPage::buildUi()
     m_mutedLabels.push_back(m_statusLabel);
     m_switcher = Rwidget_find(m_root, "settingsSwitcher");
     if (m_switcher != R_INVALID_ID) {
-        static constexpr std::array<const char *, 7> kSubPages = {
-            "ui/settings/general.xml",  "ui/settings/hotkeys.xml",
-            "ui/settings/keywords.xml", "ui/settings/speech.xml",
-            "ui/settings/llm.xml",      "ui/settings/regex.xml",
-            "ui/settings/about.xml",
+        static constexpr std::array<const char *, 8> kSubPages = {
+            "ui/settings/general.xml", "ui/settings/capture.xml",
+            "ui/settings/hotkeys.xml", "ui/settings/keywords.xml",
+            "ui/settings/speech.xml",  "ui/settings/llm.xml",
+            "ui/settings/regex.xml",   "ui/settings/about.xml",
         };
         for (const char *subPath : kSubPages) {
             Rid page = loadXmlWidget(subPath);
@@ -251,8 +286,9 @@ void SettingsPage::buildUi()
     }
 
     for (const char *cardName :
-         {"settingsHeaderBorder", "themeCard", "modeCard", "keywordsCard",
-          "regexCard", "llmCard", "speechCard", "overlayCard", "aboutCard"})
+         {"settingsHeaderBorder", "themeCard", "modeCard", "captureCard",
+          "keywordsCard", "regexCard", "llmCard", "speechCard", "overlayCard",
+          "aboutCard"})
     {
         if (Rid card = Rwidget_find(m_root, cardName); card != R_INVALID_ID) {
             m_sectionCards.push_back(card);
@@ -359,6 +395,13 @@ void SettingsPage::buildUi()
     m_restoreClipboardCheck = Rwidget_find(m_root, "restoreClipboardCheck");
     m_ocrEnglishOnlyCheck = Rwidget_find(m_root, "ocrEnglishOnlyCheck");
     m_startMinimizedCheck = Rwidget_find(m_root, "startMinimizedCheck");
+
+    m_screenshotFormatCombo = Rwidget_find(m_root, "screenshotFormatCombo");
+    m_recordingResolutionCombo =
+        Rwidget_find(m_root, "recordingResolutionCombo");
+    m_recordingFpsCombo = Rwidget_find(m_root, "recordingFpsCombo");
+    m_recordingBitrateCombo = Rwidget_find(m_root, "recordingBitrateCombo");
+    populateCaptureCombos();
 
     if (Rid verLabel = Rwidget_find(m_root, "aboutVersionLabel");
         verLabel != R_INVALID_ID)
@@ -662,6 +705,51 @@ void SettingsPage::loadFromStore()
                           settings.value("startMinimized", false) ? R_TRUE
                                                                   : R_FALSE);
 
+    const auto screenshotFormat =
+        settings.value("screenshotFormat", std::string{"webp"});
+    int screenshotFormatIdx = 0;
+    for (int i = 0; i < static_cast<int>(kScreenshotFormatIds.size()); ++i) {
+        if (screenshotFormat == kScreenshotFormatIds[static_cast<size_t>(i)]) {
+            screenshotFormatIdx = i;
+            break;
+        }
+    }
+    Rcombo_box_set_selected(m_screenshotFormatCombo, screenshotFormatIdx);
+
+    const auto recordingResolution =
+        settings.value("recordingResolution", std::string{"1080p"});
+    int recordingResolutionIdx = 1;
+    for (int i = 0; i < static_cast<int>(kRecordingResolutionIds.size()); ++i) {
+        if (recordingResolution ==
+            kRecordingResolutionIds[static_cast<size_t>(i)])
+        {
+            recordingResolutionIdx = i;
+            break;
+        }
+    }
+    Rcombo_box_set_selected(m_recordingResolutionCombo, recordingResolutionIdx);
+
+    const int recordingFps = settings.value("recordingFps", 15);
+    int recordingFpsIdx = 1;
+    for (int i = 0; i < static_cast<int>(kRecordingFpsValues.size()); ++i) {
+        if (recordingFps == kRecordingFpsValues[static_cast<size_t>(i)]) {
+            recordingFpsIdx = i;
+            break;
+        }
+    }
+    Rcombo_box_set_selected(m_recordingFpsCombo, recordingFpsIdx);
+
+    const int recordingBitrate = settings.value("recordingBitrateKbps", 2000);
+    int recordingBitrateIdx = 2;
+    for (int i = 0; i < static_cast<int>(kRecordingBitrateValues.size()); ++i) {
+        if (recordingBitrate == kRecordingBitrateValues[static_cast<size_t>(i)])
+        {
+            recordingBitrateIdx = i;
+            break;
+        }
+    }
+    Rcombo_box_set_selected(m_recordingBitrateCombo, recordingBitrateIdx);
+
     Rlabel_set_text(m_statusLabel, "");
     updateModelInstallStatus();
 }
@@ -766,6 +854,22 @@ void SettingsPage::saveSettings()
         {"screenshotHotkey", Rtext_input_get_text(m_screenshotHotkeyInput)
                                  ? Rtext_input_get_text(m_screenshotHotkeyInput)
                                  : ""},
+        {"screenshotFormat",
+         kScreenshotFormatIds[static_cast<size_t>(
+             std::clamp(Rcombo_box_get_selected(m_screenshotFormatCombo), 0,
+                        static_cast<int>(kScreenshotFormatIds.size()) - 1))]},
+        {"recordingResolution",
+         kRecordingResolutionIds[static_cast<size_t>(std::clamp(
+             Rcombo_box_get_selected(m_recordingResolutionCombo), 0,
+             static_cast<int>(kRecordingResolutionIds.size()) - 1))]},
+        {"recordingFps",
+         kRecordingFpsValues[static_cast<size_t>(
+             std::clamp(Rcombo_box_get_selected(m_recordingFpsCombo), 0,
+                        static_cast<int>(kRecordingFpsValues.size()) - 1))]},
+        {"recordingBitrateKbps",
+         kRecordingBitrateValues[static_cast<size_t>(std::clamp(
+             Rcombo_box_get_selected(m_recordingBitrateCombo), 0,
+             static_cast<int>(kRecordingBitrateValues.size()) - 1))]},
         {"voiceControlKeywordsEnabled",
          Rcheckbox_is_checked(m_keywordsEnabledCheck) == R_TRUE},
         {"voiceStopAsrKeyword",
@@ -1072,8 +1176,34 @@ void SettingsPage::refreshLocale()
 {
     populateModeCombo();
     populateLanguageCombo();
+    populateCaptureCombos();
     populateTtsProviderCombo();
     updateModelInstallStatus();
+}
+
+void SettingsPage::populateCaptureCombos()
+{
+    const auto repopulate = [](Rid combo, const auto &items,
+                               const auto &labelOf) {
+        if (combo == R_INVALID_ID) {
+            return;
+        }
+        const int selected = std::max(0, Rcombo_box_get_selected(combo));
+        Rcombo_box_clear_items(combo);
+        for (const auto &item : items) {
+            const std::string label = labelOf(item);
+            Rcombo_box_add_item(combo, label.c_str());
+        }
+        Rcombo_box_set_selected(combo, selected);
+    };
+    repopulate(m_screenshotFormatCombo, kScreenshotFormatLabelKeys,
+               [](const char *key) { return std::string(Rtr(key)); });
+    repopulate(m_recordingResolutionCombo, kRecordingResolutionLabelKeys,
+               [](const char *key) { return std::string(Rtr(key)); });
+    repopulate(m_recordingFpsCombo, kRecordingFpsValues,
+               [](int value) { return std::to_string(value); });
+    repopulate(m_recordingBitrateCombo, kRecordingBitrateLabelKeys,
+               [](const char *key) { return std::string(Rtr(key)); });
 }
 
 void SettingsPage::populateEdgeVoiceCombo()
@@ -1380,7 +1510,7 @@ void SettingsPage::selectCategory(int categoryIndex)
     if (m_switcher == R_INVALID_ID) {
         return;
     }
-    const int idx = std::clamp(categoryIndex, 0, 6);
+    const int idx = std::clamp(categoryIndex, 0, 7);
     Rswitcher_set_index(m_switcher, idx);
 }
 

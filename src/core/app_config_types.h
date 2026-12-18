@@ -101,6 +101,10 @@ struct AppSettings
     std::string triggerHotkey = "Ctrl+Alt+Space";
     std::string revisionHotkey;
     std::string screenshotHotkey = "Ctrl+Alt+A";
+    std::string screenshotFormat = "webp";
+    std::string recordingResolution = "1080p";
+    int recordingFps = 15;
+    int recordingBitrateKbps = 2000;
     bool voiceControlKeywordsEnabled = true;
     std::string voiceStopAsrKeyword = "结束录音";
     std::string voiceStopLlmKeyword = "结束录音并整理";

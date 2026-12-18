@@ -3,12 +3,56 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <spdlog/spdlog.h>
 #include <utility>
+#include <vector>
 
 namespace zenny::core
 {
+namespace
+{
+void scaleBgra(const std::uint8_t *src, int srcWidth, int srcHeight,
+               int srcStride, std::vector<std::uint8_t> &dst, int dstWidth,
+               int dstHeight)
+{
+    dst.resize(static_cast<std::size_t>(dstWidth) *
+               static_cast<std::size_t>(dstHeight) * 4);
+    const float scaleX = static_cast<float>(srcWidth) / dstWidth;
+    const float scaleY = static_cast<float>(srcHeight) / dstHeight;
+    for (int y = 0; y < dstHeight; ++y) {
+        const float fy = (static_cast<float>(y) + 0.5f) * scaleY - 0.5f;
+        const int rawY0 = static_cast<int>(std::floor(fy));
+        const int y0 = std::clamp(rawY0, 0, srcHeight - 1);
+        const int y1 = std::min(y0 + 1, srcHeight - 1);
+        const float wy = std::clamp(fy - static_cast<float>(rawY0), 0.0f, 1.0f);
+        auto *outRow = dst.data() + static_cast<std::size_t>(y) * dstWidth * 4;
+        const auto *srcRow0 = src + static_cast<std::size_t>(y0) * srcStride;
+        const auto *srcRow1 = src + static_cast<std::size_t>(y1) * srcStride;
+        for (int x = 0; x < dstWidth; ++x) {
+            const float fx = (static_cast<float>(x) + 0.5f) * scaleX - 0.5f;
+            const int rawX0 = static_cast<int>(std::floor(fx));
+            const int x0 = std::clamp(rawX0, 0, srcWidth - 1);
+            const int x1 = std::min(x0 + 1, srcWidth - 1);
+            const float wx =
+                std::clamp(fx - static_cast<float>(rawX0), 0.0f, 1.0f);
+            const auto *p00 = srcRow0 + static_cast<std::size_t>(x0) * 4;
+            const auto *p01 = srcRow0 + static_cast<std::size_t>(x1) * 4;
+            const auto *p10 = srcRow1 + static_cast<std::size_t>(x0) * 4;
+            const auto *p11 = srcRow1 + static_cast<std::size_t>(x1) * 4;
+            auto *out = outRow + static_cast<std::size_t>(x) * 4;
+            for (int c = 0; c < 4; ++c) {
+                const float top = p00[c] * (1.0f - wx) + p01[c] * wx;
+                const float bottom = p10[c] * (1.0f - wx) + p11[c] * wx;
+                out[c] = static_cast<std::uint8_t>(
+                    std::lround(top * (1.0f - wy) + bottom * wy));
+            }
+        }
+    }
+}
+} // namespace
+
 ScreenRecorder::~ScreenRecorder()
 {
     stop();
@@ -63,12 +107,34 @@ void ScreenRecorder::run()
     std::unique_ptr<VideoEncoder> encoder =
         m_spec.format == RecordingFormat::Gif ? createGifEncoder()
                                               : createMp4Encoder();
+    int outputWidth = m_spec.width;
+    int outputHeight = m_spec.height;
+    if (m_spec.maxLongEdge > 0) {
+        const int longEdge = std::max(m_spec.width, m_spec.height);
+        if (longEdge > m_spec.maxLongEdge && longEdge > 0) {
+            const double ratio =
+                static_cast<double>(m_spec.maxLongEdge) / longEdge;
+            if (m_spec.width >= m_spec.height) {
+                outputWidth = m_spec.maxLongEdge;
+                outputHeight = static_cast<int>(
+                    std::lround(static_cast<double>(m_spec.height) * ratio));
+            }
+            else {
+                outputHeight = m_spec.maxLongEdge;
+                outputWidth = static_cast<int>(
+                    std::lround(static_cast<double>(m_spec.width) * ratio));
+            }
+            outputWidth = std::max(2, outputWidth & ~1);
+            outputHeight = std::max(2, outputHeight & ~1);
+        }
+    }
     RecordingConfig config;
     config.format = m_spec.format;
     config.outputPath = m_spec.outputPath;
-    config.width = m_spec.width;
-    config.height = m_spec.height;
+    config.width = outputWidth;
+    config.height = outputHeight;
     config.fps = m_spec.fps;
+    config.bitrateKbps = m_spec.bitrateKbps;
     if (!encoder) {
         error = "video encoder is not available on this platform";
     }
@@ -79,6 +145,9 @@ void ScreenRecorder::run()
         const auto startTime = std::chrono::steady_clock::now();
         const double frameMs = 1000.0 / static_cast<double>(m_spec.fps);
         std::int64_t frameIndex = 0;
+        const bool needsScale =
+            outputWidth != m_spec.width || outputHeight != m_spec.height;
+        std::vector<std::uint8_t> scaled;
         while (!m_stop.load()) {
             auto frame = captureScreenRegion(m_spec.x, m_spec.y, m_spec.width,
                                              m_spec.height);
@@ -88,10 +157,20 @@ void ScreenRecorder::run()
                 break;
             }
             RecordedFrame recorded;
-            recorded.pixels = frame->pixels.data();
-            recorded.width = frame->width;
-            recorded.height = frame->height;
-            recorded.stride = frame->stride;
+            if (needsScale) {
+                scaleBgra(frame->pixels.data(), frame->width, frame->height,
+                          frame->stride, scaled, outputWidth, outputHeight);
+                recorded.pixels = scaled.data();
+                recorded.width = outputWidth;
+                recorded.height = outputHeight;
+                recorded.stride = outputWidth * 4;
+            }
+            else {
+                recorded.pixels = frame->pixels.data();
+                recorded.width = frame->width;
+                recorded.height = frame->height;
+                recorded.stride = frame->stride;
+            }
             recorded.timestampMs =
                 static_cast<std::int64_t>(std::llround(frameIndex * frameMs));
             if (auto written = encoder->writeFrame(recorded); !written) {

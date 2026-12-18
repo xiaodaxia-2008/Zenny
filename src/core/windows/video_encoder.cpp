@@ -112,12 +112,17 @@ public:
         MFSetAttributeRatio(outputType.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
         outputType->SetUINT32(MF_MT_INTERLACE_MODE,
                               MFVideoInterlace_Progressive);
-        const std::uint64_t estimatedBitrate =
+        const uint64_t estimatedBitrate =
             static_cast<std::uint64_t>(config.width) *
             static_cast<std::uint64_t>(config.height) *
             static_cast<std::uint64_t>(config.fps) / 12ULL;
-        const DWORD bitrate = static_cast<DWORD>(std::clamp<std::uint64_t>(
-            estimatedBitrate, 1000000ULL, 12000000ULL));
+        const DWORD bitrate =
+            config.bitrateKbps > 0
+                ? static_cast<DWORD>(std::clamp<std::uint64_t>(
+                      static_cast<std::uint64_t>(config.bitrateKbps) * 1000ULL,
+                      300000ULL, 50000000ULL))
+                : static_cast<DWORD>(std::clamp<std::uint64_t>(
+                      estimatedBitrate, 1000000ULL, 12000000ULL));
         outputType->SetUINT32(MF_MT_AVG_BITRATE, bitrate);
 
         if (FAILED(m_writer->AddStream(outputType.Get(), &m_streamIndex))) {

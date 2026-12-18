@@ -26,7 +26,7 @@ So adding or fixing a string means: add the row to `resources/i18n/strings.csv`,
 - 源代码文件本身就是 **UTF-8** 格式，**必须直接使用 UTF-8 原始字符**，严禁使用 `\uXXXX` / `\UXXXXXXXX` 转义序列（如 `🎙` ✅，`\U0001f399` ❌）。
 - 所有权定义清晰的场景下，使用 unique_ptr 表示拥有所有权的指针，裸指针默认无所有权；复杂场景下可以使用 shared_ptr/weak_ptr 。
 - 使用 clang-format 格式化 .h/.cpp 文件，不要使用它格式化 CMakeLists.txt
-- Every modification must be staged immediately after a successful compile; and ask user to confirm commit.
+- Every modification must be committed immediately after a successful compile; do not wait for a separate confirmation.
 
 ## UI assets
 

@@ -3533,7 +3533,9 @@ private:
             invalidate();
             return;
         }
-        if (tool == ButtonId::Select && !pointInSelection(x, y)) {
+        if (tool == ButtonId::Select && !pointInSelection(x, y) &&
+            hitHandle(x, y) < 0)
+        {
             hasSelection = false;
             selection = {};
             clearSelectionContent();

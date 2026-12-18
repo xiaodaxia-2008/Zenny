@@ -2898,7 +2898,11 @@ private:
             InvalidateRect(m_hwnd, nullptr, FALSE);
             return;
         }
-        if (m_tool == ButtonId::Select && !pointInSelection(x, y)) {
+        const int selectionHandle =
+            m_tool == ButtonId::Select ? hitHandle(x, y) : -1;
+        if (m_tool == ButtonId::Select && !pointInSelection(x, y) &&
+            selectionHandle < 0)
+        {
             m_hasSelection = false;
             m_selection = {};
             clearSelectionContent();

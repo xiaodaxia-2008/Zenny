@@ -88,6 +88,7 @@ add_executable(Zenny
     window_appearance.cpp
     screenshot_overlay.cpp
     recording_overlay.cpp
+    recording_editor.cpp
     voice_overlay.cpp
 )
 if(WIN32)

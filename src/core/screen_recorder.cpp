@@ -400,6 +400,10 @@ void ScreenRecorder::run()
             inputTracker->stop();
             inputTracker.reset();
         }
+        if (audioCapture) {
+            audioCapture->stop();
+            audioCapture.reset();
+        }
         if (error.empty()) {
             pumpAudio(frameIndex * frameMs, true);
             if (!error.empty()) {

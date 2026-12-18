@@ -5,6 +5,7 @@
 #include "log_page.h"
 #include "onboarding_dialog.h"
 #include "raven_overlays.h"
+#include "recording_editor.h"
 #include "settings_page.h"
 #include "single_instance.h"
 #include "theme_manager.h"
@@ -26,6 +27,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -33,6 +35,29 @@ void copyClipboardTask(void *data)
 {
     std::unique_ptr<std::string> text(static_cast<std::string *>(data));
     zenny::gui::setClipboardText(*text);
+}
+
+struct OpenRecordingEditorTask
+{
+    std::vector<std::unique_ptr<zenny::gui::RecordingEditor>> *editors =
+        nullptr;
+    std::shared_ptr<zenny::core::ServiceSubtitleContext> *subtitleContext =
+        nullptr;
+    std::filesystem::path path;
+    bool chinese = false;
+};
+
+void openRecordingEditorTask(void *data)
+{
+    std::unique_ptr<OpenRecordingEditorTask> task(
+        static_cast<OpenRecordingEditorTask *>(data));
+    if (!task || !task->editors || !task->subtitleContext) {
+        return;
+    }
+    auto editor = std::make_unique<zenny::gui::RecordingEditor>(
+        std::move(task->path), *task->subtitleContext, task->chinese);
+    editor->show();
+    task->editors->push_back(std::move(editor));
 }
 
 std::filesystem::path detectAppRoot()
@@ -434,6 +459,9 @@ int main()
     std::atomic_bool screenshotAskAiPending = false;
     std::mutex screenshotAskAiMutex;
     std::string screenshotAskAiBase64;
+    auto subtitleContext =
+        std::make_shared<zenny::core::ServiceSubtitleContext>();
+    std::vector<std::unique_ptr<zenny::gui::RecordingEditor>> recordingEditors;
 
     zenny::core::ServiceOptions serviceOptions;
     serviceOptions.root = root;
@@ -472,6 +500,17 @@ int main()
         }
         screenshotAskAiPending.store(true);
         Rwake_up();
+    };
+    serviceOptions.subtitleContext = subtitleContext;
+    serviceOptions.onRecordingFinished = [&](std::filesystem::path path) {
+        bool chinese = false;
+        {
+            std::lock_guard lock(activeLangMutex);
+            chinese = activeLang.rfind("zh", 0) == 0;
+        }
+        auto *task = new OpenRecordingEditorTask{
+            &recordingEditors, &subtitleContext, std::move(path), chinese};
+        Rtask_post(&openRecordingEditorTask, task);
     };
 
     zenny::core::ServiceRuntime serviceRuntime;

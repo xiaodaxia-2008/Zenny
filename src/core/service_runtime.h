@@ -2,6 +2,7 @@
 
 #include "application_api.h"
 #include "ocr_service.h"
+#include "video_editor.h"
 #include "voice_overlay.h"
 #include <atomic>
 #include <cstdint>
@@ -9,12 +10,14 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace zenny::core
 {
@@ -45,6 +48,16 @@ struct ServiceRecordingReservation
 {
     std::function<std::expected<void, std::string>(std::stop_token)> acquire;
     std::function<void()> release;
+};
+
+struct ServiceSubtitleContext
+{
+    std::mutex mutex;
+    using CancelFn = std::function<bool()>;
+    using ProgressFn = std::function<void(int done, int total)>;
+    std::function<std::expected<std::vector<SubtitleCue>, std::string>(
+        const std::filesystem::path &, const CancelFn &, const ProgressFn &)>
+        generate;
 };
 
 struct ServiceOptions
@@ -105,6 +118,10 @@ struct ServiceOptions
     std::shared_ptr<ConfigStore> configStore;
     // Optional host callback returning active UI language ("zh-CN", "en", ...).
     std::function<std::string()> resolveLanguage;
+    // Called when a screen recording finishes so a host can open its editor.
+    std::function<void(std::filesystem::path)> onRecordingFinished;
+    // Shared context used by the GUI editor to request subtitle transcription.
+    std::shared_ptr<ServiceSubtitleContext> subtitleContext;
 };
 
 int runService(const ServiceOptions &options,

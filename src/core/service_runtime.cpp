@@ -4,6 +4,7 @@
 #include "core/application_api.h"
 #include "core/asr_service.h"
 #include "core/audio_decode.h"
+#include "core/audio_segmentation.h"
 #include "core/config_store.h"
 #include "core/desktop_hotkey.h"
 #include "core/desktop_text_input.h"
@@ -26,6 +27,7 @@
 #include "core/system_tray.h"
 #include "core/text_filter.h"
 #include "core/tts_service.h"
+#include "core/video_editor.h"
 #include "core/voice_overlay.h"
 #include "core/wake_word_service.h"
 #include "core/wav_encoder.h"
@@ -331,6 +333,93 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             return *asrService;
         };
+        if (options.subtitleContext) {
+            std::lock_guard lock(options.subtitleContext->mutex);
+            options.subtitleContext->generate =
+                [&](const std::filesystem::path &videoPath,
+                    const zenny::core::ServiceSubtitleContext::CancelFn
+                        &isCancelled,
+                    const zenny::core::ServiceSubtitleContext::ProgressFn
+                        &onProgress)
+                -> std::expected<std::vector<zenny::core::SubtitleCue>,
+                                 std::string> {
+                try {
+                    auto editor = zenny::core::createVideoEditor();
+                    if (!editor) {
+                        return std::unexpected("video editor unavailable");
+                    }
+                    auto audio = editor->extractAudio(videoPath, 16000, 1);
+                    if (!audio) {
+                        return std::unexpected(audio.error());
+                    }
+                    std::vector<float> samples(audio->samples.size());
+                    for (std::size_t i = 0; i < audio->samples.size(); ++i) {
+                        samples[i] =
+                            static_cast<float>(audio->samples[i]) / 32768.0f;
+                    }
+                    const auto segments = zenny::core::segmentAudioBySilence(
+                        samples, 16000, 8, 30, 250, 0.015f);
+                    std::vector<zenny::core::SubtitleCue> cues;
+                    const int total = static_cast<int>(segments.size());
+                    int done = 0;
+                    for (const auto &segment : segments) {
+                        if (isCancelled && isCancelled()) {
+                            return std::unexpected("cancelled");
+                        }
+                        const int start = std::max(0, segment.startSample);
+                        const int count = std::min(
+                            segment.sampleCount,
+                            static_cast<int>(audio->samples.size()) - start);
+                        if (count <= 0) {
+                            ++done;
+                            continue;
+                        }
+                        double sumSquares = 0.0;
+                        for (int i = start; i < start + count; ++i) {
+                            const double value =
+                                samples[static_cast<std::size_t>(i)];
+                            sumSquares += value * value;
+                        }
+                        const double rms = std::sqrt(sumSquares / count);
+                        if (rms >= 0.004) {
+                            std::string text;
+                            {
+                                std::lock_guard asrLock(asrMutex);
+                                text = ensureAsr().transcribePcm(
+                                    std::span<const std::int16_t>(
+                                        audio->samples.data() + start, count),
+                                    16000, true);
+                            }
+                            while (!text.empty() &&
+                                   (text.back() == '\n' ||
+                                    text.back() == '\r' || text.back() == ' '))
+                            {
+                                text.pop_back();
+                            }
+                            if (!text.empty()) {
+                                cues.push_back(
+                                    {static_cast<double>(start) * 1000.0 /
+                                         16000.0,
+                                     static_cast<double>(start + count) *
+                                         1000.0 / 16000.0,
+                                     std::move(text)});
+                            }
+                        }
+                        ++done;
+                        if (onProgress) {
+                            onProgress(done, total);
+                        }
+                    }
+                    if (cues.empty()) {
+                        return std::unexpected("no speech recognized");
+                    }
+                    return cues;
+                }
+                catch (const std::exception &e) {
+                    return std::unexpected(std::string(e.what()));
+                }
+            };
+        }
         std::jthread asrWarmupThread;
         std::mutex speakerMutex;
         std::unique_ptr<zenny::core::SpeakerEmbedding> speaker;
@@ -1160,6 +1249,16 @@ int zenny::core::runService(const ServiceOptions &options,
                         recordingOverlay->hide();
                     }
                     if (result) {
+                        if (options.onRecordingFinished) {
+                            try {
+                                options.onRecordingFinished(*result);
+                            }
+                            catch (const std::exception &callbackError) {
+                                spdlog::error(
+                                    "[recording] finished callback failed: {}",
+                                    callbackError.what());
+                            }
+                        }
                         const auto utf8 = result->u8string();
                         const std::string text(
                             reinterpret_cast<const char *>(utf8.data()),

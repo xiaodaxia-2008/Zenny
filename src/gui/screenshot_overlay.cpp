@@ -1586,11 +1586,10 @@ private:
             };
 
             constexpr std::array<RecordDef, 2> recordDefs{{
-                {core::RecordingFormat::Mp4, "录制 MP4 (H.264)",
-                 "Record MP4 (H.264)"},
+                {core::RecordingFormat::Mp4, "录制 MP4", "Record MP4"},
                 {core::RecordingFormat::Gif, "录制 GIF", "Record GIF"},
             }};
-            constexpr float recordWidth = 184.0f;
+            constexpr float recordWidth = 156.0f;
             constexpr float recordItemHeight = 32.0f;
             constexpr float recordGap = 4.0f;
             constexpr float recordPadding = 8.0f;

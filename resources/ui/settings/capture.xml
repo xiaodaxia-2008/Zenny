@@ -15,14 +15,11 @@
       </SettingRow>
       <Separator/>
       <Label Text="@settings.capture.codec_note" TextSize="12" Wrap="true"/>
-      <SettingRow Label="@settings.capture.recording_resolution">
-        <ComboBox Name="recordingResolutionCombo" Slot.Fill="1"/>
+      <SettingRow Label="@settings.capture.recording_quality">
+        <ComboBox Name="recordingQualityCombo" Slot.Fill="1"/>
       </SettingRow>
-      <SettingRow Label="@settings.capture.recording_fps">
-        <ComboBox Name="recordingFpsCombo" Slot.Fill="1"/>
-      </SettingRow>
-      <SettingRow Label="@settings.capture.recording_bitrate">
-        <ComboBox Name="recordingBitrateCombo" Slot.Fill="1"/>
+      <SettingRow Label="@settings.capture.recording_codec">
+        <ComboBox Name="recordingCodecCombo" Slot.Fill="1"/>
       </SettingRow>
       <Label Text="@settings.capture.hint" TextSize="12" Wrap="true"/>
     </VBox>

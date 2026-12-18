@@ -3,12 +3,16 @@
 #include "../app_data_dir.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
+#include <csetjmp>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <jpeglib.h>
 #include <memory>
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -136,11 +140,82 @@ writeImageFile(const std::filesystem::path &path,
     return {};
 }
 
+struct JpegErrorManager
+{
+    jpeg_error_mgr pub;
+    std::jmp_buf jump;
+};
+
+void jpegErrorExit(j_common_ptr cinfo)
+{
+    auto *manager = reinterpret_cast<JpegErrorManager *>(cinfo->err);
+    std::longjmp(manager->jump, 1);
+}
+
+std::expected<std::vector<std::uint8_t>, std::string>
+encodeJpeg(const CapturedImage &image)
+{
+    if (image.empty() || image.stride < image.width * 4 ||
+        image.pixels.size() <
+            static_cast<std::size_t>(image.stride) * image.height)
+    {
+        return std::unexpected("invalid image buffer");
+    }
+    std::vector<std::uint8_t> rgb(static_cast<std::size_t>(image.width) *
+                                  static_cast<std::size_t>(image.height) * 3);
+    for (int y = 0; y < image.height; ++y) {
+        const auto *src =
+            image.pixels.data() + static_cast<std::size_t>(y) * image.stride;
+        auto *dst = rgb.data() + static_cast<std::size_t>(y) * image.width * 3;
+        for (int x = 0; x < image.width; ++x) {
+            dst[x * 3] = src[x * 4 + 2];
+            dst[x * 3 + 1] = src[x * 4 + 1];
+            dst[x * 3 + 2] = src[x * 4];
+        }
+    }
+    jpeg_compress_struct cinfo{};
+    JpegErrorManager jerr{};
+    cinfo.err = jpeg_std_error(&jerr.pub);
+    jerr.pub.error_exit = jpegErrorExit;
+    unsigned char *output = nullptr;
+    unsigned long outputSize = 0;
+    if (setjmp(jerr.jump) != 0) {
+        jpeg_destroy_compress(&cinfo);
+        if (output) {
+            std::free(output);
+        }
+        return std::unexpected("JPEG encoding failed");
+    }
+    jpeg_create_compress(&cinfo);
+    jpeg_mem_dest(&cinfo, &output, &outputSize);
+    cinfo.image_width = static_cast<JDIMENSION>(image.width);
+    cinfo.image_height = static_cast<JDIMENSION>(image.height);
+    cinfo.input_components = 3;
+    cinfo.in_color_space = JCS_RGB;
+    jpeg_set_defaults(&cinfo);
+    jpeg_set_quality(&cinfo, 85, TRUE);
+    jpeg_start_compress(&cinfo, TRUE);
+    while (cinfo.next_scanline < cinfo.image_height) {
+        JSAMPROW row =
+            rgb.data() + static_cast<std::size_t>(cinfo.next_scanline) *
+                             static_cast<std::size_t>(image.width) * 3;
+        jpeg_write_scanlines(&cinfo, &row, 1);
+    }
+    jpeg_finish_compress(&cinfo);
+    std::vector<std::uint8_t> bytes(output, output + outputSize);
+    jpeg_destroy_compress(&cinfo);
+    std::free(output);
+    return bytes;
+}
+
 std::expected<std::vector<std::uint8_t>, std::string>
 encodeScreenshotImage(const CapturedImage &image, ScreenshotFormat format)
 {
     if (format == ScreenshotFormat::Png) {
         return encodePng(image);
+    }
+    if (format == ScreenshotFormat::Jpeg) {
+        return encodeJpeg(image);
     }
     if (image.empty() || image.stride < image.width * 4 ||
         image.pixels.size() <
@@ -512,20 +587,42 @@ saveScreenshotWithDialog(const CapturedImage &image, ScreenshotFormat format,
             dialog->SetFolder(folder.Get());
         }
     }
-    const bool preferPng = format == ScreenshotFormat::Png;
-    const std::wstring preferredExtension = preferPng ? L"png" : L"webp";
-    const std::string preferredExtensionUtf8 = preferPng ? ".png" : ".webp";
+    const std::wstring preferredExtension =
+        format == ScreenshotFormat::Png    ? L"png"
+        : format == ScreenshotFormat::Jpeg ? L"jpg"
+                                           : L"webp";
+    const std::string preferredExtensionUtf8 =
+        format == ScreenshotFormat::Png    ? ".png"
+        : format == ScreenshotFormat::Jpeg ? ".jpg"
+                                           : ".webp";
     const std::wstring suggested =
         utf8ToWide(screenshotBaseName() + preferredExtensionUtf8);
     dialog->SetFileName(suggested.c_str());
     dialog->SetDefaultExtension(preferredExtension.c_str());
     const COMDLG_FILTERSPEC pngType{L"PNG (*.png)", L"*.png"};
     const COMDLG_FILTERSPEC webpType{L"WebP (*.webp)", L"*.webp"};
-    const COMDLG_FILTERSPEC fileTypes[] = {
-        preferPng ? pngType : webpType,
-        preferPng ? webpType : pngType,
+    const COMDLG_FILTERSPEC jpegType{L"JPEG (*.jpg)", L"*.jpg"};
+    std::array<COMDLG_FILTERSPEC, 3> fileTypes{};
+    std::size_t filterIndex = 0;
+    const auto addFilter = [&](const COMDLG_FILTERSPEC &filter) {
+        fileTypes[filterIndex++] = filter;
     };
-    dialog->SetFileTypes(2, fileTypes);
+    if (format == ScreenshotFormat::Png) {
+        addFilter(pngType);
+        addFilter(webpType);
+        addFilter(jpegType);
+    }
+    else if (format == ScreenshotFormat::Jpeg) {
+        addFilter(jpegType);
+        addFilter(webpType);
+        addFilter(pngType);
+    }
+    else {
+        addFilter(webpType);
+        addFilter(jpegType);
+        addFilter(pngType);
+    }
+    dialog->SetFileTypes(static_cast<UINT>(fileTypes.size()), fileTypes.data());
     dialog->SetFileTypeIndex(1);
 
     HWND owner = GetActiveWindow();
@@ -569,8 +666,11 @@ saveScreenshotWithDialog(const CapturedImage &image, ScreenshotFormat format,
     else if (extension == ".webp") {
         actualFormat = ScreenshotFormat::WebP;
     }
+    else if (extension == ".jpg" || extension == ".jpeg") {
+        actualFormat = ScreenshotFormat::Jpeg;
+    }
     else {
-        path.replace_extension(preferPng ? ".png" : ".webp");
+        path.replace_extension(preferredExtensionUtf8);
         actualFormat = format;
     }
     auto encoded = encodeScreenshotImage(image, actualFormat);

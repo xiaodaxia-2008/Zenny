@@ -26,6 +26,7 @@ struct ScreenRecordingSpec
     int maxLongEdge = 0;
     // Target video bitrate in kbps; 0 = automatic.
     int bitrateKbps = 0;
+    RecordingCodec codec = RecordingCodec::H264;
 };
 
 using ScreenRecordingFinished =

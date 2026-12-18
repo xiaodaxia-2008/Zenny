@@ -50,39 +50,40 @@ constexpr std::array<const char *, 2> kTtsProviderLabelKeys = {
     "settings.speech.tts_melo",
 };
 
-constexpr std::array<const char *, 2> kScreenshotFormatIds = {
+constexpr std::array<const char *, 3> kScreenshotFormatIds = {
     "webp",
     "png",
+    "jpeg",
 };
 
-constexpr std::array<const char *, 2> kScreenshotFormatLabelKeys = {
+constexpr std::array<const char *, 3> kScreenshotFormatLabelKeys = {
     "settings.capture.format_webp",
     "settings.capture.format_png",
+    "settings.capture.format_jpeg",
 };
 
-constexpr std::array<const char *, 4> kRecordingResolutionIds = {
-    "source",
-    "1080p",
-    "720p",
-    "480p",
+constexpr std::array<const char *, 4> kRecordingQualityIds = {
+    "original",
+    "high",
+    "medium",
+    "low",
 };
 
-constexpr std::array<const char *, 4> kRecordingResolutionLabelKeys = {
-    "settings.capture.res_source",
-    "settings.capture.res_1080p",
-    "settings.capture.res_720p",
-    "settings.capture.res_480p",
+constexpr std::array<const char *, 4> kRecordingQualityLabelKeys = {
+    "settings.capture.quality_original",
+    "settings.capture.quality_high",
+    "settings.capture.quality_medium",
+    "settings.capture.quality_low",
 };
 
-constexpr std::array<int, 4> kRecordingFpsValues = {10, 15, 24, 30};
+constexpr std::array<const char *, 2> kRecordingCodecIds = {
+    "h264",
+    "h265",
+};
 
-constexpr std::array<int, 5> kRecordingBitrateValues = {0, 1000, 2000, 4000,
-                                                        8000};
-
-constexpr std::array<const char *, 5> kRecordingBitrateLabelKeys = {
-    "settings.capture.bitrate_auto", "settings.capture.bitrate_1m",
-    "settings.capture.bitrate_2m",   "settings.capture.bitrate_4m",
-    "settings.capture.bitrate_8m",
+constexpr std::array<const char *, 2> kRecordingCodecLabelKeys = {
+    "settings.capture.codec_h264",
+    "settings.capture.codec_h265",
 };
 
 constexpr std::array<const char *, 13> kEdgeVoices = {
@@ -397,10 +398,8 @@ void SettingsPage::buildUi()
     m_startMinimizedCheck = Rwidget_find(m_root, "startMinimizedCheck");
 
     m_screenshotFormatCombo = Rwidget_find(m_root, "screenshotFormatCombo");
-    m_recordingResolutionCombo =
-        Rwidget_find(m_root, "recordingResolutionCombo");
-    m_recordingFpsCombo = Rwidget_find(m_root, "recordingFpsCombo");
-    m_recordingBitrateCombo = Rwidget_find(m_root, "recordingBitrateCombo");
+    m_recordingQualityCombo = Rwidget_find(m_root, "recordingQualityCombo");
+    m_recordingCodecCombo = Rwidget_find(m_root, "recordingCodecCombo");
     populateCaptureCombos();
 
     if (Rid verLabel = Rwidget_find(m_root, "aboutVersionLabel");
@@ -716,39 +715,27 @@ void SettingsPage::loadFromStore()
     }
     Rcombo_box_set_selected(m_screenshotFormatCombo, screenshotFormatIdx);
 
-    const auto recordingResolution =
-        settings.value("recordingResolution", std::string{"1080p"});
-    int recordingResolutionIdx = 1;
-    for (int i = 0; i < static_cast<int>(kRecordingResolutionIds.size()); ++i) {
-        if (recordingResolution ==
-            kRecordingResolutionIds[static_cast<size_t>(i)])
-        {
-            recordingResolutionIdx = i;
+    const auto recordingQuality =
+        settings.value("recordingQuality", std::string{"medium"});
+    int recordingQualityIdx = 2;
+    for (int i = 0; i < static_cast<int>(kRecordingQualityIds.size()); ++i) {
+        if (recordingQuality == kRecordingQualityIds[static_cast<size_t>(i)]) {
+            recordingQualityIdx = i;
             break;
         }
     }
-    Rcombo_box_set_selected(m_recordingResolutionCombo, recordingResolutionIdx);
+    Rcombo_box_set_selected(m_recordingQualityCombo, recordingQualityIdx);
 
-    const int recordingFps = settings.value("recordingFps", 15);
-    int recordingFpsIdx = 1;
-    for (int i = 0; i < static_cast<int>(kRecordingFpsValues.size()); ++i) {
-        if (recordingFps == kRecordingFpsValues[static_cast<size_t>(i)]) {
-            recordingFpsIdx = i;
+    const auto recordingCodec =
+        settings.value("recordingCodec", std::string{"h264"});
+    int recordingCodecIdx = 0;
+    for (int i = 0; i < static_cast<int>(kRecordingCodecIds.size()); ++i) {
+        if (recordingCodec == kRecordingCodecIds[static_cast<size_t>(i)]) {
+            recordingCodecIdx = i;
             break;
         }
     }
-    Rcombo_box_set_selected(m_recordingFpsCombo, recordingFpsIdx);
-
-    const int recordingBitrate = settings.value("recordingBitrateKbps", 2000);
-    int recordingBitrateIdx = 2;
-    for (int i = 0; i < static_cast<int>(kRecordingBitrateValues.size()); ++i) {
-        if (recordingBitrate == kRecordingBitrateValues[static_cast<size_t>(i)])
-        {
-            recordingBitrateIdx = i;
-            break;
-        }
-    }
-    Rcombo_box_set_selected(m_recordingBitrateCombo, recordingBitrateIdx);
+    Rcombo_box_set_selected(m_recordingCodecCombo, recordingCodecIdx);
 
     Rlabel_set_text(m_statusLabel, "");
     updateModelInstallStatus();
@@ -858,18 +845,14 @@ void SettingsPage::saveSettings()
          kScreenshotFormatIds[static_cast<size_t>(
              std::clamp(Rcombo_box_get_selected(m_screenshotFormatCombo), 0,
                         static_cast<int>(kScreenshotFormatIds.size()) - 1))]},
-        {"recordingResolution",
-         kRecordingResolutionIds[static_cast<size_t>(std::clamp(
-             Rcombo_box_get_selected(m_recordingResolutionCombo), 0,
-             static_cast<int>(kRecordingResolutionIds.size()) - 1))]},
-        {"recordingFps",
-         kRecordingFpsValues[static_cast<size_t>(
-             std::clamp(Rcombo_box_get_selected(m_recordingFpsCombo), 0,
-                        static_cast<int>(kRecordingFpsValues.size()) - 1))]},
-        {"recordingBitrateKbps",
-         kRecordingBitrateValues[static_cast<size_t>(std::clamp(
-             Rcombo_box_get_selected(m_recordingBitrateCombo), 0,
-             static_cast<int>(kRecordingBitrateValues.size()) - 1))]},
+        {"recordingQuality",
+         kRecordingQualityIds[static_cast<size_t>(
+             std::clamp(Rcombo_box_get_selected(m_recordingQualityCombo), 0,
+                        static_cast<int>(kRecordingQualityIds.size()) - 1))]},
+        {"recordingCodec",
+         kRecordingCodecIds[static_cast<size_t>(
+             std::clamp(Rcombo_box_get_selected(m_recordingCodecCombo), 0,
+                        static_cast<int>(kRecordingCodecIds.size()) - 1))]},
         {"voiceControlKeywordsEnabled",
          Rcheckbox_is_checked(m_keywordsEnabledCheck) == R_TRUE},
         {"voiceStopAsrKeyword",
@@ -1198,11 +1181,9 @@ void SettingsPage::populateCaptureCombos()
     };
     repopulate(m_screenshotFormatCombo, kScreenshotFormatLabelKeys,
                [](const char *key) { return std::string(Rtr(key)); });
-    repopulate(m_recordingResolutionCombo, kRecordingResolutionLabelKeys,
+    repopulate(m_recordingQualityCombo, kRecordingQualityLabelKeys,
                [](const char *key) { return std::string(Rtr(key)); });
-    repopulate(m_recordingFpsCombo, kRecordingFpsValues,
-               [](int value) { return std::to_string(value); });
-    repopulate(m_recordingBitrateCombo, kRecordingBitrateLabelKeys,
+    repopulate(m_recordingCodecCombo, kRecordingCodecLabelKeys,
                [](const char *key) { return std::string(Rtr(key)); });
 }
 

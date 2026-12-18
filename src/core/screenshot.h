@@ -72,6 +72,7 @@ enum class ScreenshotFormat
 {
     WebP,
     Png,
+    Jpeg,
 };
 // Work area and scale of the monitor under the pointer.
 ScreenMetrics cursorMonitorMetrics();

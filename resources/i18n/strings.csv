@@ -156,20 +156,17 @@ settings.capture.section,截图与录屏,Capture & Recording
 settings.capture.screenshot_format,截图保存格式,Screenshot Format
 settings.capture.format_webp,WebP（有损，体积小）,WebP (Lossy, smaller)
 settings.capture.format_png,PNG（无损，文字更清晰）,PNG (Lossless, sharper)
-settings.capture.recording_resolution,录屏分辨率,Recording Resolution
-settings.capture.res_source,原始分辨率,Original
-settings.capture.res_1080p,1080P（长边 1920）,1080P (long edge 1920)
-settings.capture.res_720p,720P（长边 1280）,720P (long edge 1280)
-settings.capture.res_480p,480P（长边 854）,480P (long edge 854)
-settings.capture.recording_fps,录屏帧率 (FPS),Recording Frame Rate (FPS)
-settings.capture.recording_bitrate,录屏码率 (MP4),Recording Bitrate (MP4)
-settings.capture.bitrate_auto,自动,Auto
-settings.capture.bitrate_1m,1 Mbps（高压缩）,1 Mbps (High compression)
-settings.capture.bitrate_2m,2 Mbps（推荐）,2 Mbps (Recommended)
-settings.capture.bitrate_4m,4 Mbps（较高画质）,4 Mbps (Higher quality)
-settings.capture.bitrate_8m,8 Mbps（高画质）,8 Mbps (High quality)
-settings.capture.codec_note,录屏使用 MP4 (H.264) 编码；GIF 不支持码率设置。,Recordings use MP4 (H.264); GIF ignores the bitrate setting.
-settings.capture.hint,提示：修改后点击右上角“保存”生效。截图默认 WebP 有损，保存时仍可在对话框中另选 PNG。,Tip: Click Save at the top right to apply. Screenshots default to lossy WebP; PNG can still be chosen in the Save dialog.
+settings.capture.format_jpeg,JPEG（有损，兼容性好）,JPEG (Lossy, compatible)
+settings.capture.recording_quality,录屏画质,Recording Quality
+settings.capture.quality_original,原始画质（原始分辨率 / 30 FPS）,Original (source resolution / 30 FPS)
+settings.capture.quality_high,高画质（1080P / 24 FPS / 4 Mbps）,High (1080P / 24 FPS / 4 Mbps)
+settings.capture.quality_medium,中等画质（720P / 15 FPS / 2 Mbps）,Medium (720P / 15 FPS / 2 Mbps)
+settings.capture.quality_low,低画质（480P / 10 FPS / 1 Mbps）,Low (480P / 10 FPS / 1 Mbps)
+settings.capture.recording_codec,录屏编码,Recording Codec
+settings.capture.codec_h264,H.264（默认，兼容性好）,H.264 (Default, compatible)
+settings.capture.codec_h265,H.265（HEVC，体积更小）,H.265 (HEVC, smaller)
+settings.capture.codec_note,录屏使用 MP4 编码；GIF 不支持画质与编码设置。,Recordings use MP4; GIF ignores quality and codec settings.
+settings.capture.hint,提示：修改后点击右上角“保存”生效。截图默认 WebP 有损，保存时仍可另选 PNG/JPEG；录屏默认 H.264。,Tip: Click Save at the top right to apply. Screenshots default to lossy WebP; PNG/JPEG can still be chosen in the Save dialog; recordings default to H.264.
 
 settings.about.section,关于,About
 settings.about.name,软件名称,Application

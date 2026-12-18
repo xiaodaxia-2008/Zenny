@@ -14,9 +14,16 @@ enum class RecordingFormat
     Mp4,
 };
 
+enum class RecordingCodec
+{
+    H264,
+    H265,
+};
+
 struct RecordingConfig
 {
     RecordingFormat format = RecordingFormat::Gif;
+    RecordingCodec codec = RecordingCodec::H264;
     std::filesystem::path outputPath;
     int width = 0;
     int height = 0;

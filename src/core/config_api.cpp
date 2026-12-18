@@ -37,9 +37,8 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("revisionHotkey", settings.revisionHotkey);
     assign("screenshotHotkey", settings.screenshotHotkey);
     assign("screenshotFormat", settings.screenshotFormat);
-    assign("recordingResolution", settings.recordingResolution);
-    assign("recordingFps", settings.recordingFps);
-    assign("recordingBitrateKbps", settings.recordingBitrateKbps);
+    assign("recordingQuality", settings.recordingQuality);
+    assign("recordingCodec", settings.recordingCodec);
     assign("voiceControlKeywordsEnabled", settings.voiceControlKeywordsEnabled);
     assign("voiceStopAsrKeyword", settings.voiceStopAsrKeyword);
     assign("voiceStopLlmKeyword", settings.voiceStopLlmKeyword);
@@ -180,27 +179,23 @@ validateConfigPatch(const nlohmann::json &patch)
             }
         }
         else if (key == "screenshotFormat") {
-            if (!value.is_string() || (value != "webp" && value != "png")) {
-                return fail("screenshotFormat must be webp or png");
-            }
-        }
-        else if (key == "recordingResolution") {
-            if (!value.is_string() || (value != "source" && value != "1080p" &&
-                                       value != "720p" && value != "480p"))
+            if (!value.is_string() ||
+                (value != "webp" && value != "png" && value != "jpeg"))
             {
-                return fail("recordingResolution must be source, 1080p, "
-                            "720p, or 480p");
+                return fail("screenshotFormat must be webp, png, or jpeg");
             }
         }
-        else if (key == "recordingFps") {
-            if (!value.is_number_integer() || value < 5 || value > 60) {
-                return fail("recordingFps must be an integer between 5 and 60");
+        else if (key == "recordingQuality") {
+            if (!value.is_string() || (value != "original" && value != "high" &&
+                                       value != "medium" && value != "low"))
+            {
+                return fail("recordingQuality must be original, high, medium, "
+                            "or low");
             }
         }
-        else if (key == "recordingBitrateKbps") {
-            if (!value.is_number_integer() || value < 0 || value > 50000) {
-                return fail("recordingBitrateKbps must be an integer between "
-                            "0 and 50000");
+        else if (key == "recordingCodec") {
+            if (!value.is_string() || (value != "h264" && value != "h265")) {
+                return fail("recordingCodec must be h264 or h265");
             }
         }
         else if (key == "wakeWordLanguage") {

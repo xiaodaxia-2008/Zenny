@@ -1082,26 +1082,36 @@ int zenny::core::runService(const ServiceOptions &options,
             auto recorder = std::make_shared<zenny::core::ScreenRecorder>();
             const auto recordingSettings =
                 store.document().value("settings", nlohmann::json::object());
-            const std::string resolution = recordingSettings.value(
-                "recordingResolution", std::string("1080p"));
-            int maxLongEdge = 0;
-            if (resolution == "1080p") {
+            const std::string quality = recordingSettings.value(
+                "recordingQuality", std::string("medium"));
+            int maxLongEdge = 1280;
+            int fps = 15;
+            int bitrateKbps = 2000;
+            if (quality == "original") {
+                maxLongEdge = 0;
+                fps = 30;
+                bitrateKbps = 0;
+            }
+            else if (quality == "high") {
                 maxLongEdge = 1920;
+                fps = 24;
+                bitrateKbps = 4000;
             }
-            else if (resolution == "720p") {
-                maxLongEdge = 1280;
-            }
-            else if (resolution == "480p") {
+            else if (quality == "low") {
                 maxLongEdge = 854;
+                fps = 10;
+                bitrateKbps = 1000;
             }
-            const int fps =
-                std::clamp(recordingSettings.value("recordingFps", 15), 5, 60);
-            const int bitrateKbps = std::clamp(
-                recordingSettings.value("recordingBitrateKbps", 2000), 0,
-                50000);
+            const zenny::core::RecordingCodec codec =
+                recordingSettings.value("recordingCodec",
+                                        std::string("h264")) == "h265"
+                    ? zenny::core::RecordingCodec::H265
+                    : zenny::core::RecordingCodec::H264;
             spdlog::info(
-                "[recording] Settings: maxLongEdge={} fps={} bitrate={}kbps",
-                maxLongEdge, fps, bitrateKbps);
+                "[recording] Settings: quality={} maxLongEdge={} fps={} "
+                "bitrate={}kbps codec={}",
+                quality, maxLongEdge, fps, bitrateKbps,
+                codec == zenny::core::RecordingCodec::H265 ? "H.265" : "H.264");
             zenny::core::ScreenRecordingSpec spec;
             spec.format = format;
             spec.outputPath = *path;
@@ -1112,6 +1122,7 @@ int zenny::core::runService(const ServiceOptions &options,
             spec.fps = fps;
             spec.maxLongEdge = maxLongEdge;
             spec.bitrateKbps = bitrateKbps;
+            spec.codec = codec;
             {
                 std::lock_guard lock(screenRecordingMutex);
                 screenRecorder = recorder;
@@ -1394,12 +1405,20 @@ int zenny::core::runService(const ServiceOptions &options,
                         request.chinese = isZhOverlay();
                         const auto screenshotSettings = store.document().value(
                             "settings", nlohmann::json::object());
-                        request.saveFormat =
-                            screenshotSettings.value("screenshotFormat",
-                                                     std::string("webp")) ==
-                                    "png"
-                                ? zenny::core::ScreenshotFormat::Png
-                                : zenny::core::ScreenshotFormat::WebP;
+                        const auto screenshotFormat = screenshotSettings.value(
+                            "screenshotFormat", std::string("webp"));
+                        if (screenshotFormat == "png") {
+                            request.saveFormat =
+                                zenny::core::ScreenshotFormat::Png;
+                        }
+                        else if (screenshotFormat == "jpeg") {
+                            request.saveFormat =
+                                zenny::core::ScreenshotFormat::Jpeg;
+                        }
+                        else {
+                            request.saveFormat =
+                                zenny::core::ScreenshotFormat::WebP;
+                        }
                         request.recognizePng =
                             [&](const std::vector<std::uint8_t> &png)
                             -> zenny::core::ScreenshotOcrResult {

@@ -130,6 +130,7 @@ void ScreenRecorder::run()
     }
     RecordingConfig config;
     config.format = m_spec.format;
+    config.codec = m_spec.codec;
     config.outputPath = m_spec.outputPath;
     config.width = outputWidth;
     config.height = outputHeight;

@@ -103,7 +103,9 @@ public:
             return fail("cannot create output media type");
         }
         outputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-        outputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
+        outputType->SetGUID(MF_MT_SUBTYPE, config.codec == RecordingCodec::H265
+                                               ? MFVideoFormat_HEVC
+                                               : MFVideoFormat_H264);
         MFSetAttributeSize(outputType.Get(), MF_MT_FRAME_SIZE,
                            static_cast<UINT32>(config.width),
                            static_cast<UINT32>(config.height));
@@ -126,7 +128,7 @@ public:
         outputType->SetUINT32(MF_MT_AVG_BITRATE, bitrate);
 
         if (FAILED(m_writer->AddStream(outputType.Get(), &m_streamIndex))) {
-            return fail("cannot add H.264 output stream");
+            return fail("cannot add MP4 video output stream");
         }
 
         ComPtr<IMFMediaType> inputType;

@@ -159,8 +159,7 @@ private:
 
     // Capture & recording
     Rid m_screenshotFormatCombo = R_INVALID_ID;
-    Rid m_recordingResolutionCombo = R_INVALID_ID;
-    Rid m_recordingFpsCombo = R_INVALID_ID;
-    Rid m_recordingBitrateCombo = R_INVALID_ID;
+    Rid m_recordingQualityCombo = R_INVALID_ID;
+    Rid m_recordingCodecCombo = R_INVALID_ID;
 };
 } // namespace zenny::gui

@@ -66,13 +66,15 @@ public:
                           std::to_string(kbps) + "k -bufsize " +
                           std::to_string(kbps * 2) + "k";
         }
+        const std::string codecName =
+            config.codec == RecordingCodec::H265 ? "libx265" : "libx264";
         const std::string command =
             "ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra "
             "-s " +
             std::to_string(config.width) + "x" + std::to_string(config.height) +
-            " -r " + std::to_string(config.fps) +
-            " -i pipe:0 -an -c:v libx264 -preset ultrafast -pix_fmt yuv420p" +
-            bitrateArgs + " " + shellQuote(config.outputPath.string());
+            " -r " + std::to_string(config.fps) + " -i pipe:0 -an -c:v " +
+            codecName + " -preset ultrafast -pix_fmt yuv420p" + bitrateArgs +
+            " " + shellQuote(config.outputPath.string());
         m_pipe = popen(command.c_str(), "w");
         if (!m_pipe) {
             return std::unexpected("cannot start ffmpeg for recording");

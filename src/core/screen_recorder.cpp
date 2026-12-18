@@ -1,4 +1,6 @@
 #include "screen_recorder.h"
+#include "frame_overlay.h"
+#include "input_tracker.h"
 #include "recording_audio.h"
 #include "screenshot.h"
 
@@ -200,6 +202,28 @@ void ScreenRecorder::run()
         const bool needsScale =
             outputWidth != m_spec.width || outputHeight != m_spec.height;
         std::vector<std::uint8_t> scaled;
+
+        struct TimedKey
+        {
+            std::string text;
+            double atMs = 0.0;
+        };
+
+        std::vector<TimedKey> keyHistory;
+        std::unique_ptr<InputTracker> inputTracker;
+        if (m_spec.mouseHighlight || m_spec.keyboardDisplay) {
+            inputTracker = createInputTracker();
+            if (inputTracker) {
+                auto startedTracker = inputTracker->start();
+                if (!startedTracker) {
+                    spdlog::warn("[recording] Input tracker unavailable: {}",
+                                 startedTracker.error());
+                    inputTracker.reset();
+                }
+            }
+        }
+        bool wasLeftDown = false;
+        double lastClickMs = -10000.0;
         std::int64_t audioFramesWritten = 0;
         std::vector<std::int16_t> silence;
         const auto writeAudio = [&](const std::int16_t *samples, int frames) {
@@ -261,6 +285,11 @@ void ScreenRecorder::run()
                     wasPaused = true;
                     std::lock_guard lock(audioMutex);
                     audioPending.clear();
+                    keyHistory.clear();
+                    wasLeftDown = false;
+                    if (inputTracker) {
+                        inputTracker->clear();
+                    }
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 continue;
@@ -276,21 +305,68 @@ void ScreenRecorder::run()
                 encoder->cancel();
                 break;
             }
-            RecordedFrame recorded;
             if (needsScale) {
                 scaleBgra(frame->pixels.data(), frame->width, frame->height,
                           frame->stride, scaled, outputWidth, outputHeight);
-                recorded.pixels = scaled.data();
-                recorded.width = outputWidth;
-                recorded.height = outputHeight;
-                recorded.stride = outputWidth * 4;
             }
-            else {
-                recorded.pixels = frame->pixels.data();
-                recorded.width = frame->width;
-                recorded.height = frame->height;
-                recorded.stride = frame->stride;
+            std::uint8_t *drawPixels =
+                needsScale ? scaled.data() : frame->pixels.data();
+            const int drawWidth = needsScale ? outputWidth : frame->width;
+            const int drawHeight = needsScale ? outputHeight : frame->height;
+            const int drawStride = needsScale ? outputWidth * 4 : frame->stride;
+            FrameOverlayOptions overlay;
+            overlay.mouseHighlight = m_spec.mouseHighlight;
+            overlay.keyboardDisplay = m_spec.keyboardDisplay;
+            if (inputTracker) {
+                const double nowMs = frameIndex * frameMs;
+                const InputSnapshot snapshot = inputTracker->poll();
+                for (const auto &label : snapshot.keyLabels) {
+                    keyHistory.push_back(TimedKey{label, nowMs});
+                }
+                while (!keyHistory.empty() &&
+                       nowMs - keyHistory.front().atMs > 2500.0)
+                {
+                    keyHistory.erase(keyHistory.begin());
+                }
+                for (const auto &key : keyHistory) {
+                    const double age = nowMs - key.atMs;
+                    const float opacity = static_cast<float>(
+                        std::clamp(1.0 - (age - 1200.0) / 1300.0, 0.0, 1.0));
+                    overlay.keys.push_back(OverlayKeyLabel{key.text, opacity});
+                }
+                if (snapshot.cursorValid && snapshot.cursorX >= m_spec.x &&
+                    snapshot.cursorX < m_spec.x + m_spec.width &&
+                    snapshot.cursorY >= m_spec.y &&
+                    snapshot.cursorY < m_spec.y + m_spec.height)
+                {
+                    overlay.cursorValid = true;
+                    overlay.cursorX =
+                        static_cast<float>(snapshot.cursorX - m_spec.x) *
+                        static_cast<float>(drawWidth) /
+                        static_cast<float>(m_spec.width);
+                    overlay.cursorY =
+                        static_cast<float>(snapshot.cursorY - m_spec.y) *
+                        static_cast<float>(drawHeight) /
+                        static_cast<float>(m_spec.height);
+                }
+                if (snapshot.leftButtonDown && !wasLeftDown) {
+                    lastClickMs = nowMs;
+                }
+                wasLeftDown = snapshot.leftButtonDown;
+                if (nowMs - lastClickMs <= 250.0) {
+                    overlay.clickPulse = static_cast<float>(std::clamp(
+                        1.0 - (nowMs - lastClickMs) / 250.0, 0.0, 1.0));
+                }
             }
+            if (overlay.mouseHighlight || overlay.keyboardDisplay) {
+                drawFrameOverlay(drawPixels, drawWidth, drawHeight, drawStride,
+                                 overlay);
+            }
+            RecordedFrame recorded;
+            recorded.pixels = drawPixels;
+            recorded.width = drawWidth;
+            recorded.height = drawHeight;
+            recorded.stride = drawStride;
             recorded.timestampMs =
                 static_cast<std::int64_t>(std::llround(frameIndex * frameMs));
             if (auto written = encoder->writeFrame(recorded); !written) {
@@ -319,6 +395,10 @@ void ScreenRecorder::run()
                                             std::chrono::milliseconds(5)));
                 std::this_thread::sleep_for(slice);
             }
+        }
+        if (inputTracker) {
+            inputTracker->stop();
+            inputTracker.reset();
         }
         if (error.empty()) {
             pumpAudio(frameIndex * frameMs, true);

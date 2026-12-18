@@ -5,7 +5,9 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace zenny::core
@@ -32,11 +34,20 @@ struct VideoFrame
     double timestampMs = 0.0;
 };
 
+struct VideoSegment
+{
+    double startMs = 0.0;
+    double endMs = 0.0;
+};
+
 struct VideoEditOptions
 {
     double trimStartMs = 0.0;
     // 0 or less means the end of the video.
     double trimEndMs = 0.0;
+    // When non-empty, exported clips are concatenated in order and the trim
+    // range fields are ignored.
+    std::vector<VideoSegment> segments;
     bool burnSubtitles = false;
     std::vector<SubtitleCue> subtitles;
     std::function<void(double)> onProgress;
@@ -69,4 +80,8 @@ public:
 };
 
 std::unique_ptr<VideoEditor> createVideoEditor();
+
+// Native "open video" file dialog. Returns std::nullopt when cancelled.
+std::expected<std::optional<std::filesystem::path>, std::string>
+openVideoFileDialog(std::string_view dialogTitle);
 } // namespace zenny::core

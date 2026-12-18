@@ -3,6 +3,11 @@ app.subtitle,语音与 AI 助手,Voice & AI Assistant
 nav.chat,智能设置助手,Smart Assistant
 nav.history,历史,History
 nav.log,日志,Logs
+nav.tools,工具,Tools
+tools.title,工具,Tools
+tools.subtitle,选择一个工具，在新的窗口中打开,Choose a tool to open in a new window
+tools.video_editor.title,视频剪辑,Video Editor
+tools.video_editor.desc,"导入已有视频，支持首尾裁剪、分割并删除中间片段、语音识别生成字幕及烧录导出。","Import existing videos, trim or split and delete middle clips, generate subtitles with speech recognition, and export with burned-in subtitles."
 nav.settings,设置,Settings
 nav.settings.general,常规与外观,General & Theme
 nav.settings.capture,截图与录屏,Capture & Recording

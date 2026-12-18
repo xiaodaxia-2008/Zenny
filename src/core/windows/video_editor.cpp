@@ -18,8 +18,11 @@
 #include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <optional>
 #include <propkey.h>
 #include <propvarutil.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 #include <windows.h>
 #include <wrl/client.h>
 
@@ -694,13 +697,37 @@ public:
             return std::unexpected(infoResult.error());
         }
         const VideoInfo info = *infoResult;
-        const double trimStart =
-            std::clamp(options.trimStartMs, 0.0, info.durationMs);
-        const double trimEnd =
-            options.trimEndMs > trimStart
-                ? std::min(options.trimEndMs, info.durationMs)
-                : info.durationMs;
-        if (trimEnd - trimStart < 50.0) {
+        std::vector<VideoSegment> segments;
+        if (!options.segments.empty()) {
+            for (auto segment : options.segments) {
+                segment.startMs =
+                    std::clamp(segment.startMs, 0.0, info.durationMs);
+                segment.endMs = std::clamp(segment.endMs, 0.0, info.durationMs);
+                if (segment.endMs - segment.startMs >= 10.0) {
+                    segments.push_back(segment);
+                }
+            }
+            std::sort(segments.begin(), segments.end(),
+                      [](const VideoSegment &a, const VideoSegment &b) {
+                          return a.startMs < b.startMs;
+                      });
+        }
+        else {
+            const double trimStart =
+                std::clamp(options.trimStartMs, 0.0, info.durationMs);
+            const double trimEnd =
+                options.trimEndMs > trimStart
+                    ? std::min(options.trimEndMs, info.durationMs)
+                    : info.durationMs;
+            if (trimEnd - trimStart >= 10.0) {
+                segments.push_back(VideoSegment{trimStart, trimEnd});
+            }
+        }
+        double totalRange = 0.0;
+        for (const auto &segment : segments) {
+            totalRange += segment.endMs - segment.startMs;
+        }
+        if (totalRange < 50.0) {
             return std::unexpected("trim range is too small");
         }
         std::error_code ec;
@@ -717,14 +744,12 @@ public:
             return std::unexpected(videoStateResult.error());
         }
         VideoReaderState videoState = std::move(*videoStateResult);
-        seekReader(videoState.reader.Get(), trimStart);
 
         ComPtr<IMFSourceReader> audioReader;
         if (info.hasAudio) {
             auto audioResult = createAudioReader(input);
             if (audioResult) {
                 audioReader = *audioResult;
-                seekReader(audioReader.Get(), trimStart);
             }
         }
 
@@ -819,120 +844,167 @@ public:
         }
 
         GdiSubtitleCanvas subtitleCanvas(outWidth, outHeight);
-        NextVideoFrame videoFrame;
-        bool videoEof = false;
-        bool haveVideo = readNextVideoFrame(videoState, trimStart, trimEnd,
-                                            videoFrame, videoEof);
-        NextAudioChunk audioChunk;
-        bool audioEof = false;
-        bool haveAudio =
-            withAudio && readNextAudioChunk(audioReader.Get(), trimStart,
-                                            trimEnd, audioChunk, audioEof);
-        const double totalRange = std::max(1.0, trimEnd - trimStart);
+        double outputBaseMs = 0.0;
         double lastProgress = -1.0;
         std::int64_t writtenFrames = 0;
+        LONGLONG lastVideoTimestamp = -1;
+        LONGLONG lastAudioTimestamp = -1;
         const LONGLONG frameDuration = 10000000LL / fpsInt;
-        while (haveVideo || haveAudio) {
-            if (haveVideo &&
-                (!haveAudio || videoFrame.relativeMs <= audioChunk.relativeMs))
-            {
-                const std::string subtitle =
-                    activeSubtitle(options, videoFrame.originalMs);
-                if (options.burnSubtitles && !subtitle.empty() &&
-                    subtitleCanvas.valid())
-                {
-                    subtitleCanvas.drawSubtitle(videoFrame.image, subtitle);
-                }
-                const DWORD rowBytes =
-                    static_cast<DWORD>(videoFrame.image.width) * 4;
-                const DWORD imageBytes =
-                    rowBytes * static_cast<DWORD>(videoFrame.image.height);
-                ComPtr<IMFMediaBuffer> buffer;
-                if (FAILED(MFCreateMemoryBuffer(imageBytes, &buffer)) ||
-                    !buffer)
-                {
-                    writer->Finalize();
-                    return std::unexpected(
-                        "cannot allocate output video buffer");
-                }
-                BYTE *destination = nullptr;
-                if (FAILED(buffer->Lock(&destination, nullptr, nullptr))) {
-                    writer->Finalize();
-                    return std::unexpected("cannot lock output video buffer");
-                }
-                for (int row = 0; row < videoFrame.image.height; ++row) {
-                    const auto *source =
-                        videoFrame.image.pixels.data() +
-                        static_cast<std::size_t>(videoFrame.image.height - 1 -
-                                                 row) *
-                            videoFrame.image.stride;
-                    std::memcpy(destination +
-                                    static_cast<std::size_t>(row) * rowBytes,
-                                source, rowBytes);
-                }
-                buffer->Unlock();
-                buffer->SetCurrentLength(imageBytes);
-                ComPtr<IMFSample> sample;
-                MFCreateSample(&sample);
-                sample->AddBuffer(buffer.Get());
-                const LONGLONG timestamp = std::max<LONGLONG>(
-                    static_cast<LONGLONG>(writtenFrames * frameDuration),
-                    static_cast<LONGLONG>(videoFrame.relativeMs * 10000.0));
-                sample->SetSampleTime(timestamp);
-                sample->SetSampleDuration(frameDuration);
-                if (FAILED(writer->WriteSample(videoStream, sample.Get()))) {
-                    writer->Finalize();
-                    return std::unexpected("cannot write output video frame");
-                }
-                ++writtenFrames;
-                const double progress = std::clamp(
-                    (videoFrame.originalMs - trimStart) / totalRange, 0.0, 1.0);
-                if (options.onProgress && progress != lastProgress) {
-                    lastProgress = progress;
-                    options.onProgress(progress);
-                }
-                haveVideo = readNextVideoFrame(videoState, trimStart, trimEnd,
-                                               videoFrame, videoEof);
-            }
-            else if (haveAudio) {
-                const DWORD byteCount =
-                    static_cast<DWORD>(audioChunk.samples.size()) *
-                    sizeof(std::int16_t);
-                ComPtr<IMFMediaBuffer> buffer;
-                if (FAILED(MFCreateMemoryBuffer(byteCount, &buffer)) || !buffer)
-                {
-                    writer->Finalize();
-                    return std::unexpected(
-                        "cannot allocate output audio buffer");
-                }
-                BYTE *destination = nullptr;
-                if (FAILED(buffer->Lock(&destination, nullptr, nullptr))) {
-                    writer->Finalize();
-                    return std::unexpected("cannot lock output audio buffer");
-                }
-                std::memcpy(destination, audioChunk.samples.data(), byteCount);
-                buffer->Unlock();
-                buffer->SetCurrentLength(byteCount);
-                ComPtr<IMFSample> sample;
-                MFCreateSample(&sample);
-                sample->AddBuffer(buffer.Get());
-                const LONGLONG duration =
-                    static_cast<LONGLONG>(audioChunk.frames) * 10000000LL /
-                    kAudioRate;
-                const LONGLONG timestamp =
-                    static_cast<LONGLONG>(audioChunk.relativeMs * 10000.0);
-                sample->SetSampleTime(timestamp);
-                sample->SetSampleDuration(duration);
-                if (FAILED(writer->WriteSample(audioStream, sample.Get()))) {
-                    writer->Finalize();
-                    return std::unexpected("cannot write output audio sample");
-                }
-                haveAudio = readNextAudioChunk(audioReader.Get(), trimStart,
-                                               trimEnd, audioChunk, audioEof);
-            }
-            else {
+        bool exportFailed = false;
+        std::string exportError;
+        for (const auto &segment : segments) {
+            if (!seekReader(videoState.reader.Get(), segment.startMs)) {
+                exportFailed = true;
+                exportError = "cannot seek input video";
                 break;
             }
+            const bool audioSeekOk =
+                withAudio && seekReader(audioReader.Get(), segment.startMs);
+            NextVideoFrame videoFrame;
+            bool videoEof = false;
+            bool haveVideo =
+                readNextVideoFrame(videoState, segment.startMs, segment.endMs,
+                                   videoFrame, videoEof);
+            NextAudioChunk audioChunk;
+            bool audioEof = false;
+            bool haveAudio =
+                withAudio && audioSeekOk &&
+                readNextAudioChunk(audioReader.Get(), segment.startMs,
+                                   segment.endMs, audioChunk, audioEof);
+            const double segmentLength = segment.endMs - segment.startMs;
+            while (haveVideo || haveAudio) {
+                if (haveVideo && (!haveAudio || videoFrame.relativeMs <=
+                                                    audioChunk.relativeMs))
+                {
+                    const std::string subtitle =
+                        activeSubtitle(options, videoFrame.originalMs);
+                    if (options.burnSubtitles && !subtitle.empty() &&
+                        subtitleCanvas.valid())
+                    {
+                        subtitleCanvas.drawSubtitle(videoFrame.image, subtitle);
+                    }
+                    const DWORD rowBytes =
+                        static_cast<DWORD>(videoFrame.image.width) * 4;
+                    const DWORD imageBytes =
+                        rowBytes * static_cast<DWORD>(videoFrame.image.height);
+                    ComPtr<IMFMediaBuffer> buffer;
+                    if (FAILED(MFCreateMemoryBuffer(imageBytes, &buffer)) ||
+                        !buffer)
+                    {
+                        exportFailed = true;
+                        exportError = "cannot allocate output video buffer";
+                        break;
+                    }
+                    BYTE *destination = nullptr;
+                    if (FAILED(buffer->Lock(&destination, nullptr, nullptr))) {
+                        exportFailed = true;
+                        exportError = "cannot lock output video buffer";
+                        break;
+                    }
+                    for (int row = 0; row < videoFrame.image.height; ++row) {
+                        const auto *source =
+                            videoFrame.image.pixels.data() +
+                            static_cast<std::size_t>(videoFrame.image.height -
+                                                     1 - row) *
+                                videoFrame.image.stride;
+                        std::memcpy(destination +
+                                        static_cast<std::size_t>(row) *
+                                            rowBytes,
+                                    source, rowBytes);
+                    }
+                    buffer->Unlock();
+                    buffer->SetCurrentLength(imageBytes);
+                    ComPtr<IMFSample> sample;
+                    MFCreateSample(&sample);
+                    sample->AddBuffer(buffer.Get());
+                    const double outputTimeMs =
+                        outputBaseMs + videoFrame.relativeMs;
+                    LONGLONG timestamp =
+                        static_cast<LONGLONG>(outputTimeMs * 10000.0);
+                    if (timestamp <= lastVideoTimestamp) {
+                        timestamp = lastVideoTimestamp + 1;
+                    }
+                    lastVideoTimestamp = timestamp;
+                    sample->SetSampleTime(timestamp);
+                    sample->SetSampleDuration(frameDuration);
+                    if (FAILED(writer->WriteSample(videoStream, sample.Get())))
+                    {
+                        exportFailed = true;
+                        exportError = "cannot write output video frame";
+                        break;
+                    }
+                    ++writtenFrames;
+                    const double progress = std::clamp(
+                        (outputBaseMs + videoFrame.relativeMs) / totalRange,
+                        0.0, 1.0);
+                    if (options.onProgress && progress != lastProgress) {
+                        lastProgress = progress;
+                        options.onProgress(progress);
+                    }
+                    haveVideo =
+                        readNextVideoFrame(videoState, segment.startMs,
+                                           segment.endMs, videoFrame, videoEof);
+                }
+                else if (haveAudio) {
+                    const DWORD byteCount =
+                        static_cast<DWORD>(audioChunk.samples.size()) *
+                        sizeof(std::int16_t);
+                    ComPtr<IMFMediaBuffer> buffer;
+                    if (FAILED(MFCreateMemoryBuffer(byteCount, &buffer)) ||
+                        !buffer)
+                    {
+                        exportFailed = true;
+                        exportError = "cannot allocate output audio buffer";
+                        break;
+                    }
+                    BYTE *destination = nullptr;
+                    if (FAILED(buffer->Lock(&destination, nullptr, nullptr))) {
+                        exportFailed = true;
+                        exportError = "cannot lock output audio buffer";
+                        break;
+                    }
+                    std::memcpy(destination, audioChunk.samples.data(),
+                                byteCount);
+                    buffer->Unlock();
+                    buffer->SetCurrentLength(byteCount);
+                    ComPtr<IMFSample> sample;
+                    MFCreateSample(&sample);
+                    sample->AddBuffer(buffer.Get());
+                    const LONGLONG duration =
+                        static_cast<LONGLONG>(audioChunk.frames) * 10000000LL /
+                        kAudioRate;
+                    double outputTimeMs = outputBaseMs + audioChunk.relativeMs;
+                    LONGLONG timestamp =
+                        static_cast<LONGLONG>(outputTimeMs * 10000.0);
+                    if (timestamp <= lastAudioTimestamp) {
+                        timestamp = lastAudioTimestamp + 1;
+                    }
+                    lastAudioTimestamp = timestamp;
+                    sample->SetSampleTime(timestamp);
+                    sample->SetSampleDuration(duration);
+                    if (FAILED(writer->WriteSample(audioStream, sample.Get())))
+                    {
+                        exportFailed = true;
+                        exportError = "cannot write output audio sample";
+                        break;
+                    }
+                    haveAudio =
+                        readNextAudioChunk(audioReader.Get(), segment.startMs,
+                                           segment.endMs, audioChunk, audioEof);
+                }
+                else {
+                    break;
+                }
+            }
+            if (exportFailed) {
+                break;
+            }
+            outputBaseMs += segmentLength;
+        }
+        if (exportFailed) {
+            writer->Finalize();
+            std::filesystem::remove(output, ec);
+            return std::unexpected(exportError);
         }
         if (writtenFrames == 0) {
             writer->Finalize();
@@ -955,5 +1027,78 @@ public:
 std::unique_ptr<VideoEditor> createVideoEditor()
 {
     return std::make_unique<WindowsVideoEditor>();
+}
+
+std::expected<std::optional<std::filesystem::path>, std::string>
+openVideoFileDialog(std::string_view dialogTitle)
+{
+    const HRESULT initResult = CoInitializeEx(
+        nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const bool shouldUninitialize = SUCCEEDED(initResult);
+
+    struct ComGuard
+    {
+        bool active = false;
+
+        ~ComGuard()
+        {
+            if (active) {
+                CoUninitialize();
+            }
+        }
+    } comGuard{shouldUninitialize};
+
+    ComPtr<IFileOpenDialog> dialog;
+    HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr,
+                                  CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
+    if (FAILED(hr) || !dialog) {
+        return std::unexpected("cannot create open dialog");
+    }
+    DWORD options = 0;
+    if (SUCCEEDED(dialog->GetOptions(&options))) {
+        dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST |
+                           FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
+    }
+    if (!dialogTitle.empty()) {
+        dialog->SetTitle(utf8ToWide(dialogTitle).c_str());
+    }
+    const COMDLG_FILTERSPEC fileTypes[] = {
+        {L"视频文件 (*.mp4;*.mov;*.m4v;*.avi;*.mkv;*.wmv)",
+         L"*.mp4;*.mov;*.m4v;*.avi;*.mkv;*.wmv"},
+        {L"所有文件 (*.*)", L"*.*"},
+    };
+    dialog->SetFileTypes(2, fileTypes);
+    dialog->SetFileTypeIndex(1);
+    HWND owner = GetActiveWindow();
+    if (!owner) {
+        const HWND foreground = GetForegroundWindow();
+        DWORD processId = 0;
+        if (foreground) {
+            GetWindowThreadProcessId(foreground, &processId);
+        }
+        if (processId == GetCurrentProcessId()) {
+            owner = foreground;
+        }
+    }
+    hr = dialog->Show(owner);
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+        return std::optional<std::filesystem::path>{};
+    }
+    if (FAILED(hr)) {
+        return std::unexpected("open dialog failed");
+    }
+    ComPtr<IShellItem> result;
+    hr = dialog->GetResult(&result);
+    if (FAILED(hr) || !result) {
+        return std::unexpected("open dialog returned no file");
+    }
+    PWSTR pathText = nullptr;
+    hr = result->GetDisplayName(SIGDN_FILESYSPATH, &pathText);
+    if (FAILED(hr) || !pathText) {
+        return std::unexpected("open dialog returned no path");
+    }
+    std::filesystem::path path(pathText);
+    CoTaskMemFree(pathText);
+    return std::optional<std::filesystem::path>{std::move(path)};
 }
 } // namespace zenny::core

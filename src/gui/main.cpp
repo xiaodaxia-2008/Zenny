@@ -9,6 +9,7 @@
 #include "settings_page.h"
 #include "single_instance.h"
 #include "theme_manager.h"
+#include "tools_page.h"
 #include "tray_controller.h"
 #include "window_activation.h"
 #include "window_appearance.h"
@@ -47,6 +48,17 @@ struct OpenRecordingEditorTask
     bool chinese = false;
 };
 
+void showRecordingEditor(
+    std::vector<std::unique_ptr<zenny::gui::RecordingEditor>> &editors,
+    const std::shared_ptr<zenny::core::ServiceSubtitleContext> &subtitleContext,
+    std::filesystem::path path, bool chinese)
+{
+    auto editor = std::make_unique<zenny::gui::RecordingEditor>(
+        std::move(path), subtitleContext, chinese);
+    editor->show();
+    editors.push_back(std::move(editor));
+}
+
 void openRecordingEditorTask(void *data)
 {
     std::unique_ptr<OpenRecordingEditorTask> task(
@@ -54,10 +66,8 @@ void openRecordingEditorTask(void *data)
     if (!task || !task->editors || !task->subtitleContext) {
         return;
     }
-    auto editor = std::make_unique<zenny::gui::RecordingEditor>(
-        std::move(task->path), *task->subtitleContext, task->chinese);
-    editor->show();
-    task->editors->push_back(std::move(editor));
+    showRecordingEditor(*task->editors, *task->subtitleContext,
+                        std::move(task->path), task->chinese);
 }
 
 std::filesystem::path detectAppRoot()
@@ -136,6 +146,7 @@ struct NavState
     Rid chatButton = R_INVALID_ID;
     Rid historyButton = R_INVALID_ID;
     Rid logButton = R_INVALID_ID;
+    Rid toolsButton = R_INVALID_ID;
     Rid settingsButton = R_INVALID_ID;
     Rid settingsArrow = R_INVALID_ID;
     Rid settingsSubNav = R_INVALID_ID;
@@ -180,6 +191,8 @@ struct NavState
                           index == 1 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
         Rbutton_set_style(logButton,
                           index == 2 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
+        Rbutton_set_style(toolsButton,
+                          index == 4 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
         Rbutton_set_style(settingsButton,
                           index == 3 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
         if (index == 1 && historyPage) {
@@ -337,6 +350,7 @@ int main()
     nav.chatButton = Rwidget_find(window, "navChat");
     nav.historyButton = Rwidget_find(window, "navHistory");
     nav.logButton = Rwidget_find(window, "navLog");
+    nav.toolsButton = Rwidget_find(window, "navTools");
     nav.settingsButton = Rwidget_find(window, "navSettings");
     nav.settingsArrow = Rwidget_find(window, "navSettingsArrow");
     nav.settingsSubNav = Rwidget_find(window, "settingsSubNav");
@@ -352,6 +366,10 @@ int main()
     };
     nav.switcher = Rwidget_find(window, "mainSwitcher");
 
+    auto subtitleContext =
+        std::make_shared<zenny::core::ServiceSubtitleContext>();
+    std::vector<std::unique_ptr<zenny::gui::RecordingEditor>> recordingEditors;
+    std::unique_ptr<zenny::gui::ToolsPage> toolsPage;
     std::unique_ptr<zenny::gui::SettingsPage> settingsPage;
     std::unique_ptr<zenny::gui::LogPage> logPage;
     auto chatPage =
@@ -379,6 +397,9 @@ int main()
             if (logPage) {
                 logPage->refreshTheme();
             }
+            if (toolsPage) {
+                toolsPage->refreshTheme();
+            }
         },
         [&] {
             {
@@ -393,13 +414,24 @@ int main()
     nav.historyPage = historyPage.get();
     nav.logPage = logPage.get();
     nav.settingsPage = settingsPage.get();
+    toolsPage = std::make_unique<zenny::gui::ToolsPage>([&] {
+        bool chinese = false;
+        {
+            std::lock_guard lock(activeLangMutex);
+            chinese = activeLang.rfind("zh", 0) == 0;
+        }
+        showRecordingEditor(recordingEditors, subtitleContext,
+                            std::filesystem::path{}, chinese);
+    });
 
     Rwidget_add_child(nav.switcher, chatPage->rootWidget());
     Rwidget_add_child(nav.switcher, historyPage->rootWidget());
     Rwidget_add_child(nav.switcher, logPage->rootWidget());
     Rwidget_add_child(nav.switcher, settingsPage->rootWidget());
+    Rwidget_add_child(nav.switcher, toolsPage->rootWidget());
 
     nav.selectPage(0);
+    nav.updateSubNavUi();
 
     Raction_bind(
         "nav.chat",
@@ -417,6 +449,12 @@ int main()
         "nav.log",
         [](Rid, const char *, void *userData) {
             static_cast<NavState *>(userData)->selectPage(2);
+        },
+        &nav);
+    Raction_bind(
+        "nav.tools",
+        [](Rid, const char *, void *userData) {
+            static_cast<NavState *>(userData)->selectPage(4);
         },
         &nav);
     Raction_bind(
@@ -459,9 +497,6 @@ int main()
     std::atomic_bool screenshotAskAiPending = false;
     std::mutex screenshotAskAiMutex;
     std::string screenshotAskAiBase64;
-    auto subtitleContext =
-        std::make_shared<zenny::core::ServiceSubtitleContext>();
-    std::vector<std::unique_ptr<zenny::gui::RecordingEditor>> recordingEditors;
 
     zenny::core::ServiceOptions serviceOptions;
     serviceOptions.root = root;

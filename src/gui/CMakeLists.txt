@@ -21,6 +21,7 @@ set(ZENNY_EMBEDDED_ASSETS
     "ui/history_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/history_page.xml"
     "ui/log_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/log_page.xml"
     "ui/settings_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings_page.xml"
+    "ui/tools_page.xml|${PROJECT_SOURCE_DIR}/resources/ui/tools_page.xml"
     "ui/settings/general.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/general.xml"
     "ui/settings/capture.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/capture.xml"
     "ui/settings/hotkeys.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/hotkeys.xml"
@@ -81,6 +82,7 @@ add_executable(Zenny
     log_capture.cpp
     log_page.cpp
     settings_page.cpp
+    tools_page.cpp
     tray_controller.cpp
     theme_manager.cpp
     onboarding_dialog.cpp

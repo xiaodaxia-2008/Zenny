@@ -36,6 +36,7 @@ public:
     RecordingEditor &operator=(const RecordingEditor &) = delete;
 
     void show();
+    bool loadVideo(const std::filesystem::path &path);
 
     Rid window() const
     {
@@ -58,8 +59,12 @@ private:
     void startSubtitleGeneration();
     void startExport();
     void exportSrt();
+    void openVideoDialog();
     void appendCodepoint(std::uint32_t codepoint);
     void setStatus(std::string text, bool error = false);
+    bool isButtonEnabled(int index) const;
+    int segmentAt(double timeMs) const;
+    std::vector<core::SubtitleCue> editedSubtitles() const;
 
     Rect previewRect(float width, float height) const;
     Rect timelineRect() const;
@@ -85,9 +90,9 @@ private:
     double m_previewTimeMs = -1.0;
 
     double m_playheadMs = 0.0;
-    double m_trimStartMs = 0.0;
-    double m_trimEndMs = 0.0;
-    int m_dragMode = 0; // 1 playhead, 2 trim start, 3 trim end
+    std::vector<core::VideoSegment> m_segments;
+    int m_selectedSegment = 0;
+    int m_dragMode = 0; // 1 playhead, 2 segment start, 3 segment end
     int m_hoveredButton = -1;
 
     std::vector<core::SubtitleCue> m_subtitles;

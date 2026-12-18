@@ -1,0 +1,24 @@
+<VBox Spacing="8">
+  <Border Name="toolsHeaderBorder" Padding="16,10,16,10" CornerRadius="8">
+    <HBox Spacing="12">
+      <Label Text="@tools.title" TextSize="18" Slot.VAlign="Center"/>
+      <Label Name="toolsSubtitleLabel" Text="@tools.subtitle" TextSize="12" Slot.VAlign="Center"/>
+    </HBox>
+  </Border>
+  <ScrollBox Name="toolsScroll" Slot.Fill="1">
+    <VBox Name="toolsList" Spacing="10" Slot.Padding="0,0,0,0">
+      <Border Name="toolVideoEditorCardBorder" Padding="4,4,4,4" CornerRadius="8">
+        <Button Name="toolVideoEditorCard" Style="Flat" MinHeight="92" OnClicked="tools.video_editor">
+          <HBox Spacing="16" Slot.HAlign="Fill">
+            <Label Text="🎬" TextSize="34" Width="56" TextAlign="Center" Slot.VAlign="Center"/>
+            <VBox Spacing="4" Slot.Fill="1" Slot.VAlign="Center">
+              <Label Text="@tools.video_editor.title" TextSize="16"/>
+              <Label Text="@tools.video_editor.desc" TextSize="12" Wrap="true"/>
+            </VBox>
+            <Label Text="›" TextSize="22" Slot.VAlign="Center"/>
+          </HBox>
+        </Button>
+      </Border>
+    </VBox>
+  </ScrollBox>
+</VBox>

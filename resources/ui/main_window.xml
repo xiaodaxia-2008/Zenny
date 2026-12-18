@@ -27,6 +27,12 @@
               <Label Text="@nav.log" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
             </HBox>
           </Button>
+          <Button Name="navTools" Style="Flat" OnClicked="nav.tools">
+            <HBox Spacing="8" Slot.HAlign="Fill">
+              <Label Text="🧰" TextSize="14" Width="22" TextAlign="Center" Slot.VAlign="Center"/>
+              <Label Text="@nav.tools" TextAlign="Left" Slot.HAlign="Left" Slot.VAlign="Center" Slot.Fill="1"/>
+            </HBox>
+          </Button>
           <Button Name="navSettings" Style="Flat" OnClicked="nav.settings">
             <HBox Spacing="8" Slot.HAlign="Fill">
               <Label Text="⚙️" TextSize="14" Width="22" TextAlign="Center" Slot.VAlign="Center"/>

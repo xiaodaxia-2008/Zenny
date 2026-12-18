@@ -42,4 +42,11 @@ std::unique_ptr<VideoEditor> createVideoEditor()
 {
     return std::make_unique<NullVideoEditor>();
 }
+
+std::expected<std::optional<std::filesystem::path>, std::string>
+openVideoFileDialog(std::string_view)
+{
+    return std::unexpected(
+        "video file dialog is not supported on this platform");
+}
 } // namespace zenny::core

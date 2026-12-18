@@ -66,11 +66,6 @@ std::string formatTime(double ms, bool withMillis)
     return buffer;
 }
 
-std::string srtTime(double ms)
-{
-    return formatTime(ms, true);
-}
-
 void drawTextLeft(RPainter *painter, const std::string &text, float x, float y,
                   float size, float r, float g, float b, float a)
 {
@@ -117,19 +112,8 @@ RecordingEditor::RecordingEditor(
     : m_path(std::move(path)), m_subtitleContext(std::move(subtitleContext)),
       m_chinese(chinese)
 {
-    m_editor = core::createVideoEditor();
-    if (!m_editor) {
-        m_error = "video editor is not available";
-    }
-    else if (auto info = m_editor->probe(m_path); !info) {
-        m_error = info.error();
-    }
-    else {
-        m_info = *info;
-        m_valid = m_info.width > 0 && m_info.height > 0;
-        m_trimStartMs = 0.0;
-        m_trimEndMs = m_info.durationMs > 0 ? m_info.durationMs : 1000.0;
-        m_playheadMs = 0.0;
+    if (!m_path.empty()) {
+        loadVideo(m_path);
     }
 }
 
@@ -155,14 +139,60 @@ const char *RecordingEditor::tr(const char *zh, const char *en) const
     return m_chinese ? zh : en;
 }
 
+bool RecordingEditor::loadVideo(const std::filesystem::path &path)
+{
+    m_path = path;
+    m_error.clear();
+    m_valid = false;
+    m_editor = core::createVideoEditor();
+    if (!m_editor) {
+        m_error = "video editor is not available";
+        setStatus(m_error, true);
+        return false;
+    }
+    auto info = m_editor->probe(m_path);
+    if (!info) {
+        m_error = info.error();
+        setStatus(m_error, true);
+        if (m_window != R_INVALID_ID) {
+            Rwindow_request_redraw(m_window);
+        }
+        return false;
+    }
+    m_info = *info;
+    m_valid = m_info.width > 0 && m_info.height > 0;
+    m_playheadMs = 0.0;
+    m_segments.clear();
+    if (m_valid) {
+        m_segments.push_back(
+            core::VideoSegment{0.0, std::max(50.0, m_info.durationMs)});
+    }
+    m_selectedSegment = 0;
+    m_subtitles.clear();
+    m_selectedCue = -1;
+    m_subtitleScroll = 0;
+    m_burnSubtitles = false;
+    m_dragMode = 0;
+    m_previewTimeMs = -1.0;
+    setStatus(m_valid ? tr("已导入视频", "Video loaded")
+                      : tr("无效的视频文件", "Invalid video file"),
+              !m_valid);
+    if (m_valid) {
+        requestPreview(0.0);
+    }
+    else if (m_window != R_INVALID_ID) {
+        Rwindow_request_redraw(m_window);
+    }
+    return m_valid;
+}
+
 void RecordingEditor::buildUi()
 {
-    m_window =
-        Rwindow_create("Zenny Recording Editor", 960, 660, R_WINDOW_HIDDEN);
+    m_window = Rwindow_create("Zenny Video Editor", 1040, 720, R_WINDOW_HIDDEN);
     if (m_window == R_INVALID_ID) {
         return;
     }
-    Rwindow_set_title(m_window, tr("Zenny 录制编辑", "Zenny Recording Editor"));
+    Rwindow_set_title(m_window, tr("Zenny 视频剪辑", "Zenny Video Editor"));
     Rwindow_set_close_callback(m_window, &RecordingEditor::closeEntry, this);
     m_widget = Rwidget_create(R_WIDGET_CUSTOM);
     Rwidget_set_focusable(m_widget, R_TRUE);
@@ -177,7 +207,7 @@ void RecordingEditor::show()
     if (m_window == R_INVALID_ID) {
         buildUi();
     }
-    if (m_valid) {
+    if (m_valid && m_previewTexture == R_INVALID_ID) {
         requestPreview(m_playheadMs);
     }
     if (m_window != R_INVALID_ID) {
@@ -230,41 +260,93 @@ RecordingEditor::Rect RecordingEditor::previewRect(float width,
     const float left = 20.0f;
     const float top = 16.0f;
     const float right = width - 20.0f;
-    const float bottom = height - 240.0f;
+    const float bottom = height - 300.0f;
     return Rect{left, top, right, bottom};
 }
 
 RecordingEditor::Rect RecordingEditor::timelineRect() const
 {
-    return Rect{30.0f, 446.0f, 930.0f, 470.0f};
+    return Rect{30.0f, 454.0f, 1010.0f, 482.0f};
 }
 
 RecordingEditor::Rect RecordingEditor::buttonRect(int index) const
 {
-    static constexpr float kLefts[] = {30.0f,  126.0f, 222.0f, 326.0f,
-                                       478.0f, 586.0f, 682.0f, 804.0f};
-    static constexpr float kRights[] = {118.0f, 214.0f, 310.0f, 470.0f,
-                                        570.0f, 674.0f, 794.0f, 900.0f};
-    if (index < 0 || index >= 8) {
-        return {};
+    static constexpr float row1Lefts[] = {30.0f,  156.0f, 282.0f,
+                                          408.0f, 534.0f, 660.0f};
+    static constexpr float row1Rights[] = {148.0f, 274.0f, 400.0f,
+                                           526.0f, 652.0f, 778.0f};
+    static constexpr float row2Lefts[] = {30.0f, 200.0f, 370.0f, 510.0f,
+                                          690.0f};
+    static constexpr float row2Rights[] = {190.0f, 360.0f, 500.0f, 680.0f,
+                                           800.0f};
+    if (index >= 0 && index < 6) {
+        return Rect{row1Lefts[index], 496.0f, row1Rights[index], 528.0f};
     }
-    return Rect{kLefts[index], 488.0f, kRights[index], 520.0f};
+    if (index >= 6 && index < 11) {
+        const int i = index - 6;
+        return Rect{row2Lefts[i], 536.0f, row2Rights[i], 568.0f};
+    }
+    return {};
 }
 
 RecordingEditor::Rect RecordingEditor::subtitleRowRect(int row) const
 {
-    const float top = 548.0f + static_cast<float>(row) * 22.0f;
-    return Rect{34.0f, top, 926.0f, top + 20.0f};
+    const float top = 588.0f + static_cast<float>(row) * 22.0f;
+    return Rect{34.0f, top, 1006.0f, top + 20.0f};
 }
 
 int RecordingEditor::hitButton(float x, float y) const
 {
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 11; ++i) {
         if (contains(buttonRect(i), x, y)) {
             return i;
         }
     }
     return -1;
+}
+
+bool RecordingEditor::isButtonEnabled(int index) const
+{
+    if (index == 0 || index == 10) {
+        return !m_busy.load();
+    }
+    if (!m_valid || m_busy.load()) {
+        return false;
+    }
+    if (index == 7) {
+        return m_info.hasAudio;
+    }
+    return true;
+}
+
+int RecordingEditor::segmentAt(double timeMs) const
+{
+    for (std::size_t i = 0; i < m_segments.size(); ++i) {
+        if (timeMs >= m_segments[i].startMs && timeMs < m_segments[i].endMs) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+std::vector<core::SubtitleCue> RecordingEditor::editedSubtitles() const
+{
+    std::vector<core::SubtitleCue> result;
+    double offset = 0.0;
+    for (const auto &segment : m_segments) {
+        const double length = segment.endMs - segment.startMs;
+        for (const auto &cue : m_subtitles) {
+            const double start = std::max(cue.startMs, segment.startMs);
+            const double end = std::min(cue.endMs, segment.endMs);
+            if (end > start) {
+                result.push_back(core::SubtitleCue{
+                    offset + (start - segment.startMs),
+                    offset + (end - segment.startMs), cue.text});
+            }
+        }
+        offset += length;
+    }
+    return result;
 }
 
 void RecordingEditor::setStatus(std::string text, bool error)
@@ -291,7 +373,7 @@ void RecordingEditor::requestPreview(double timeMs)
     if (!m_editor || !m_valid) {
         return;
     }
-    timeMs = std::clamp(timeMs, 0.0, m_trimEndMs);
+    timeMs = std::clamp(timeMs, 0.0, m_info.durationMs);
     m_playheadMs = timeMs;
     auto frame = m_editor->frameAt(m_path, timeMs);
     if (!frame) {
@@ -342,14 +424,30 @@ void RecordingEditor::appendCodepoint(std::uint32_t codepoint)
     }
 }
 
+void RecordingEditor::openVideoDialog()
+{
+    if (m_busy.load()) {
+        return;
+    }
+    auto picked =
+        core::openVideoFileDialog(tr("选择视频文件", "Open Video File"));
+    if (!picked) {
+        setStatus(picked.error(), true);
+        return;
+    }
+    if (!picked->has_value()) {
+        return;
+    }
+    loadVideo(**picked);
+}
+
 void RecordingEditor::startSubtitleGeneration()
 {
     if (m_busy.load() || !m_valid) {
         return;
     }
     if (!m_info.hasAudio) {
-        setStatus(tr("该录制没有音频轨道", "Recording has no audio track"),
-                  true);
+        setStatus(tr("该视频没有音频轨道", "Video has no audio track"), true);
         return;
     }
     if (!m_subtitleContext) {
@@ -440,12 +538,14 @@ void RecordingEditor::startSubtitleGeneration()
 
 void RecordingEditor::startExport()
 {
-    if (m_busy.load() || !m_valid || !m_editor) {
+    if (m_busy.load() || !m_valid || !m_editor || m_segments.empty()) {
         return;
     }
-    const double endMs =
-        m_trimEndMs > m_trimStartMs ? m_trimEndMs : m_info.durationMs;
-    if (endMs - m_trimStartMs < 50.0) {
+    double total = 0.0;
+    for (const auto &segment : m_segments) {
+        total += segment.endMs - segment.startMs;
+    }
+    if (total < 50.0) {
         setStatus(tr("裁剪范围太小", "Trim range is too small"), true);
         return;
     }
@@ -464,8 +564,7 @@ void RecordingEditor::startExport()
         }
     }
     core::VideoEditOptions options;
-    options.trimStartMs = m_trimStartMs;
-    options.trimEndMs = m_trimEndMs;
+    options.segments = m_segments;
     options.burnSubtitles = m_burnSubtitles && !m_subtitles.empty();
     options.subtitles = m_subtitles;
     m_cancelTasks.store(false);
@@ -528,7 +627,8 @@ void RecordingEditor::startExport()
 
 void RecordingEditor::exportSrt()
 {
-    if (m_subtitles.empty()) {
+    const auto cues = editedSubtitles();
+    if (cues.empty()) {
         setStatus(tr("没有字幕可导出", "No subtitles to export"), true);
         return;
     }
@@ -539,10 +639,11 @@ void RecordingEditor::exportSrt()
         setStatus(tr("无法写入字幕文件", "Cannot write subtitle file"), true);
         return;
     }
-    for (std::size_t i = 0; i < m_subtitles.size(); ++i) {
-        const auto &cue = m_subtitles[i];
+    for (std::size_t i = 0; i < cues.size(); ++i) {
+        const auto &cue = cues[i];
         file << (i + 1) << "\r\n";
-        file << srtTime(cue.startMs) << " --> " << srtTime(cue.endMs) << "\r\n";
+        file << formatTime(cue.startMs, true) << " --> "
+             << formatTime(cue.endMs, true) << "\r\n";
         file << cue.text << "\r\n\r\n";
     }
     file.close();
@@ -569,7 +670,7 @@ int RecordingEditor::handleEvent(const REvent *event)
                 Rwindow_request_redraw(m_window);
             }
         }
-        if (m_dragMode != 0) {
+        if (m_dragMode != 0 && m_valid && !m_segments.empty()) {
             const Rect track = timelineRect();
             const float t =
                 std::clamp((event->x - track.left) /
@@ -577,20 +678,36 @@ int RecordingEditor::handleEvent(const REvent *event)
                            0.0f, 1.0f);
             const double timeMs = static_cast<double>(t) * m_info.durationMs;
             if (m_dragMode == 1) {
-                m_playheadMs = std::clamp(timeMs, m_trimStartMs, m_trimEndMs);
+                m_playheadMs = std::clamp(timeMs, 0.0, m_info.durationMs);
             }
-            else if (m_dragMode == 2) {
-                m_trimStartMs =
-                    std::clamp(timeMs, 0.0, std::max(0.0, m_trimEndMs - 50.0));
-                m_playheadMs =
-                    std::clamp(m_playheadMs, m_trimStartMs, m_trimEndMs);
-            }
-            else if (m_dragMode == 3) {
-                m_trimEndMs = std::clamp(
-                    timeMs, std::min(m_info.durationMs, m_trimStartMs + 50.0),
-                    m_info.durationMs);
-                m_playheadMs =
-                    std::clamp(m_playheadMs, m_trimStartMs, m_trimEndMs);
+            else {
+                auto &segment = m_segments[static_cast<std::size_t>(
+                    std::clamp(m_selectedSegment, 0,
+                               static_cast<int>(m_segments.size()) - 1))];
+                if (m_dragMode == 2) {
+                    const double prevEnd =
+                        m_selectedSegment > 0
+                            ? m_segments[static_cast<std::size_t>(
+                                             m_selectedSegment - 1)]
+                                  .endMs
+                            : 0.0;
+                    segment.startMs =
+                        std::clamp(timeMs, prevEnd,
+                                   std::max(prevEnd, segment.endMs - 50.0));
+                }
+                else {
+                    const double nextStart =
+                        m_selectedSegment + 1 <
+                                static_cast<int>(m_segments.size())
+                            ? m_segments[static_cast<std::size_t>(
+                                             m_selectedSegment + 1)]
+                                  .startMs
+                            : m_info.durationMs;
+                    segment.endMs = std::clamp(
+                        timeMs, std::min(nextStart, segment.startMs + 50.0),
+                        nextStart);
+                }
+                m_playheadMs = std::clamp(m_playheadMs, 0.0, m_info.durationMs);
             }
             if (m_window != R_INVALID_ID) {
                 Rwindow_request_redraw(m_window);
@@ -611,6 +728,139 @@ int RecordingEditor::handleEvent(const REvent *event)
         if (m_busy.load()) {
             return R_TRUE;
         }
+        const int button = hitButton(event->x, event->y);
+        if (button >= 0) {
+            if (!isButtonEnabled(button)) {
+                if (button == 7 && m_valid) {
+                    setStatus(
+                        tr("该视频没有音频轨道", "Video has no audio track"),
+                        true);
+                }
+                return R_TRUE;
+            }
+            switch (button) {
+            case 0:
+                openVideoDialog();
+                break;
+            case 1: {
+                const auto &segment =
+                    m_segments[static_cast<std::size_t>(m_selectedSegment)];
+                if (m_playheadMs > segment.startMs + 50.0 &&
+                    m_playheadMs < segment.endMs)
+                {
+                    m_segments[static_cast<std::size_t>(m_selectedSegment)]
+                        .startMs = m_playheadMs;
+                    setStatus(tr("已设置片段起点", "Segment start updated"));
+                }
+                else {
+                    setStatus(tr("请将播放位置移到选中片段内部",
+                                 "Move the playhead inside the selected clip"),
+                              true);
+                }
+                break;
+            }
+            case 2: {
+                const auto &segment =
+                    m_segments[static_cast<std::size_t>(m_selectedSegment)];
+                if (m_playheadMs < segment.endMs - 50.0 &&
+                    m_playheadMs > segment.startMs)
+                {
+                    m_segments[static_cast<std::size_t>(m_selectedSegment)]
+                        .endMs = m_playheadMs;
+                    setStatus(tr("已设置片段终点", "Segment end updated"));
+                }
+                else {
+                    setStatus(tr("请将播放位置移到选中片段内部",
+                                 "Move the playhead inside the selected clip"),
+                              true);
+                }
+                break;
+            }
+            case 3: {
+                int index = -1;
+                if (m_selectedSegment >= 0 &&
+                    m_selectedSegment < static_cast<int>(m_segments.size()))
+                {
+                    const auto &selected =
+                        m_segments[static_cast<std::size_t>(m_selectedSegment)];
+                    if (m_playheadMs > selected.startMs &&
+                        m_playheadMs < selected.endMs)
+                    {
+                        index = m_selectedSegment;
+                    }
+                }
+                if (index < 0) {
+                    index = segmentAt(m_playheadMs);
+                }
+                if (index >= 0 &&
+                    m_playheadMs >
+                        m_segments[static_cast<std::size_t>(index)].startMs +
+                            50.0 &&
+                    m_playheadMs <
+                        m_segments[static_cast<std::size_t>(index)].endMs -
+                            50.0)
+                {
+                    const core::VideoSegment original =
+                        m_segments[static_cast<std::size_t>(index)];
+                    m_segments[static_cast<std::size_t>(index)].endMs =
+                        m_playheadMs;
+                    m_segments.insert(
+                        m_segments.begin() + index + 1,
+                        core::VideoSegment{m_playheadMs, original.endMs});
+                    m_selectedSegment = index + 1;
+                    setStatus(tr("已在播放处分割片段", "Clip split"));
+                }
+                else {
+                    setStatus(tr("播放位置必须在片段内部且离边缘超过 50ms",
+                                 "Playhead must be inside a clip"),
+                              true);
+                }
+                break;
+            }
+            case 4:
+                if (m_segments.size() <= 1) {
+                    setStatus(tr("至少保留一个片段", "Keep at least one clip"),
+                              true);
+                }
+                else {
+                    m_segments.erase(m_segments.begin() + m_selectedSegment);
+                    m_selectedSegment =
+                        std::clamp(m_selectedSegment, 0,
+                                   static_cast<int>(m_segments.size()) - 1);
+                    setStatus(tr("已删除选中片段", "Clip deleted"));
+                }
+                break;
+            case 5:
+                m_segments = {core::VideoSegment{0.0, m_info.durationMs}};
+                m_selectedSegment = 0;
+                setStatus(tr("已重置剪辑", "Timeline reset"));
+                break;
+            case 6:
+                m_burnSubtitles = !m_burnSubtitles;
+                break;
+            case 7:
+                startSubtitleGeneration();
+                break;
+            case 8:
+                exportSrt();
+                break;
+            case 9:
+                startExport();
+                break;
+            case 10:
+                Rwindow_hide(m_window);
+                break;
+            default:
+                break;
+            }
+            if (m_window != R_INVALID_ID) {
+                Rwindow_request_redraw(m_window);
+            }
+            return R_TRUE;
+        }
+        if (!m_valid) {
+            return R_TRUE;
+        }
         const Rect track = timelineRect();
         if (contains(track, event->x, event->y)) {
             const double t = static_cast<double>(
@@ -618,66 +868,34 @@ int RecordingEditor::handleEvent(const REvent *event)
                                std::max(1.0f, track.right - track.left),
                            0.0f, 1.0f));
             const double timeMs = t * m_info.durationMs;
-            const float startX =
-                track.left +
-                static_cast<float>(m_trimStartMs /
-                                   std::max(1.0, m_info.durationMs)) *
-                    (track.right - track.left);
-            const float endX =
-                track.left +
-                static_cast<float>(m_trimEndMs /
-                                   std::max(1.0, m_info.durationMs)) *
-                    (track.right - track.left);
-            if (std::abs(event->x - startX) <= 8.0f) {
-                m_dragMode = 2;
-            }
-            else if (std::abs(event->x - endX) <= 8.0f) {
-                m_dragMode = 3;
-            }
-            else {
-                m_dragMode = 1;
-                m_playheadMs = std::clamp(timeMs, m_trimStartMs, m_trimEndMs);
-            }
-            return R_TRUE;
-        }
-        const int button = hitButton(event->x, event->y);
-        if (button >= 0) {
-            switch (button) {
-            case 0:
-                if (m_playheadMs <= m_trimEndMs - 50.0) {
-                    m_trimStartMs = m_playheadMs;
-                    setStatus(tr("已设置裁剪起点", "Trim start updated"));
+            if (m_selectedSegment >= 0 &&
+                m_selectedSegment < static_cast<int>(m_segments.size()))
+            {
+                const auto &selected =
+                    m_segments[static_cast<std::size_t>(m_selectedSegment)];
+                const float startX =
+                    track.left +
+                    static_cast<float>(selected.startMs / m_info.durationMs) *
+                        (track.right - track.left);
+                const float endX =
+                    track.left +
+                    static_cast<float>(selected.endMs / m_info.durationMs) *
+                        (track.right - track.left);
+                if (std::abs(event->x - startX) <= 8.0f) {
+                    m_dragMode = 2;
+                    return R_TRUE;
                 }
-                break;
-            case 1:
-                if (m_playheadMs >= m_trimStartMs + 50.0) {
-                    m_trimEndMs = std::min(m_playheadMs, m_info.durationMs);
-                    setStatus(tr("已设置裁剪终点", "Trim end updated"));
+                if (std::abs(event->x - endX) <= 8.0f) {
+                    m_dragMode = 3;
+                    return R_TRUE;
                 }
-                break;
-            case 2:
-                m_trimStartMs = 0.0;
-                m_trimEndMs = m_info.durationMs;
-                setStatus(tr("已重置裁剪", "Trim reset"));
-                break;
-            case 3:
-                m_burnSubtitles = !m_burnSubtitles;
-                break;
-            case 4:
-                startSubtitleGeneration();
-                break;
-            case 5:
-                exportSrt();
-                break;
-            case 6:
-                startExport();
-                break;
-            case 7:
-                Rwindow_hide(m_window);
-                break;
-            default:
-                break;
             }
+            const int hit = segmentAt(timeMs);
+            if (hit >= 0) {
+                m_selectedSegment = hit;
+            }
+            m_dragMode = 1;
+            m_playheadMs = std::clamp(timeMs, 0.0, m_info.durationMs);
             return R_TRUE;
         }
         for (int row = 0; row < 4; ++row) {
@@ -694,7 +912,7 @@ int RecordingEditor::handleEvent(const REvent *event)
         return R_TRUE;
     }
     case R_EVENT_KEY_DOWN: {
-        if (m_busy.load()) {
+        if (m_busy.load() || !m_valid) {
             return R_FALSE;
         }
         if (event->key == R_KEY_BACKSPACE && m_selectedCue >= 0 &&
@@ -723,8 +941,8 @@ int RecordingEditor::handleEvent(const REvent *event)
         if (event->key == R_KEY_LEFT || event->key == R_KEY_RIGHT) {
             const double step = event->key == R_KEY_LEFT ? -1.0 : 1.0;
             const double target = std::clamp(
-                m_playheadMs + step * 1000.0 / std::max(1.0, m_info.fps),
-                m_trimStartMs, m_trimEndMs);
+                m_playheadMs + step * 1000.0 / std::max(1.0, m_info.fps), 0.0,
+                m_info.durationMs);
             requestPreview(target);
             return R_TRUE;
         }
@@ -750,20 +968,27 @@ void RecordingEditor::paint(RPainter *painter, float width, float height)
 {
     Rdraw_rect(painter, 0.0f, 0.0f, width, height, 0.0f, 0.075f, 0.08f, 0.1f,
                1.0f);
-    drawTextLeft(painter, tr("Zenny 录制编辑", "Zenny Recording Editor"), 24.0f,
-                 14.0f, 18.0f, 0.95f, 0.95f, 0.97f, 1.0f);
-    drawTextLeft(painter, pathToUtf8(m_path.filename()), 240.0f, 20.0f, 12.0f,
-                 0.65f, 0.68f, 0.74f, 1.0f);
+    drawTextLeft(painter, tr("Zenny 视频剪辑", "Zenny Video Editor"), 24.0f,
+                 12.0f, 18.0f, 0.95f, 0.95f, 0.97f, 1.0f);
+    if (!m_path.empty()) {
+        drawTextLeft(painter, pathToUtf8(m_path.filename()), 240.0f, 18.0f,
+                     12.0f, 0.65f, 0.68f, 0.74f, 1.0f);
+    }
 
     const Rect preview = previewRect(width, height);
     Rdraw_rect(painter, preview.left, preview.top, preview.right - preview.left,
                preview.bottom - preview.top, 6.0f, 0.03f, 0.03f, 0.04f, 1.0f);
     if (!m_valid) {
+        const std::string message =
+            m_error.empty()
+                ? tr("点击“打开视频”导入已有的视频文件",
+                     "Click Open Video to import an existing video")
+                : tr("无法打开视频：", "Cannot open video: ") + m_error;
         drawTextCentered(
-            painter,
-            tr("无法打开录制文件：", "Cannot open recording: ") + m_error,
-            preview.left, preview.top, preview.right - preview.left,
-            preview.bottom - preview.top, 14.0f, 1.0f, 0.55f, 0.55f, 1.0f);
+            painter, message, preview.left, preview.top,
+            preview.right - preview.left, preview.bottom - preview.top, 15.0f,
+            m_error.empty() ? 0.72f : 1.0f, m_error.empty() ? 0.75f : 0.55f,
+            m_error.empty() ? 0.82f : 0.55f, 1.0f);
     }
     else if (m_previewTexture != R_INVALID_ID && m_previewWidth > 0 &&
              m_previewHeight > 0)
@@ -779,34 +1004,39 @@ void RecordingEditor::paint(RPainter *painter, float width, float height)
         const float y = preview.top + (availH - drawH) * 0.5f;
         Rdraw_image(painter, m_previewTexture, x, y, drawW, drawH, 1.0f, 1.0f,
                     1.0f, 1.0f);
-        if (m_burnSubtitles && m_selectedCue >= 0 &&
-            m_selectedCue < static_cast<int>(m_subtitles.size()))
-        {
-            const auto &cue =
-                m_subtitles[static_cast<std::size_t>(m_selectedCue)];
-            if (m_playheadMs >= cue.startMs && m_playheadMs <= cue.endMs &&
-                !cue.text.empty())
-            {
-                Rdraw_rect(painter, x + drawW * 0.12f, y + drawH * 0.82f,
-                           drawW * 0.76f, drawH * 0.12f, 4.0f, 0.0f, 0.0f, 0.0f,
-                           0.55f);
-                drawTextCentered(painter, cue.text, x + drawW * 0.12f,
-                                 y + drawH * 0.82f, drawW * 0.76f,
-                                 drawH * 0.12f, 16.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+        if (m_burnSubtitles) {
+            for (const auto &cue : m_subtitles) {
+                if (m_playheadMs >= cue.startMs && m_playheadMs <= cue.endMs &&
+                    !cue.text.empty())
+                {
+                    Rdraw_rect(painter, x + drawW * 0.12f, y + drawH * 0.82f,
+                               drawW * 0.76f, drawH * 0.12f, 4.0f, 0.0f, 0.0f,
+                               0.0f, 0.55f);
+                    drawTextCentered(painter, cue.text, x + drawW * 0.12f,
+                                     y + drawH * 0.82f, drawW * 0.76f,
+                                     drawH * 0.12f, 16.0f, 1.0f, 1.0f, 1.0f,
+                                     1.0f);
+                    break;
+                }
             }
         }
     }
 
-    // Time info line.
     const std::string timeLine = formatTime(m_playheadMs, false) + " / " +
                                  formatTime(m_info.durationMs, false);
-    drawTextLeft(painter, timeLine, 30.0f, 414.0f, 14.0f, 0.9f, 0.92f, 0.96f,
+    drawTextLeft(painter, timeLine, 30.0f, 424.0f, 14.0f, 0.9f, 0.92f, 0.96f,
                  1.0f);
-    const std::string trimInfo = tr("裁剪: ", "Trim: ") +
-                                 formatTime(m_trimStartMs, false) + " - " +
-                                 formatTime(m_trimEndMs, false);
-    drawTextLeft(painter, trimInfo, 300.0f, 414.0f, 13.0f, 0.7f, 0.8f, 0.95f,
-                 1.0f);
+    if (m_valid && !m_segments.empty()) {
+        const auto &selected = m_segments[static_cast<std::size_t>(std::clamp(
+            m_selectedSegment, 0, static_cast<int>(m_segments.size()) - 1))];
+        const std::string clipInfo =
+            tr("片段 ", "Clip ") + std::to_string(m_selectedSegment + 1) + "/" +
+            std::to_string(m_segments.size()) + "  " +
+            formatTime(selected.startMs, false) + " - " +
+            formatTime(selected.endMs, false);
+        drawTextLeft(painter, clipInfo, 300.0f, 424.0f, 13.0f, 0.7f, 0.82f,
+                     0.96f, 1.0f);
+    }
     if (m_busy.load()) {
         const std::string progress =
             std::string(m_busyIsSubtitle ? tr("识别字幕 ", "Subtitles ")
@@ -814,59 +1044,73 @@ void RecordingEditor::paint(RPainter *painter, float width, float height)
             std::to_string(static_cast<int>(
                 std::clamp(m_busyProgress.load(), 0.0, 1.0) * 100.0)) +
             "%";
-        drawTextLeft(painter, progress, 780.0f, 414.0f, 13.0f, 1.0f, 0.82f,
+        drawTextLeft(painter, progress, 850.0f, 424.0f, 13.0f, 1.0f, 0.82f,
                      0.4f, 1.0f);
     }
 
-    // Timeline.
+    // Timeline with multi-segment support.
     const Rect track = timelineRect();
     Rdraw_rect(painter, track.left, track.top, track.right - track.left,
                track.bottom - track.top, 4.0f, 0.16f, 0.17f, 0.2f, 1.0f);
-    const double duration = std::max(1.0, m_info.durationMs);
-    const float startX =
-        track.left + static_cast<float>(m_trimStartMs / duration) *
-                         (track.right - track.left);
-    const float endX = track.left + static_cast<float>(m_trimEndMs / duration) *
-                                        (track.right - track.left);
-    Rdraw_rect(painter, startX, track.top, std::max(1.0f, endX - startX),
-               track.bottom - track.top, 4.0f, 0.2f, 0.48f, 0.95f, 0.85f);
-    Rdraw_rect(painter, startX - 2.0f, track.top - 4.0f, 4.0f,
-               track.bottom - track.top + 8.0f, 2.0f, 0.85f, 0.92f, 1.0f, 1.0f);
-    Rdraw_rect(painter, endX - 2.0f, track.top - 4.0f, 4.0f,
-               track.bottom - track.top + 8.0f, 2.0f, 0.85f, 0.92f, 1.0f, 1.0f);
-    const float playX =
-        track.left + static_cast<float>(m_playheadMs / duration) *
-                         (track.right - track.left);
-    Rdraw_rect(painter, playX - 1.0f, track.top - 5.0f, 2.0f,
-               track.bottom - track.top + 10.0f, 1.0f, 1.0f, 0.45f, 0.35f,
-               1.0f);
+    if (m_valid) {
+        const double duration = std::max(1.0, m_info.durationMs);
+        for (std::size_t i = 0; i < m_segments.size(); ++i) {
+            const auto &segment = m_segments[i];
+            const float x0 =
+                track.left + static_cast<float>(segment.startMs / duration) *
+                                 (track.right - track.left);
+            const float x1 =
+                track.left + static_cast<float>(segment.endMs / duration) *
+                                 (track.right - track.left);
+            const bool selected = static_cast<int>(i) == m_selectedSegment;
+            Rdraw_rect(painter, x0, track.top + 2.0f, std::max(1.0f, x1 - x0),
+                       track.bottom - track.top - 4.0f, 3.0f,
+                       selected ? 0.26f : 0.18f, selected ? 0.56f : 0.38f,
+                       0.95f, 0.9f);
+            if (selected) {
+                Rdraw_rect_outline(painter, x0, track.top, x1 - x0,
+                                   track.bottom - track.top, 3.0f, 2.0f, 1.0f,
+                                   0.9f, 0.5f, 1.0f);
+                Rdraw_rect(painter, x0 - 2.0f, track.top - 4.0f, 4.0f,
+                           track.bottom - track.top + 8.0f, 2.0f, 1.0f, 0.92f,
+                           0.55f, 1.0f);
+                Rdraw_rect(painter, x1 - 2.0f, track.top - 4.0f, 4.0f,
+                           track.bottom - track.top + 8.0f, 2.0f, 1.0f, 0.92f,
+                           0.55f, 1.0f);
+            }
+        }
+        const float playX =
+            track.left + static_cast<float>(m_playheadMs / duration) *
+                             (track.right - track.left);
+        Rdraw_rect(painter, playX - 1.0f, track.top - 5.0f, 2.0f,
+                   track.bottom - track.top + 10.0f, 1.0f, 1.0f, 0.45f, 0.35f,
+                   1.0f);
+    }
 
-    // Buttons.
     const std::string burnLabel =
         std::string(tr("烧录字幕: ", "Burn subs: ")) +
         (m_burnSubtitles ? tr("开", "On") : tr("关", "Off"));
-    const char *labels[8] = {
-        tr("设为起点", "Set start"),
-        tr("设为终点", "Set end"),
-        tr("重置裁剪", "Reset trim"),
+    const char *labels[11] = {
+        tr("打开视频", "Open Video"),
+        tr("设为片段起点", "Set clip start"),
+        tr("设为片段终点", "Set clip end"),
+        tr("在播放处分割", "Split at playhead"),
+        tr("删除选中片段", "Delete clip"),
+        tr("重置剪辑", "Reset edit"),
         burnLabel.c_str(),
-        tr("生成字幕", "Subtitles"),
+        m_busy.load() && m_busyIsSubtitle ? tr("识别中...", "Recognizing...")
+                                          : tr("生成字幕", "Subtitles"),
         tr("导出 SRT", "Export SRT"),
-        m_busyIsSubtitle ? tr("识别中...", "Recognizing...")
-                         : tr("导出视频", "Export video"),
+        m_busy.load() && !m_busyIsSubtitle ? tr("导出中...", "Exporting...")
+                                           : tr("导出视频", "Export video"),
         tr("关闭", "Close"),
     };
-    if (m_busy.load() && !m_busyIsSubtitle) {
-        labels[6] = tr("导出中...", "Exporting...");
-    }
-    else if (!m_busy.load()) {
-        labels[6] = tr("导出视频", "Export video");
-    }
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 11; ++i) {
         const Rect rect = buttonRect(i);
-        const bool hovered = i == m_hoveredButton && !m_busy.load();
-        const bool primary = i == 6;
-        const bool active = i == 3 && m_burnSubtitles;
+        const bool enabled = isButtonEnabled(i);
+        const bool hovered = i == m_hoveredButton && enabled;
+        const bool primary = i == 9;
+        const bool active = i == 6 && m_burnSubtitles;
         float r = primary ? 0.16f : 0.2f;
         float g = primary ? 0.45f : 0.22f;
         float b = primary ? 0.92f : 0.26f;
@@ -882,21 +1126,20 @@ void RecordingEditor::paint(RPainter *painter, float width, float height)
         }
         Rdraw_rect(painter, rect.left, rect.top, rect.right - rect.left,
                    rect.bottom - rect.top, 5.0f, r, g, b,
-                   m_busy.load() ? 0.5f : 1.0f);
+                   enabled ? 1.0f : 0.4f);
         drawTextCentered(painter, labels[i], rect.left, rect.top,
                          rect.right - rect.left, rect.bottom - rect.top, 11.0f,
-                         1.0f, 1.0f, 1.0f, m_busy.load() ? 0.6f : 1.0f);
+                         1.0f, 1.0f, 1.0f, enabled ? 1.0f : 0.45f);
     }
 
-    // Subtitle list.
-    Rdraw_rect(painter, 30.0f, 530.0f, 900.0f, 96.0f, 5.0f, 0.11f, 0.115f,
+    Rdraw_rect(painter, 30.0f, 580.0f, 980.0f, 104.0f, 5.0f, 0.11f, 0.115f,
                0.14f, 1.0f);
     if (m_subtitles.empty()) {
         drawTextLeft(
             painter,
             tr("暂无字幕：点击“生成字幕”使用语音识别自动生成",
                "No subtitles yet: click Subtitles to recognize speech"),
-            42.0f, 543.0f, 12.0f, 0.6f, 0.63f, 0.7f, 1.0f);
+            42.0f, 592.0f, 12.0f, 0.6f, 0.63f, 0.7f, 1.0f);
     }
     else {
         if (m_selectedCue >= 0) {
@@ -936,12 +1179,11 @@ void RecordingEditor::paint(RPainter *painter, float width, float height)
             tr("点击字幕选择并按 Delete 删除，输入文字可修改，Backspace 删字",
                "Click a cue to select, Delete removes it, type to edit, "
                "Backspace deletes"),
-            42.0f, 616.0f, 10.5f, 0.5f, 0.53f, 0.6f, 1.0f);
+            42.0f, 664.0f, 10.5f, 0.5f, 0.53f, 0.6f, 1.0f);
     }
 
-    // Status line.
     if (!m_status.empty()) {
-        drawTextLeft(painter, m_status, 30.0f, 632.0f, 12.5f,
+        drawTextLeft(painter, m_status, 30.0f, 696.0f, 12.5f,
                      m_statusError ? 1.0f : 0.72f,
                      m_statusError ? 0.45f : 0.86f,
                      m_statusError ? 0.45f : 0.72f, 1.0f);

@@ -161,6 +161,7 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/voice_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/screen_capture.cpp
         ${ZENNY_CORE_PLATFORM}/screenshot_platform.cpp
+        ${ZENNY_CORE_PLATFORM}/recording_audio.cpp
         ${ZENNY_CORE_PLATFORM}/screen_snap.cpp
         ${ZENNY_CORE_PLATFORM}/screenshot_overlay.cpp
         ${ZENNY_CORE_PLATFORM}/video_encoder.cpp

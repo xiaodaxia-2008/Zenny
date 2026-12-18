@@ -1,10 +1,12 @@
 #include "screen_recorder.h"
+#include "recording_audio.h"
 #include "screenshot.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <spdlog/spdlog.h>
 #include <utility>
 #include <vector>
@@ -152,6 +154,36 @@ void ScreenRecorder::run()
     config.height = outputHeight;
     config.fps = m_spec.fps;
     config.bitrateKbps = m_spec.bitrateKbps;
+    constexpr int kAudioRate = 48000;
+    constexpr int kAudioChannels = 2;
+    config.audioSampleRate = kAudioRate;
+    config.audioChannels = kAudioChannels;
+
+    std::unique_ptr<RecordingAudioCapture> audioCapture;
+    std::mutex audioMutex;
+    std::vector<std::int16_t> audioPending;
+    if (m_spec.format == RecordingFormat::Mp4 &&
+        m_spec.audioSource != RecordingAudioSource::None)
+    {
+        audioCapture = createRecordingAudioCapture();
+        if (audioCapture) {
+            auto startedAudio = audioCapture->start(
+                m_spec.audioSource, [&](std::span<const std::int16_t> samples) {
+                    if (m_paused.load() || m_stop.load()) {
+                        return;
+                    }
+                    std::lock_guard lock(audioMutex);
+                    audioPending.insert(audioPending.end(), samples.begin(),
+                                        samples.end());
+                });
+            if (!startedAudio) {
+                spdlog::warn("[recording] Audio capture unavailable: {}",
+                             startedAudio.error());
+                audioCapture.reset();
+            }
+        }
+    }
+    config.audioEnabled = audioCapture != nullptr;
     if (!encoder) {
         error = "video encoder is not available on this platform";
     }
@@ -168,11 +200,67 @@ void ScreenRecorder::run()
         const bool needsScale =
             outputWidth != m_spec.width || outputHeight != m_spec.height;
         std::vector<std::uint8_t> scaled;
+        std::int64_t audioFramesWritten = 0;
+        std::vector<std::int16_t> silence;
+        const auto writeAudio = [&](const std::int16_t *samples, int frames) {
+            if (!config.audioEnabled || frames <= 0) {
+                return;
+            }
+            RecordedAudio audio;
+            audio.samples = samples;
+            audio.frames = frames;
+            audio.channels = kAudioChannels;
+            audio.sampleRate = kAudioRate;
+            audio.timestampMs = audioFramesWritten * 1000 / kAudioRate;
+            if (auto written = encoder->writeAudio(audio); !written) {
+                error = written.error();
+                return;
+            }
+            audioFramesWritten += frames;
+        };
+        const auto pumpAudio = [&](double targetMs, bool finalFlush) {
+            if (!config.audioEnabled || !error.empty()) {
+                return;
+            }
+            std::vector<std::int16_t> chunk;
+            {
+                std::lock_guard lock(audioMutex);
+                chunk.swap(audioPending);
+            }
+            chunk.resize(chunk.size() - chunk.size() % kAudioChannels);
+            if (!chunk.empty()) {
+                writeAudio(chunk.data(),
+                           static_cast<int>(chunk.size() / kAudioChannels));
+                if (!error.empty()) {
+                    return;
+                }
+            }
+            const std::int64_t targetFrames = static_cast<std::int64_t>(
+                std::max(0.0, targetMs) * kAudioRate / 1000.0);
+            const std::int64_t margin =
+                finalFlush ? 0 : static_cast<std::int64_t>(kAudioRate / 4);
+            while (audioFramesWritten + margin < targetFrames) {
+                const std::int64_t frames = std::min<std::int64_t>(
+                    finalFlush ? kAudioRate / 10 : kAudioRate / 20,
+                    targetFrames - audioFramesWritten);
+                if (frames <= 0) {
+                    break;
+                }
+                silence.assign(
+                    static_cast<std::size_t>(frames) * kAudioChannels, 0);
+                writeAudio(silence.data(), static_cast<int>(frames));
+                if (!error.empty()) {
+                    return;
+                }
+            }
+        };
         while (!m_stop.load()) {
             if (m_paused.load()) {
                 if (!wasPaused) {
                     pauseBegin = std::chrono::steady_clock::now();
                     wasPaused = true;
+                    std::lock_guard lock(audioMutex);
+                    audioPending.clear();
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 continue;
@@ -211,6 +299,11 @@ void ScreenRecorder::run()
                 break;
             }
             ++frameIndex;
+            pumpAudio(frameIndex * frameMs, false);
+            if (!error.empty()) {
+                encoder->cancel();
+                break;
+            }
             const auto deadline =
                 wallStart + pausedTotal +
                 std::chrono::microseconds(static_cast<std::int64_t>(
@@ -228,10 +321,17 @@ void ScreenRecorder::run()
             }
         }
         if (error.empty()) {
-            if (auto finished = encoder->finish(); !finished) {
+            pumpAudio(frameIndex * frameMs, true);
+            if (!error.empty()) {
+                encoder->cancel();
+            }
+            else if (auto finished = encoder->finish(); !finished) {
                 error = finished.error();
             }
         }
+    }
+    if (audioCapture) {
+        audioCapture->stop();
     }
     m_finished = true;
     if (!error.empty()) {

@@ -150,6 +150,51 @@ public:
         {
             return fail("cannot set RGB32 input media type");
         }
+        if (config.audioEnabled) {
+            ComPtr<IMFMediaType> audioOutput;
+            if (FAILED(MFCreateMediaType(&audioOutput)) || !audioOutput) {
+                return fail("cannot create AAC output media type");
+            }
+            audioOutput->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+            audioOutput->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
+            audioOutput->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+            audioOutput->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,
+                                   static_cast<UINT32>(config.audioSampleRate));
+            audioOutput->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS,
+                                   static_cast<UINT32>(config.audioChannels));
+            audioOutput->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 16000);
+            audioOutput->SetUINT32(MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION,
+                                   0x29);
+            if (FAILED(m_writer->AddStream(audioOutput.Get(),
+                                           &m_audioStreamIndex)))
+            {
+                return fail("cannot add AAC audio output stream");
+            }
+            ComPtr<IMFMediaType> audioInput;
+            if (FAILED(MFCreateMediaType(&audioInput)) || !audioInput) {
+                return fail("cannot create PCM input media type");
+            }
+            audioInput->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+            audioInput->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
+            audioInput->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+            audioInput->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,
+                                  static_cast<UINT32>(config.audioSampleRate));
+            audioInput->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS,
+                                  static_cast<UINT32>(config.audioChannels));
+            audioInput->SetUINT32(
+                MF_MT_AUDIO_BLOCK_ALIGNMENT,
+                static_cast<UINT32>(config.audioChannels * 2));
+            audioInput->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
+                                  static_cast<UINT32>(config.audioSampleRate *
+                                                      config.audioChannels *
+                                                      2));
+            if (FAILED(m_writer->SetInputMediaType(m_audioStreamIndex,
+                                                   audioInput.Get(), nullptr)))
+            {
+                return fail("cannot set PCM audio input media type");
+            }
+            m_audioStream = true;
+        }
         if (FAILED(m_writer->BeginWriting())) {
             return fail("cannot begin MP4 writing");
         }
@@ -208,6 +253,51 @@ public:
         return {};
     }
 
+    std::expected<void, std::string>
+    writeAudio(const RecordedAudio &audio) override
+    {
+        if (!m_started || !m_writer) {
+            return std::unexpected("MP4 encoder is not started");
+        }
+        if (!m_audioStream) {
+            return {};
+        }
+        if (!audio.samples || audio.frames <= 0 || audio.channels <= 0 ||
+            audio.sampleRate <= 0)
+        {
+            return {};
+        }
+        const DWORD bytesPerSample = 2;
+        const DWORD byteCount = static_cast<DWORD>(audio.frames) *
+                                static_cast<DWORD>(audio.channels) *
+                                bytesPerSample;
+        ComPtr<IMFMediaBuffer> buffer;
+        if (FAILED(MFCreateMemoryBuffer(byteCount, &buffer)) || !buffer) {
+            return std::unexpected("cannot allocate MP4 audio buffer");
+        }
+        BYTE *destination = nullptr;
+        if (FAILED(buffer->Lock(&destination, nullptr, nullptr))) {
+            return std::unexpected("cannot lock MP4 audio buffer");
+        }
+        std::memcpy(destination, audio.samples, byteCount);
+        buffer->Unlock();
+        buffer->SetCurrentLength(byteCount);
+        ComPtr<IMFSample> sample;
+        if (FAILED(MFCreateSample(&sample)) || !sample) {
+            return std::unexpected("cannot allocate MP4 audio sample");
+        }
+        sample->AddBuffer(buffer.Get());
+        const LONGLONG duration = static_cast<LONGLONG>(audio.frames) *
+                                  10000000LL / std::max(1, audio.sampleRate);
+        const LONGLONG timestamp = audio.timestampMs * 10000LL;
+        sample->SetSampleTime(timestamp);
+        sample->SetSampleDuration(duration);
+        if (FAILED(m_writer->WriteSample(m_audioStreamIndex, sample.Get()))) {
+            return std::unexpected("cannot write MP4 audio frame");
+        }
+        return {};
+    }
+
     std::expected<void, std::string> finish() override
     {
         if (!m_started || !m_writer) {
@@ -244,6 +334,8 @@ public:
 private:
     void reset()
     {
+        m_audioStream = false;
+        m_audioStreamIndex = 0;
         if (m_writer) {
             m_writer.Reset();
         }
@@ -265,6 +357,8 @@ private:
     RecordingConfig m_config;
     ComPtr<IMFSinkWriter> m_writer;
     DWORD m_streamIndex = 0;
+    DWORD m_audioStreamIndex = 0;
+    bool m_audioStream = false;
     std::int64_t m_frameIndex = 0;
     bool m_started = false;
     bool m_comInitialized = false;

@@ -30,6 +30,18 @@ struct RecordingConfig
     int fps = 15;
     // Target average video bitrate in kilobits per second; 0 = automatic.
     int bitrateKbps = 0;
+    bool audioEnabled = false;
+    int audioSampleRate = 48000;
+    int audioChannels = 2;
+};
+
+struct RecordedAudio
+{
+    const std::int16_t *samples = nullptr;
+    int frames = 0;
+    int channels = 2;
+    int sampleRate = 48000;
+    std::int64_t timestampMs = 0;
 };
 
 struct RecordedFrame
@@ -50,6 +62,14 @@ public:
     start(const RecordingConfig &config) = 0;
     virtual std::expected<void, std::string>
     writeFrame(const RecordedFrame &frame) = 0;
+
+    virtual std::expected<void, std::string>
+    writeAudio(const RecordedAudio &audio)
+    {
+        (void)audio;
+        return {};
+    }
+
     virtual std::expected<void, std::string> finish() = 0;
     virtual void cancel() = 0;
 };

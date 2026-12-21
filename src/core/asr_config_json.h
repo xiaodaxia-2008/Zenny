@@ -1,11 +1,30 @@
 #pragma once
 
 #include "asr_config.h"
+#include "speech_recognizer.h"
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 
 namespace zenny::core
 {
+// Returns the online provider settings when the preset is an online ASR
+// source; local sherpa-onnx presets return std::nullopt.
+inline std::optional<OnlineAsrConfig>
+onlineAsrConfigFromJson(const nlohmann::json &preset)
+{
+    if (!preset.is_object() || !preset.value("online", false)) {
+        return std::nullopt;
+    }
+    OnlineAsrConfig config;
+    config.type = preset.value("type", config.type);
+    config.endpoint = preset.value("endpoint", std::string{});
+    config.model = preset.value("currentModel", std::string{});
+    config.apiKey = preset.value("apiKey", std::string{});
+    config.apiRevision = preset.value("apiRevision", std::string{});
+    return config;
+}
+
 inline AsrConfig asrConfigFromJson(const nlohmann::json &document,
                                    std::filesystem::path modelsDir)
 {

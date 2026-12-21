@@ -46,6 +46,7 @@ private:
     void populateTtsProviderCombo();
     void populateEdgeVoiceCombo();
     void updateModelInstallStatus();
+    void refreshAsrOnlineFields();
     void startAsrDownload();
     void startMeloDownload();
     void startWakeDownload();
@@ -139,8 +140,15 @@ private:
 
     // Speech (ASR / TTS)
     Rid m_asrCombo = R_INVALID_ID;
+    Rid m_asrInstallRow = R_INVALID_ID;
     Rid m_asrInstallStatus = R_INVALID_ID;
     Rid m_downloadAsrBtn = R_INVALID_ID;
+    Rid m_asrEndpointRow = R_INVALID_ID;
+    Rid m_asrApiKeyRow = R_INVALID_ID;
+    Rid m_asrModelRow = R_INVALID_ID;
+    Rid m_asrEndpointInput = R_INVALID_ID;
+    Rid m_asrApiKeyInput = R_INVALID_ID;
+    Rid m_asrModelCombo = R_INVALID_ID;
     Rid m_hotwordsEditor = R_INVALID_ID;
     Rid m_ttsProviderCombo = R_INVALID_ID;
     Rid m_ttsEdgeVoiceCombo = R_INVALID_ID;

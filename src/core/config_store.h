@@ -17,6 +17,13 @@ struct LlmProviderUpdate
     std::optional<std::string> apiKey;
 };
 
+struct AsrProviderUpdate
+{
+    std::string endpoint;
+    std::string model;
+    std::optional<std::string> apiKey;
+};
+
 class ConfigStore final
 {
 public:
@@ -36,6 +43,8 @@ public:
     bool applyPatch(const nlohmann::json &patch, std::string &error);
     std::expected<void, std::string>
     updateLlmProvider(const LlmProviderUpdate &update);
+    std::expected<void, std::string>
+    updateAsrProvider(const AsrProviderUpdate &update);
     bool reset(std::string &error);
 
 private:

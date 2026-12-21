@@ -93,6 +93,7 @@ add_library(zenny_core STATIC
     frame_overlay.cpp
     asr_service.cpp
     asr_session.cpp
+    speech_recognizer.cpp
     audio_decode.cpp
     asr_config.cpp
     asr_incremental.cpp

@@ -342,12 +342,21 @@ void SettingsPage::buildUi()
     Rcombo_box_set_changed_callback(
         m_asrCombo,
         [](Rid, int, void *userData) {
-            static_cast<SettingsPage *>(userData)->updateModelInstallStatus();
+            auto *page = static_cast<SettingsPage *>(userData);
+            page->refreshAsrOnlineFields();
+            page->updateModelInstallStatus();
         },
         this);
+    m_asrInstallRow = Rwidget_find(m_root, "asrInstallRow");
     m_asrInstallStatus = Rwidget_find(m_root, "asrInstallStatus");
     m_mutedLabels.push_back(m_asrInstallStatus);
     m_downloadAsrBtn = Rwidget_find(m_root, "downloadAsrBtn");
+    m_asrEndpointRow = Rwidget_find(m_root, "asrEndpointRow");
+    m_asrApiKeyRow = Rwidget_find(m_root, "asrApiKeyRow");
+    m_asrModelRow = Rwidget_find(m_root, "asrModelRow");
+    m_asrEndpointInput = Rwidget_find(m_root, "asrEndpointInput");
+    m_asrApiKeyInput = Rwidget_find(m_root, "asrApiKeyInput");
+    m_asrModelCombo = Rwidget_find(m_root, "asrModelCombo");
     m_hotwordsEditor = Rwidget_find(m_root, "hotwordsEditor");
 
     m_ttsProviderCombo = Rwidget_find(m_root, "ttsProviderCombo");
@@ -626,6 +635,7 @@ void SettingsPage::loadFromStore()
     if (!m_asrIds.empty()) {
         Rcombo_box_set_selected(m_asrCombo, selectedAsr);
     }
+    refreshAsrOnlineFields();
 
     std::string hotwordsText;
     if (settings.contains("hotwords") && settings.at("hotwords").is_array()) {
@@ -1002,6 +1012,43 @@ void SettingsPage::saveSettings()
         }
     }
 
+    if (asrIdx >= 0 && asrIdx < static_cast<int>(m_asrIds.size())) {
+        const auto doc = m_configStore->document();
+        const auto presets = doc.value("asrPresets", nlohmann::json::object());
+        const auto &asrId = m_asrIds[static_cast<size_t>(asrIdx)];
+        if (presets.contains(asrId) && presets.at(asrId).value("online", false))
+        {
+            const std::string asrEndpoint =
+                m_asrEndpointInput != R_INVALID_ID &&
+                        Rtext_input_get_text(m_asrEndpointInput)
+                    ? Rtext_input_get_text(m_asrEndpointInput)
+                    : "";
+            const std::string asrModel =
+                m_asrModelCombo != R_INVALID_ID &&
+                        Rcombo_box_get_text(m_asrModelCombo)
+                    ? Rcombo_box_get_text(m_asrModelCombo)
+                    : "";
+            const std::string asrApiKey =
+                m_asrApiKeyInput != R_INVALID_ID &&
+                        Rtext_input_get_text(m_asrApiKeyInput)
+                    ? Rtext_input_get_text(m_asrApiKeyInput)
+                    : "";
+            if (!asrEndpoint.empty() && !asrModel.empty()) {
+                if (auto res = m_configStore->updateAsrProvider(
+                        core::AsrProviderUpdate{asrEndpoint, asrModel,
+                                                asrApiKey});
+                    !res)
+                {
+                    const char *err = res.error().c_str();
+                    Rlabel_set_text(
+                        m_statusLabel,
+                        Rtr_format("settings.speech.online_failed", &err, 1));
+                    return;
+                }
+            }
+        }
+    }
+
     Rlabel_set_text(m_statusLabel, Rtr("settings.saved"));
     if (m_onSaved) {
         m_onSaved();
@@ -1176,6 +1223,55 @@ bool SettingsPage::isModelInstalled(
            checkRoot(std::filesystem::current_path(ec) / "models");
 }
 
+void SettingsPage::refreshAsrOnlineFields()
+{
+    const int index =
+        m_asrCombo != R_INVALID_ID ? Rcombo_box_get_selected(m_asrCombo) : -1;
+    bool online = false;
+    nlohmann::json preset = nlohmann::json::object();
+    if (m_configStore && index >= 0 &&
+        index < static_cast<int>(m_asrIds.size()))
+    {
+        const auto document = m_configStore->document();
+        const auto presets =
+            document.value("asrPresets", nlohmann::json::object());
+        const auto &id = m_asrIds[static_cast<size_t>(index)];
+        if (presets.contains(id) && presets.at(id).is_object()) {
+            online = presets.at(id).value("online", false);
+            if (online) {
+                preset = presets.at(id);
+            }
+        }
+    }
+    for (const Rid row : {m_asrEndpointRow, m_asrApiKeyRow, m_asrModelRow}) {
+        if (row != R_INVALID_ID) {
+            Rwidget_set_visibility(row, online ? R_VISIBLE : R_COLLAPSED);
+        }
+    }
+    if (!online) {
+        return;
+    }
+    if (m_asrEndpointInput != R_INVALID_ID) {
+        Rtext_input_set_text(m_asrEndpointInput,
+                             preset.value("endpoint", std::string{}).c_str());
+    }
+    if (m_asrApiKeyInput != R_INVALID_ID) {
+        Rtext_input_set_text(m_asrApiKeyInput,
+                             preset.value("apiKey", std::string{}).c_str());
+    }
+    if (m_asrModelCombo != R_INVALID_ID) {
+        Rcombo_box_clear_items(m_asrModelCombo);
+        const auto models = preset.value("models", nlohmann::json::object());
+        for (const auto &[key, value] : models.items()) {
+            (void)value;
+            Rcombo_box_add_item(m_asrModelCombo, key.c_str());
+        }
+        Rcombo_box_set_text(
+            m_asrModelCombo,
+            preset.value("currentModel", std::string{}).c_str());
+    }
+}
+
 void SettingsPage::updateModelInstallStatus()
 {
     if (!m_configStore) {
@@ -1191,25 +1287,37 @@ void SettingsPage::updateModelInstallStatus()
     // ASR status
     const int asrIdx = Rcombo_box_get_selected(m_asrCombo);
     bool asrInstalled = false;
+    bool asrOnline = false;
     if (asrIdx >= 0 && asrIdx < static_cast<int>(m_asrIds.size())) {
         const auto asrPresets =
             doc.value("asrPresets", nlohmann::json::object());
         const auto &asrId = m_asrIds[static_cast<size_t>(asrIdx)];
         if (asrPresets.contains(asrId) && asrPresets.at(asrId).is_object()) {
             const auto &preset = asrPresets.at(asrId);
-            const auto dir = preset.value("modelDirName", std::string{});
-            std::vector<std::string> files;
-            if (preset.contains("files") && preset.at("files").is_object()) {
-                for (const auto &entry : preset.at("files").items()) {
-                    if (entry.value().is_string() &&
-                        !entry.value().get<std::string>().empty())
-                    {
-                        files.push_back(entry.value().get<std::string>());
+            asrOnline = preset.value("online", false);
+            if (asrOnline) {
+                asrInstalled = true;
+            }
+            else {
+                const auto dir = preset.value("modelDirName", std::string{});
+                std::vector<std::string> files;
+                if (preset.contains("files") && preset.at("files").is_object())
+                {
+                    for (const auto &entry : preset.at("files").items()) {
+                        if (entry.value().is_string() &&
+                            !entry.value().get<std::string>().empty())
+                        {
+                            files.push_back(entry.value().get<std::string>());
+                        }
                     }
                 }
+                asrInstalled = isModelInstalled(dir, files);
             }
-            asrInstalled = isModelInstalled(dir, files);
         }
+    }
+    if (m_asrInstallRow != R_INVALID_ID) {
+        Rwidget_set_visibility(m_asrInstallRow,
+                               asrOnline ? R_COLLAPSED : R_VISIBLE);
     }
     if (m_asrInstallStatus != R_INVALID_ID) {
         Rlabel_set_text(m_asrInstallStatus,
@@ -1270,6 +1378,9 @@ void SettingsPage::startAsrDownload()
         return;
     }
     const auto &preset = asrPresets.at(asrId);
+    if (preset.value("online", false)) {
+        return;
+    }
     core::ModelInstallRequest req;
     req.id = asrId;
     req.url = preset.value("url", std::string{});

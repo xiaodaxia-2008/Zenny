@@ -189,6 +189,10 @@ settings.speech.not_installed,未安装,Not Installed
 settings.speech.downloading,"下载中 {0}% ({1}/{2} MB)","Downloading {0}% ({1}/{2} MB)"
 settings.speech.extracting,正在解压...,Extracting...
 settings.speech.download_failed,"下载失败: {0}","Download failed: {0}"
+settings.speech.asr_endpoint,在线语音识别接口,Online ASR Endpoint
+settings.speech.asr_api_key,在线语音识别 API Key,Online ASR API Key
+settings.speech.asr_model_online,在线语音识别模型,Online ASR Model
+settings.speech.online_failed,"在线语音设置保存失败: {0}","Failed to save online ASR settings: {0}"
 
 settings.overlay.section,悬浮窗与交互,Overlay & Interaction
 settings.overlay.opacity,悬浮窗不透明度,Overlay Opacity

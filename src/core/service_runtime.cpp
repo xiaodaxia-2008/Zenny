@@ -10,6 +10,7 @@
 #include "core/desktop_text_input.h"
 #include "core/edge_tts.h"
 #include "core/ffmpeg_decode.h"
+#include "core/http_client.h"
 #include "core/http_request_parser.h"
 #include "core/llm_service.h"
 #include "core/model_installer.h"
@@ -24,6 +25,7 @@
 #include "core/selection_revision.h"
 #include "core/socket_cloexec.h"
 #include "core/speaker_embedding.h"
+#include "core/speech_recognizer.h"
 #include "core/system_tray.h"
 #include "core/text_filter.h"
 #include "core/tts_service.h"
@@ -286,17 +288,19 @@ int zenny::core::runService(const ServiceOptions &options,
         std::vector<Worker> workers;
         std::mutex asrMutex;
         std::atomic_bool asrLoaded{false};
-        std::unique_ptr<zenny::core::AsrService> asrService;
+        zenny::core::CprHttpClient asrHttpClient;
+        std::unique_ptr<zenny::core::SpeechRecognizer> asrService;
         bool hostStreamActive = false;
         std::size_t hostStreamBytes = 0;
         nlohmann::json asrConfig;
-        auto ensureAsr = [&]() -> zenny::core::AsrService & {
+        auto ensureAsr = [&]() -> zenny::core::SpeechRecognizer & {
             const auto config = store.document();
             const auto &settings = config.at("settings");
             const auto id = settings.at("asrProviderId").get<std::string>();
+            const auto &preset = config.at("asrPresets").at(id);
             const nlohmann::json signature = {
                 {"id", id},
-                {"preset", config.at("asrPresets").at(id)},
+                {"preset", preset},
                 {"hotwords",
                  settings.value("hotwords", nlohmann::json::array())}};
             if (!asrService || signature != asrConfig) {
@@ -304,19 +308,27 @@ int zenny::core::runService(const ServiceOptions &options,
                     throw std::runtime_error("finish the active stream before "
                                              "changing the ASR model");
                 }
-                auto models =
-                    options.modelsDir.value_or(options.root / "models");
-                const auto directory = config.at("asrPresets")
-                                           .at(id)
-                                           .at("modelDirName")
-                                           .get<std::string>();
-                const auto fallbackModels = options.fallbackModelsDir.value_or(
-                    zenny::core::appDataDir() / "models");
-                if (!std::filesystem::is_directory(models / directory)) {
-                    models = fallbackModels;
+                std::unique_ptr<zenny::core::SpeechRecognizer> next;
+                if (auto online =
+                        zenny::core::onlineAsrConfigFromJson(preset))
+                {
+                    next = std::make_unique<zenny::core::SpeechRecognizer>(
+                        std::move(*online), asrHttpClient);
                 }
-                auto next = std::make_unique<zenny::core::AsrService>(
-                    zenny::core::asrConfigFromJson(config, models));
+                else {
+                    auto models =
+                        options.modelsDir.value_or(options.root / "models");
+                    const auto directory =
+                        preset.at("modelDirName").get<std::string>();
+                    const auto fallbackModels =
+                        options.fallbackModelsDir.value_or(
+                            zenny::core::appDataDir() / "models");
+                    if (!std::filesystem::is_directory(models / directory)) {
+                        models = fallbackModels;
+                    }
+                    next = std::make_unique<zenny::core::SpeechRecognizer>(
+                        zenny::core::asrConfigFromJson(config, models));
+                }
                 asrService = std::move(next);
                 asrConfig = signature;
                 asrLoaded = true;
@@ -2380,6 +2392,11 @@ int zenny::core::runService(const ServiceOptions &options,
                                             "unknown ASR provider");
                                     }
                                     const auto &preset = presets.at(id);
+                                    if (preset.value("online", false)) {
+                                        throw std::invalid_argument(
+                                            "online ASR providers have no "
+                                            "model files to install");
+                                    }
                                     zenny::core::ModelInstallRequest install;
                                     install.id = id;
                                     install.url =
@@ -2422,10 +2439,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                 for (const auto &[id, preset] :
                                      document.at("asrPresets").items())
                                 {
+                                    const bool online =
+                                        preset.value("online", false);
                                     const auto directory =
                                         resolveModelDir(preset.value(
                                             "modelDirName", std::string{}));
                                     bool installed =
+                                        online ||
                                         std::filesystem::is_directory(
                                             directory);
                                     for (const auto &file :
@@ -2449,6 +2469,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                     asr.push_back(
                                         {{"id", id},
                                          {"name", preset.value("name", id)},
+                                         {"online", online},
                                          {"installed", installed}});
                                 }
                                 nlohmann::json llm = nlohmann::json::array();

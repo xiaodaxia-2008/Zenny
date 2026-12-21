@@ -30,6 +30,7 @@ struct AsrSpec
     std::string url;
     std::string directory;
     std::vector<std::string> requiredFiles;
+    bool online = false;
 };
 
 std::vector<std::string> presetFiles(const nlohmann::json &preset)
@@ -74,11 +75,13 @@ AsrSpec resolveAsrSpec(const nlohmann::json &document)
     if (presets.contains(id) && presets.at(id).is_object()) {
         const auto &preset = presets.at(id);
         spec.name = preset.value("name", id);
+        spec.online = preset.value("online", false);
         spec.url = preset.value("url", std::string{});
         spec.directory = preset.value("modelDirName", std::string{});
         spec.requiredFiles = presetFiles(preset);
     }
-    if (spec.directory.empty() || spec.requiredFiles.empty()) {
+    if (!spec.online && (spec.directory.empty() || spec.requiredFiles.empty()))
+    {
         spec.id = kDefaultAsrId;
         spec.name = kDefaultAsrName;
         spec.url = kDefaultAsrUrl;
@@ -123,7 +126,8 @@ bool isAsrInstalled(const AsrSpec &spec, const std::filesystem::path &root)
 bool needsOnboarding(const core::ConfigStore &configStore,
                      const std::filesystem::path &root)
 {
-    return !isAsrInstalled(resolveAsrSpec(configStore.document()), root);
+    const auto spec = resolveAsrSpec(configStore.document());
+    return !spec.online && !isAsrInstalled(spec, root);
 }
 
 OnboardingDialog::OnboardingDialog(

@@ -116,6 +116,12 @@ returned or accepted by this API.
 `hotwords` is an array of at most 1000 single-line strings, each at most 256
 UTF-8 bytes. Updating it reloads the ASR service on the next recognition.
 
+`asrProviderId` selects any entry in `asrPresets`: a local sherpa-onnx model or
+an online provider such as Google Gemini (`"online": true` with `endpoint`,
+`currentModel` and `apiKey`). Online providers serve the same
+OpenAI-compatible transcription endpoints, but streaming is only available with
+local streaming models.
+
 Updates are validated before persistence. Invalid JSON or values return HTTP
 400, an unsupported content type returns 415, an unknown path returns 404,
 and a disallowed browser-origin/Host request returns 403. Requests are limited

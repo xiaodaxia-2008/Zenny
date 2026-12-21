@@ -124,6 +124,7 @@ struct AppSettings
     bool copyToClipboard = false;
     bool restoreClipboard = true;
     bool saveOcrScreenshot = false;
+    bool preferAccessibilityOverOcr = true;
     bool ocrEnglishWordsOnly = false;
     bool saveAsrAudio = false;
     int pasteDelayMs = 200;

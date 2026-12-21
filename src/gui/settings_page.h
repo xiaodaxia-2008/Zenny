@@ -154,6 +154,7 @@ private:
     Rid m_useClipboardCheck = R_INVALID_ID;
     Rid m_copyClipboardCheck = R_INVALID_ID;
     Rid m_restoreClipboardCheck = R_INVALID_ID;
+    Rid m_preferAccessibilityCheck = R_INVALID_ID;
     Rid m_ocrEnglishOnlyCheck = R_INVALID_ID;
     Rid m_startMinimizedCheck = R_INVALID_ID;
 

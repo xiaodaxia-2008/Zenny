@@ -71,6 +71,7 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("llmProviderId", settings.llmProviderId);
     assign("llmSystemPrompt", settings.llmSystemPrompt);
     assign("llmUserPrompt", settings.llmUserPrompt);
+    assign("preferAccessibilityOverOcr", settings.preferAccessibilityOverOcr);
     assign("ocrEnglishWordsOnly", settings.ocrEnglishWordsOnly);
     assign("ttsProvider", settings.ttsProvider);
     assign("ttsEdgeVoice", settings.ttsEdgeVoice);
@@ -235,6 +236,7 @@ validateConfigPatch(const nlohmann::json &patch)
         }
         else if (key == "useClipboard" || key == "copyToClipboard" ||
                  key == "restoreClipboard" || key == "startMinimized" ||
+                 key == "preferAccessibilityOverOcr" ||
                  key == "ocrEnglishWordsOnly" ||
                  key == "voiceControlKeywordsEnabled" ||
                  key == "wakeWordEnabled")

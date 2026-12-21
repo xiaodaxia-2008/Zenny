@@ -370,6 +370,8 @@ void SettingsPage::buildUi()
     m_useClipboardCheck = Rwidget_find(m_root, "useClipboardCheck");
     m_copyClipboardCheck = Rwidget_find(m_root, "copyClipboardCheck");
     m_restoreClipboardCheck = Rwidget_find(m_root, "restoreClipboardCheck");
+    m_preferAccessibilityCheck =
+        Rwidget_find(m_root, "preferAccessibilityCheck");
     m_ocrEnglishOnlyCheck = Rwidget_find(m_root, "ocrEnglishOnlyCheck");
     m_startMinimizedCheck = Rwidget_find(m_root, "startMinimizedCheck");
 
@@ -672,6 +674,9 @@ void SettingsPage::loadFromStore()
                           settings.value("restoreClipboard", true) ? R_TRUE
                                                                    : R_FALSE);
     Rcheckbox_set_checked(
+        m_preferAccessibilityCheck,
+        settings.value("preferAccessibilityOverOcr", true) ? R_TRUE : R_FALSE);
+    Rcheckbox_set_checked(
         m_ocrEnglishOnlyCheck,
         settings.value("ocrEnglishWordsOnly", false) ? R_TRUE : R_FALSE);
     Rcheckbox_set_checked(m_startMinimizedCheck,
@@ -828,6 +833,8 @@ void SettingsPage::saveSettings()
          Rcheckbox_is_checked(m_copyClipboardCheck) == R_TRUE},
         {"restoreClipboard",
          Rcheckbox_is_checked(m_restoreClipboardCheck) == R_TRUE},
+        {"preferAccessibilityOverOcr",
+         Rcheckbox_is_checked(m_preferAccessibilityCheck) == R_TRUE},
         {"ocrEnglishWordsOnly",
          Rcheckbox_is_checked(m_ocrEnglishOnlyCheck) == R_TRUE},
         {"startMinimized",

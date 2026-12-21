@@ -107,7 +107,8 @@ parameters such as `charset=utf-8` are allowed). The exposed fields are
 `language`, `theme`, `activeMode`, `triggerHotkey`, `revisionHotkey`,
 `asrProviderId`, `hotwords`, `useClipboard`, `copyToClipboard`, `restoreClipboard`,
 `startMinimized`, `pasteDelayMs`, `overlayOpacity`, `ttsProvider`,
-`ttsEdgeVoice`, `ocrEnglishWordsOnly`, `llmProviderId`, `llmSystemPrompt`, and
+`ttsEdgeVoice`, `preferAccessibilityOverOcr`, `ocrEnglishWordsOnly`,
+`llmProviderId`, `llmSystemPrompt`, and
 `llmUserPrompt`. API keys, provider
 credentials, model paths, and other private or runtime-only values are never
 returned or accepted by this API.

@@ -445,14 +445,21 @@ int zenny::core::runService(const ServiceOptions &options,
             }
             try {
                 const auto contextStart = std::chrono::steady_clock::now();
-                auto uiaText = zenny::core::readContextWindowText();
-                const bool uiaAvailable = uiaText && !uiaText->empty();
+                const bool preferAccessibility =
+                    settings.value("preferAccessibilityOverOcr", true);
+                std::optional<std::string> accessibilityText;
+                if (preferAccessibility) {
+                    auto uiaText = zenny::core::readContextWindowText();
+                    if (uiaText && !uiaText->empty()) {
+                        accessibilityText = std::move(*uiaText);
+                    }
+                }
                 std::string context;
-                if (uiaAvailable) {
-                    // A UIA result is authoritative: OCR only runs when UIA
-                    // yields nothing, even if filtering later leaves the
-                    // context empty.
-                    context = std::move(*uiaText);
+                if (accessibilityText) {
+                    // An accessibility-tree result is authoritative: OCR only
+                    // runs when it yields nothing, even if filtering later
+                    // leaves the context empty.
+                    context = std::move(*accessibilityText);
                     const auto elapsedMs =
                         std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::steady_clock::now() - contextStart)
@@ -462,6 +469,10 @@ int zenny::core::runService(const ServiceOptions &options,
                                  context.size(), elapsedMs);
                 }
                 else {
+                    if (!preferAccessibility) {
+                        spdlog::info("[context] Accessibility text disabled, "
+                                     "using OCR");
+                    }
                     const auto ocrStart = std::chrono::steady_clock::now();
                     auto image = zenny::core::captureContextWindow();
                     if (!image) {
@@ -2585,19 +2596,34 @@ int zenny::core::runService(const ServiceOptions &options,
                                         args.at("text").get<std::string>();
                                     auto context =
                                         args.value("context", std::string{});
-                                    if (args.value("capture_context", false)) {
-                                        auto image =
-                                            zenny::core::captureContextWindow();
-                                        if (!image) {
-                                            throw std::runtime_error(
-                                                image.error());
-                                        }
-                                        context = recognizeImage(*image).text;
-                                    }
-                                    zenny::core::CprHttpClient http;
                                     const auto document = store.document();
                                     const auto &settings =
                                         document.at("settings");
+                                    if (args.value("capture_context", false)) {
+                                        bool captured = false;
+                                        if (settings.value(
+                                                "preferAccessibilityOverOcr",
+                                                true))
+                                        {
+                                            auto uiaText = zenny::core::
+                                                readContextWindowText();
+                                            if (uiaText && !uiaText->empty()) {
+                                                context = std::move(*uiaText);
+                                                captured = true;
+                                            }
+                                        }
+                                        if (!captured) {
+                                            auto image = zenny::core::
+                                                captureContextWindow();
+                                            if (!image) {
+                                                throw std::runtime_error(
+                                                    image.error());
+                                            }
+                                            context =
+                                                recognizeImage(*image).text;
+                                        }
+                                    }
+                                    zenny::core::CprHttpClient http;
                                     auto filtered = filterContextText(
                                         std::move(context),
                                         settings.value("ocrEnglishWordsOnly",

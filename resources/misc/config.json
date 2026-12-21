@@ -34,6 +34,7 @@
     "copyToClipboard": false,
     "restoreClipboard": true,
     "saveOcrScreenshot": false,
+    "preferAccessibilityOverOcr": true,
     "ocrEnglishWordsOnly": true,
     "saveAsrAudio": false,
     "pasteDelayMs": 200,

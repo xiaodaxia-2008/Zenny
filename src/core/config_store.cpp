@@ -297,6 +297,7 @@ nlohmann::json ConfigStore::state() const
                             "regexReplacements",
                             "ttsProvider",
                             "ttsEdgeVoice",
+                            "preferAccessibilityOverOcr",
                             "ocrEnglishWordsOnly",
                             "llmProviderId",
                             "llmSystemPrompt",

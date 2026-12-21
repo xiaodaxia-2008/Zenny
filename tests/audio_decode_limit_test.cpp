@@ -44,12 +44,13 @@ int main(int argc, char **argv)
         }
         const auto decoded = zenny::core::decodeRecognitionAudio(input);
         const auto speaker = zenny::core::decodeRecognitionAudio(input, 16000);
-        return decoded && speaker && decoded->sampleRate == 16000 &&
+        // A zero sample rate keeps the source rate; an explicit rate resamples.
+        return decoded && speaker && decoded->sampleRate == 48000 &&
                        speaker->sampleRate == 16000 && decoded->channels == 1 &&
                        speaker->channels == 1 &&
-                       decoded->samples.size() >= 15900 &&
-                       decoded->samples.size() <= 17000 &&
-                       decoded->samples == speaker->samples
+                       decoded->samples.size() >= 48000 &&
+                       speaker->samples.size() >= 15900 &&
+                       speaker->samples.size() <= 17000
                    ? 0
                    : 1;
     }

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <utility>
 
@@ -199,6 +200,32 @@ std::string deriveModelsUrl(std::string endpoint)
         return endpoint;
     }
     return endpoint + "/models";
+}
+
+// Gemini's model list does not expose input modalities, so keep the models
+// that plausibly accept audio and drop speech synthesis, image, music and
+// other non-ASR families.
+bool looksLikeSpeechModel(std::string_view id, std::string_view displayName,
+                          std::string_view description)
+{
+    std::string haystack;
+    haystack.reserve(id.size() + displayName.size() + description.size() + 2);
+    haystack.append(id)
+        .append(" ")
+        .append(displayName)
+        .append(" ")
+        .append(description);
+    std::transform(
+        haystack.begin(), haystack.end(), haystack.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    static constexpr std::array<std::string_view, 12> kRejected = {
+        "tts",          "text-to-speech", "image",    "nano-banana",
+        "lyria",        "music",          "robotics", "computer-use",
+        "computer use", "embedding",      "aqa",      "gemma"};
+    return std::none_of(kRejected.begin(), kRejected.end(),
+                        [&](std::string_view token) {
+                            return haystack.find(token) != std::string::npos;
+                        });
 }
 
 } // namespace
@@ -1797,7 +1824,11 @@ void SettingsPage::startModelFetch(bool asr)
                         if (name.starts_with("models/")) {
                             name.erase(0, 7);
                         }
-                        if (!name.empty()) {
+                        if (!name.empty() &&
+                            looksLikeSpeechModel(
+                                name, item.value("displayName", std::string{}),
+                                item.value("description", std::string{})))
+                        {
                             res.models.push_back(std::move(name));
                         }
                     }
@@ -1827,7 +1858,19 @@ void SettingsPage::startModelFetch(bool asr)
                         }
                     }
                 }
-                std::sort(res.models.begin(), res.models.end());
+                std::sort(res.models.begin(), res.models.end(),
+                          [asr](const std::string &a, const std::string &b) {
+                              if (asr) {
+                                  const bool aTranscribe =
+                                      a.find("transcribe") != std::string::npos;
+                                  const bool bTranscribe =
+                                      b.find("transcribe") != std::string::npos;
+                                  if (aTranscribe != bTranscribe) {
+                                      return aTranscribe;
+                                  }
+                              }
+                              return a < b;
+                          });
                 res.ok = true;
             }
             catch (const std::exception &e) {

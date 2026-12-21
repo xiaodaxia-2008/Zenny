@@ -182,12 +182,17 @@ std::string deriveModelsUrl(std::string endpoint)
     }
     constexpr std::string_view kChatSuffix = "/chat/completions";
     constexpr std::string_view kCompSuffix = "/completions";
+    constexpr std::string_view kInteractionsSuffix = "/interactions";
     if (endpoint.ends_with(kChatSuffix)) {
         endpoint.resize(endpoint.size() - kChatSuffix.size());
         return endpoint + "/models";
     }
     if (endpoint.ends_with(kCompSuffix)) {
         endpoint.resize(endpoint.size() - kCompSuffix.size());
+        return endpoint + "/models";
+    }
+    if (endpoint.ends_with(kInteractionsSuffix)) {
+        endpoint.resize(endpoint.size() - kInteractionsSuffix.size());
         return endpoint + "/models";
     }
     if (endpoint.ends_with("/models")) {
@@ -230,6 +235,7 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.record_revision");
     Raction_unbind("settings.record_screenshot");
     Raction_unbind("settings.fetch_models");
+    Raction_unbind("settings.fetch_asr_models");
     Raction_unbind("settings.reset_token_stats");
     Raction_unbind("settings.reset_llm_prompts");
     Raction_unbind("settings.reset_hotkeys");
@@ -357,6 +363,7 @@ void SettingsPage::buildUi()
     m_asrEndpointInput = Rwidget_find(m_root, "asrEndpointInput");
     m_asrApiKeyInput = Rwidget_find(m_root, "asrApiKeyInput");
     m_asrModelCombo = Rwidget_find(m_root, "asrModelCombo");
+    m_fetchAsrModelsBtn = Rwidget_find(m_root, "fetchAsrModelsBtn");
     m_hotwordsEditor = Rwidget_find(m_root, "hotwordsEditor");
 
     m_ttsProviderCombo = Rwidget_find(m_root, "ttsProviderCombo");
@@ -475,6 +482,12 @@ void SettingsPage::buildUi()
         "settings.fetch_models",
         [](Rid, const char *, void *userData) {
             static_cast<SettingsPage *>(userData)->fetchModels();
+        },
+        this);
+    Raction_bind(
+        "settings.fetch_asr_models",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->fetchAsrModels();
         },
         this);
 
@@ -1690,17 +1703,35 @@ void SettingsPage::stopFetchTimer()
 
 void SettingsPage::fetchModels()
 {
+    startModelFetch(false);
+}
+
+void SettingsPage::fetchAsrModels()
+{
+    startModelFetch(true);
+}
+
+void SettingsPage::startModelFetch(bool asr)
+{
     if (m_fetchWorker.joinable()) {
         m_fetchWorker.request_stop();
         m_fetchWorker.join();
     }
 
-    const std::string endpoint = Rtext_input_get_text(m_endpointInput)
-                                     ? Rtext_input_get_text(m_endpointInput)
-                                     : "";
-    const std::string apiKey = Rtext_input_get_text(m_apiKeyInput)
-                                   ? Rtext_input_get_text(m_apiKeyInput)
-                                   : "";
+    const std::string endpoint =
+        asr ? (Rtext_input_get_text(m_asrEndpointInput)
+                   ? Rtext_input_get_text(m_asrEndpointInput)
+                   : "")
+            : (Rtext_input_get_text(m_endpointInput)
+                   ? Rtext_input_get_text(m_endpointInput)
+                   : "");
+    const std::string apiKey =
+        asr ? (Rtext_input_get_text(m_asrApiKeyInput)
+                   ? Rtext_input_get_text(m_asrApiKeyInput)
+                   : "")
+            : (Rtext_input_get_text(m_apiKeyInput)
+                   ? Rtext_input_get_text(m_apiKeyInput)
+                   : "");
     if (endpoint.empty()) {
         const char *err = "Endpoint is empty";
         Rlabel_set_text(m_statusLabel,
@@ -1708,9 +1739,13 @@ void SettingsPage::fetchModels()
         return;
     }
 
+    m_fetchTargetAsr = asr;
     const std::string url = deriveModelsUrl(endpoint);
-    Rwidget_set_enabled(m_fetchModelsBtn, R_FALSE);
-    Rbutton_set_text(m_fetchModelsBtn, Rtr("settings.llm.fetching"));
+    const Rid button = asr ? m_fetchAsrModelsBtn : m_fetchModelsBtn;
+    if (button != R_INVALID_ID) {
+        Rwidget_set_enabled(button, R_FALSE);
+        Rbutton_set_text(button, Rtr("settings.llm.fetching"));
+    }
 
     if (m_fetchTimer == R_INVALID_ID) {
         m_fetchTimer = Rtimer_create(
@@ -1721,12 +1756,17 @@ void SettingsPage::fetchModels()
             this);
     }
 
-    m_fetchWorker = std::jthread([this, url, apiKey](std::stop_token) {
+    m_fetchWorker = std::jthread([this, url, apiKey, asr](std::stop_token) {
         core::HttpRequest req;
         req.url = url;
         req.timeout = std::chrono::milliseconds(15000);
         if (!apiKey.empty()) {
-            req.headers["Authorization"] = "Bearer " + apiKey;
+            if (asr) {
+                req.headers["x-goog-api-key"] = apiKey;
+            }
+            else {
+                req.headers["Authorization"] = "Bearer " + apiKey;
+            }
         }
 
         core::CprHttpClient client;
@@ -1744,7 +1784,25 @@ void SettingsPage::fetchModels()
         else {
             try {
                 const auto json = nlohmann::json::parse(resp.body);
-                if (json.contains("data") && json.at("data").is_array()) {
+                if (asr && json.contains("models") &&
+                    json.at("models").is_array())
+                {
+                    // Gemini returns names like "models/gemini-2.5-flash";
+                    // the request wants the bare model id.
+                    for (const auto &item : json.at("models")) {
+                        if (!item.is_object()) {
+                            continue;
+                        }
+                        auto name = item.value("name", std::string{});
+                        if (name.starts_with("models/")) {
+                            name.erase(0, 7);
+                        }
+                        if (!name.empty()) {
+                            res.models.push_back(std::move(name));
+                        }
+                    }
+                }
+                else if (json.contains("data") && json.at("data").is_array()) {
                     for (const auto &item : json.at("data")) {
                         if (item.is_object() && item.contains("id") &&
                             item.at("id").is_string())
@@ -1799,8 +1857,12 @@ void SettingsPage::pollFetchModels()
     }
 
     stopFetchTimer();
-    Rwidget_set_enabled(m_fetchModelsBtn, R_TRUE);
-    Rbutton_set_text(m_fetchModelsBtn, Rtr("settings.llm.fetch_models"));
+    const bool asr = m_fetchTargetAsr;
+    const Rid button = asr ? m_fetchAsrModelsBtn : m_fetchModelsBtn;
+    if (button != R_INVALID_ID) {
+        Rwidget_set_enabled(button, R_TRUE);
+        Rbutton_set_text(button, Rtr("settings.llm.fetch_models"));
+    }
 
     if (!res->ok) {
         const char *err = res->error.c_str();
@@ -1809,18 +1871,18 @@ void SettingsPage::pollFetchModels()
         return;
     }
 
-    const std::string current = Rcombo_box_get_text(m_modelCombo)
-                                    ? Rcombo_box_get_text(m_modelCombo)
-                                    : "";
-    Rcombo_box_clear_items(m_modelCombo);
+    const Rid combo = asr ? m_asrModelCombo : m_modelCombo;
+    const std::string current =
+        Rcombo_box_get_text(combo) ? Rcombo_box_get_text(combo) : "";
+    Rcombo_box_clear_items(combo);
     for (const auto &id : res->models) {
-        Rcombo_box_add_item(m_modelCombo, id.c_str());
+        Rcombo_box_add_item(combo, id.c_str());
     }
     if (!current.empty()) {
-        Rcombo_box_set_text(m_modelCombo, current.c_str());
+        Rcombo_box_set_text(combo, current.c_str());
     }
     else if (!res->models.empty()) {
-        Rcombo_box_set_selected(m_modelCombo, 0);
+        Rcombo_box_set_selected(combo, 0);
     }
 
     const std::string countStr = std::to_string(res->models.size());

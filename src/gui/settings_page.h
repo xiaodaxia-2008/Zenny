@@ -59,6 +59,8 @@ private:
     void stopHotkeyRecord();
     int handleHotkeyEvent(const REvent *event);
     void fetchModels();
+    void fetchAsrModels();
+    void startModelFetch(bool asr);
     void pollFetchModels();
     void stopFetchTimer();
     void onThemeSelected(int index);
@@ -97,6 +99,7 @@ private:
 
     std::mutex m_fetchMutex;
     std::optional<FetchModelsResult> m_pendingModels;
+    bool m_fetchTargetAsr = false;
     std::jthread m_fetchWorker;
     Rid m_fetchTimer = R_INVALID_ID;
 
@@ -149,6 +152,7 @@ private:
     Rid m_asrEndpointInput = R_INVALID_ID;
     Rid m_asrApiKeyInput = R_INVALID_ID;
     Rid m_asrModelCombo = R_INVALID_ID;
+    Rid m_fetchAsrModelsBtn = R_INVALID_ID;
     Rid m_hotwordsEditor = R_INVALID_ID;
     Rid m_ttsProviderCombo = R_INVALID_ID;
     Rid m_ttsEdgeVoiceCombo = R_INVALID_ID;

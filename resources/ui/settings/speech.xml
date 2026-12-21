@@ -31,7 +31,10 @@
       </HBox>
       <HBox Name="asrModelRow" Spacing="12">
         <Label Text="@settings.speech.asr_model_online" Width="165" Slot.VAlign="Center"/>
-        <ComboBox Name="asrModelCombo" Editable="true" Slot.Fill="1"/>
+        <HBox Spacing="8" Slot.Fill="1">
+          <ComboBox Name="asrModelCombo" Editable="true" Slot.Fill="1"/>
+          <Button Name="fetchAsrModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_asr_models"/>
+        </HBox>
       </HBox>
       <Label Text="@settings.speech.hotwords" TextSize="13"/>
       <TextEditor Name="hotwordsEditor" Wrap="true" MinHeight="100" Slot.Fill="1" Placeholder="@settings.speech.hotwords_ph"/>

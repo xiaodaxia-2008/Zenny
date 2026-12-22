@@ -450,7 +450,8 @@ int zenny::core::runService(const ServiceOptions &options,
         };
         const auto collectContext =
             [&](const nlohmann::json &settings,
-                const std::function<void(std::string_view)> &onStage)
+                const std::function<void(std::string_view)> &onStage,
+                std::string_view textToExclude)
             -> std::expected<std::string, std::string> {
             if (onStage) {
                 onStage("Reading focused input context...");
@@ -517,7 +518,14 @@ int zenny::core::runService(const ServiceOptions &options,
                         .count();
                 spdlog::info("[context] Filtered context: {} -> {} bytes ({} ms)",
                              rawContextBytes, filtered->size(), filterMs);
-                return std::move(*filtered);
+                // Terms already spelled that way in the input cannot resolve a
+                // correction; leaving them in only suggests the current text
+                // is confirmed by the screen.
+                auto terms =
+                    zenny::core::excludeContextTerms(*filtered, textToExclude);
+                spdlog::info("[context] Excluded input terms: {} -> {} bytes",
+                             filtered->size(), terms.size());
+                return terms;
             }
             catch (const std::exception &error) {
                 return std::unexpected(error.what());
@@ -992,7 +1000,8 @@ int zenny::core::runService(const ServiceOptions &options,
                 {
                     std::string context;
                     if (mode == "asr_llm_ocr") {
-                        auto collected = collectContext(settings, onStage);
+                        auto collected =
+                            collectContext(settings, onStage, text);
                         if (collected) {
                             context = std::move(*collected);
                         }
@@ -1457,7 +1466,8 @@ int zenny::core::runService(const ServiceOptions &options,
                         settings,
                         [&](std::string_view stage) {
                             showOverlay("✨", overlayText(stage), true);
-                        });
+                        },
+                        text);
                     collected)
                 {
                     context = std::move(*collected);
@@ -2654,6 +2664,8 @@ int zenny::core::runService(const ServiceOptions &options,
                                             filtered.error());
                                     }
                                     context = std::move(*filtered);
+                                    context = zenny::core::excludeContextTerms(
+                                        context, text);
                                     const auto &provider =
                                         document.at("llmPresets")
                                             .at(settings.at("llmProviderId")

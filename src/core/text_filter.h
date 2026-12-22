@@ -29,4 +29,12 @@ applyRegexReplacements(std::string_view text,
                        const std::vector<RegexReplacementRule> &rules);
 
 std::string extractEnglishWords(std::string_view text);
+
+// Drops space separated context terms that already occur verbatim in the
+// input text. Matching is ASCII case-insensitive and, for terms that start or
+// end with an ASCII word character, respects word boundaries. Such a term
+// cannot help choosing between correction candidates; keeping it only
+// anchors the model to the current, possibly wrong, wording.
+std::string excludeContextTerms(std::string_view context,
+                                std::string_view input);
 } // namespace zenny::core

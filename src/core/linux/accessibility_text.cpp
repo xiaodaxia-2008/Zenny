@@ -330,8 +330,11 @@ std::expected<std::string, std::string> readContextWindowText()
         String name(atspi_accessible_get_name(item.node.get(), &error));
         g_clear_error(&error);
         append(name.get());
+        // The focused control is the one being corrected: skip its text so it
+        // is not fed back as context confirming its own wording.
+        const bool focused = hasState(item.node.get(), ATSPI_STATE_FOCUSED);
         Text text(atspi_accessible_get_text_iface(item.node.get()));
-        if (text) {
+        if (text && !focused) {
             const int length =
                 atspi_text_get_character_count(text.get(), &error);
             g_clear_error(&error);

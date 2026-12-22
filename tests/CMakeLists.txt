@@ -5,6 +5,10 @@ target_link_libraries(ZennySpeakerEmbeddingTest PRIVATE zenny_core)
 add_test(NAME ZennySpeakerEmbedding COMMAND ZennySpeakerEmbeddingTest ${PROJECT_SOURCE_DIR})
 set_tests_properties(ZennySpeakerEmbedding PROPERTIES SKIP_RETURN_CODE 77)
 
+add_executable(ZennyTextFilterTest text_filter_test.cpp)
+target_link_libraries(ZennyTextFilterTest PRIVATE zenny_core)
+add_test(NAME ZennyTextFilter COMMAND ZennyTextFilterTest)
+
 find_program(ZENNY_UV_EXECUTABLE uv)
 set(ZENNY_ASR_TEST_MODELS_DIR "" CACHE PATH "Optional directory containing Paraformer and FunASR Nano models for integration tests")
 set(ZENNY_TTS_TEST_MODELS_DIR "" CACHE PATH "Optional directory containing MeloTTS models for integration tests")

@@ -271,8 +271,19 @@ std::expected<std::string, std::string> readContextWindowText()
         queue.pop_front();
         ++visited;
 
+        // The focused control is the one being corrected. Feeding its own
+        // text back as context would only anchor the model to the current
+        // wording, so its text content is skipped (its accessible name, which
+        // is usually a label, is still collected).
+        BOOL keyboardFocus = FALSE;
+        const bool focused =
+            SUCCEEDED(
+                current.elem->get_CurrentHasKeyboardFocus(&keyboardFocus)) &&
+            keyboardFocus != FALSE;
+
         IUnknown *rawTextUnk = nullptr;
-        if (SUCCEEDED(current.elem->GetCurrentPattern(UIA_TextPatternId,
+        if (!focused &&
+            SUCCEEDED(current.elem->GetCurrentPattern(UIA_TextPatternId,
                                                       &rawTextUnk)) &&
             rawTextUnk)
         {
@@ -299,7 +310,8 @@ std::expected<std::string, std::string> readContextWindowText()
         }
 
         IUnknown *rawValUnk = nullptr;
-        if (SUCCEEDED(current.elem->GetCurrentPattern(UIA_ValuePatternId,
+        if (!focused &&
+            SUCCEEDED(current.elem->GetCurrentPattern(UIA_ValuePatternId,
                                                       &rawValUnk)) &&
             rawValUnk)
         {

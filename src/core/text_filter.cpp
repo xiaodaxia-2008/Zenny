@@ -600,4 +600,67 @@ applyRegexReplacements(std::string_view text,
     }
     return output;
 }
+
+namespace
+{
+char asciiLower(char c)
+{
+    return isAsciiUpper(c) ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+bool termOccursInInput(std::string_view term, std::string_view loweredInput)
+{
+    std::string loweredTerm(term);
+    for (auto &c : loweredTerm) {
+        c = asciiLower(c);
+    }
+    if (loweredTerm.empty()) {
+        return false;
+    }
+    const bool checkLeft = isAsciiWord(loweredTerm.front());
+    const bool checkRight = isAsciiWord(loweredTerm.back());
+    auto pos = loweredInput.find(loweredTerm);
+    while (pos != std::string_view::npos) {
+        const bool leftOk =
+            !checkLeft || pos == 0 || !isAsciiWord(loweredInput[pos - 1]);
+        const auto end = pos + loweredTerm.size();
+        const bool rightOk = !checkRight || end >= loweredInput.size() ||
+                             !isAsciiWord(loweredInput[end]);
+        if (leftOk && rightOk) {
+            return true;
+        }
+        pos = loweredInput.find(loweredTerm, pos + 1);
+    }
+    return false;
+}
+} // namespace
+
+std::string excludeContextTerms(std::string_view context,
+                                std::string_view input)
+{
+    if (context.empty() || input.empty()) {
+        return std::string(context);
+    }
+    std::string loweredInput(input);
+    for (auto &c : loweredInput) {
+        c = asciiLower(c);
+    }
+    std::string result;
+    std::size_t index = 0;
+    while (index < context.size()) {
+        const auto end = context.find(' ', index);
+        const auto term = context.substr(index, end == std::string_view::npos
+                                                    ? std::string_view::npos
+                                                    : end - index);
+        index = end == std::string_view::npos ? context.size() : end + 1;
+        if (term.empty() || termOccursInInput(term, loweredInput)) {
+            continue;
+        }
+        if (!result.empty()) {
+            result += ' ';
+        }
+        result += term;
+    }
+    return result;
+}
 } // namespace zenny::core

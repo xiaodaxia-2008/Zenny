@@ -139,6 +139,7 @@ private:
     Rid m_apiKeyInput = R_INVALID_ID;
     Rid m_llmSystemPromptEditor = R_INVALID_ID;
     Rid m_llmUserPromptEditor = R_INVALID_ID;
+    Rid m_llmHistoryRoundsInput = R_INVALID_ID;
     Rid m_tokenStatsLabel = R_INVALID_ID;
 
     // Speech (ASR / TTS)

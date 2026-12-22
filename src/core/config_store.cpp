@@ -341,7 +341,8 @@ nlohmann::json ConfigStore::state() const
                             "ocrEnglishWordsOnly",
                             "llmProviderId",
                             "llmSystemPrompt",
-                            "llmUserPrompt"})
+                            "llmUserPrompt",
+                            "llmHistoryRounds"})
     {
         if (settings.contains(key)) {
             result[key] = settings.at(key);

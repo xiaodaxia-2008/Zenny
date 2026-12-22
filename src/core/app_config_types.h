@@ -97,6 +97,7 @@ struct AppSettings
     std::string llmProviderId;
     std::string llmSystemPrompt;
     std::string llmUserPrompt;
+    int llmHistoryRounds = 20;
     std::string activeMode = "asr_llm_ocr";
     std::string triggerHotkey = "Ctrl+Alt+Space";
     std::string revisionHotkey;

@@ -1,8 +1,10 @@
 #pragma once
 #include "application_api.h"
 #include "http_client.h"
+#include <deque>
 #include <expected>
 #include <functional>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -56,6 +58,34 @@ struct ChatMessage
     std::vector<std::string> imagesBase64;
 };
 
+// One completed correction round: the text as it was, and what the model
+// returned. Later rounds replay these as conversation context.
+struct PolishTurn
+{
+    std::string input;
+    std::string output;
+};
+
+// Keeps the most recent correction rounds for reuse as conversation history.
+// Shared by the voice polish and the selection revision flows, so it is
+// thread-safe and bounded by maxRounds.
+class PolishHistory
+{
+public:
+    explicit PolishHistory(std::size_t maxRounds = 20);
+
+    void setMaxRounds(std::size_t maxRounds);
+    std::size_t maxRounds() const;
+    std::vector<PolishTurn> turns() const;
+    void record(std::string input, std::string output);
+    void clear();
+
+private:
+    mutable std::mutex m_mutex;
+    std::size_t m_maxRounds = 20;
+    std::deque<PolishTurn> m_turns;
+};
+
 struct ChatResult
 {
     std::string text;
@@ -85,7 +115,8 @@ chat(HttpClient &http, const LlmConfig &config,
 
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
-           const std::string &context, const std::string &hotwords);
+           const std::string &context, const std::string &hotwords,
+           const std::vector<PolishTurn> &history = {});
 
 // Reads the active LLM provider from the application configuration.
 LlmConfig loadLlmConfig(const ConfigStore &store);

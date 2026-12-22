@@ -368,6 +368,7 @@ void SettingsPage::buildUi()
     m_apiKeyInput = Rwidget_find(m_root, "apiKeyInput");
     m_llmSystemPromptEditor = Rwidget_find(m_root, "llmSystemPromptEditor");
     m_llmUserPromptEditor = Rwidget_find(m_root, "llmUserPromptEditor");
+    m_llmHistoryRoundsInput = Rwidget_find(m_root, "llmHistoryRoundsInput");
     m_tokenStatsLabel = Rwidget_find(m_root, "tokenStatsLabel");
     m_mutedLabels.push_back(m_tokenStatsLabel);
 
@@ -647,6 +648,11 @@ void SettingsPage::loadFromStore()
     Rtext_editor_set_text(
         m_llmUserPromptEditor,
         settings.value("llmUserPrompt", std::string{}).c_str());
+    if (m_llmHistoryRoundsInput != R_INVALID_ID) {
+        Rtext_input_set_text(
+            m_llmHistoryRoundsInput,
+            std::to_string(settings.value("llmHistoryRounds", 20)).c_str());
+    }
     updateTokenStatsLabel();
 
     // Populate ASR models
@@ -924,6 +930,34 @@ void SettingsPage::saveSettings()
     }
     else {
         patch["pasteDelayMs"] = 0;
+    }
+
+    const char *rawHistoryRounds =
+        m_llmHistoryRoundsInput != R_INVALID_ID
+            ? Rtext_input_get_text(m_llmHistoryRoundsInput)
+            : nullptr;
+    if (rawHistoryRounds && *rawHistoryRounds) {
+        try {
+            std::size_t parsedLen = 0;
+            const std::string roundsStr(rawHistoryRounds);
+            const int roundsVal = std::stoi(roundsStr, &parsedLen);
+            if (parsedLen != roundsStr.size() || roundsVal < 0 ||
+                roundsVal > 100)
+            {
+                Rlabel_set_text(m_statusLabel,
+                                Rtr("settings.llm.history_rounds_invalid"));
+                return;
+            }
+            patch["llmHistoryRounds"] = roundsVal;
+        }
+        catch (...) {
+            Rlabel_set_text(m_statusLabel,
+                            Rtr("settings.llm.history_rounds_invalid"));
+            return;
+        }
+    }
+    else {
+        patch["llmHistoryRounds"] = 0;
     }
 
     nlohmann::json hotwordsArray = nlohmann::json::array();

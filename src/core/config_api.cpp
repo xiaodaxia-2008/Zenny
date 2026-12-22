@@ -71,6 +71,7 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("llmProviderId", settings.llmProviderId);
     assign("llmSystemPrompt", settings.llmSystemPrompt);
     assign("llmUserPrompt", settings.llmUserPrompt);
+    assign("llmHistoryRounds", settings.llmHistoryRounds);
     assign("preferAccessibilityOverOcr", settings.preferAccessibilityOverOcr);
     assign("ocrEnglishWordsOnly", settings.ocrEnglishWordsOnly);
     assign("ttsProvider", settings.ttsProvider);
@@ -249,6 +250,12 @@ validateConfigPatch(const nlohmann::json &patch)
             if (!value.is_number_integer() || value < 0 || value > 5000) {
                 return fail(
                     "pasteDelayMs must be an integer between 0 and 5000");
+            }
+        }
+        else if (key == "llmHistoryRounds") {
+            if (!value.is_number_integer() || value < 0 || value > 100) {
+                return fail(
+                    "llmHistoryRounds must be an integer between 0 and 100");
             }
         }
         else if (key == "overlayOpacity") {

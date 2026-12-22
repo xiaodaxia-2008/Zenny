@@ -641,6 +641,8 @@ chat(HttpClient &http, const LlmConfig &config,
                   {"llmProviderId", {{"type", "string"}}},
                   {"llmSystemPrompt", {{"type", "string"}}},
                   {"llmUserPrompt", {{"type", "string"}}},
+                  {"llmHistoryRounds",
+                   {{"type", "integer"}, {"minimum", 0}, {"maximum", 100}}},
                   {"ttsProvider",
                    {{"type", "string"}, {"enum", {"edge", "melo"}}}},
                   {"ttsEdgeVoice", {{"type", "string"}}},
@@ -766,9 +768,53 @@ void resetLlmTokenStats()
     saveLlmStatsLocked();
 }
 
+PolishHistory::PolishHistory(std::size_t maxRounds) : m_maxRounds(maxRounds)
+{
+}
+
+void PolishHistory::setMaxRounds(std::size_t maxRounds)
+{
+    std::lock_guard lock(m_mutex);
+    m_maxRounds = maxRounds;
+    while (m_turns.size() > m_maxRounds) {
+        m_turns.pop_front();
+    }
+}
+
+std::size_t PolishHistory::maxRounds() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_maxRounds;
+}
+
+std::vector<PolishTurn> PolishHistory::turns() const
+{
+    std::lock_guard lock(m_mutex);
+    return {m_turns.begin(), m_turns.end()};
+}
+
+void PolishHistory::record(std::string input, std::string output)
+{
+    if (input.empty() || output.empty()) {
+        return;
+    }
+    std::lock_guard lock(m_mutex);
+    m_turns.push_back({std::move(input), std::move(output)});
+    while (m_turns.size() > m_maxRounds) {
+        m_turns.pop_front();
+    }
+}
+
+void PolishHistory::clear()
+{
+    std::lock_guard lock(m_mutex);
+    m_turns.clear();
+}
+
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
-           const std::string &context, const std::string &hotwords)
+           const std::string &context, const std::string &hotwords,
+           const std::vector<PolishTurn> &history)
 {
     if (text.empty()) {
         return std::unexpected("text is empty");
@@ -777,8 +823,8 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
         return std::unexpected("LLM endpoint or model is not configured");
     }
     const auto trimmedContext = trimContext(context);
-    spdlog::info("[llm] context {} -> {} bytes", context.size(),
-                 trimmedContext.size());
+    spdlog::info("[llm] context {} -> {} bytes, {} history rounds",
+                 context.size(), trimmedContext.size(), history.size());
     auto prompt = [&](std::string value) {
         replaceAll(value, "{{input}}", text);
         replaceAll(value, "{{context}}", trimmedContext);
@@ -786,16 +832,24 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
         return value;
     };
     try {
-        nlohmann::json payload = {
-            {"model", config.model},
-            {"stream", false},
-            {"temperature", 0.1},
-            {"reasoning_effort", "low"},
-            {"messages", nlohmann::json::array(
-                             {{{"role", "system"},
-                               {"content", prompt(config.systemPrompt)}},
-                              {{"role", "user"},
-                               {"content", prompt(config.userPrompt)}}})}};
+        nlohmann::json messages = nlohmann::json::array();
+        messages.push_back(
+            {{"role", "system"}, {"content", prompt(config.systemPrompt)}});
+        for (const auto &turn : history) {
+            if (turn.input.empty() || turn.output.empty()) {
+                continue;
+            }
+            messages.push_back({{"role", "user"}, {"content", turn.input}});
+            messages.push_back(
+                {{"role", "assistant"}, {"content", turn.output}});
+        }
+        messages.push_back(
+            {{"role", "user"}, {"content", prompt(config.userPrompt)}});
+        nlohmann::json payload = {{"model", config.model},
+                                  {"stream", false},
+                                  {"temperature", 0.1},
+                                  {"reasoning_effort", "low"},
+                                  {"messages", std::move(messages)}};
         if (config.managedLocalService) {
             payload["chat_template_kwargs"] = {{"enable_thinking", false}};
         }

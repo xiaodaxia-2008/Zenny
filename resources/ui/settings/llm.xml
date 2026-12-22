@@ -32,6 +32,9 @@
       <TextEditor Name="llmSystemPromptEditor" Wrap="true" MinHeight="70" Slot.Fill="1"/>
       <Label Text="@settings.llm.user_prompt" TextSize="13"/>
       <TextEditor Name="llmUserPromptEditor" Wrap="true" MinHeight="70" Slot.Fill="1"/>
+      <SettingRow Label="@settings.llm.history_rounds">
+        <TextInput Name="llmHistoryRoundsInput" Placeholder="20 (0-100)" Slot.Fill="1"/>
+      </SettingRow>
       <HBox Spacing="12">
         <Label Name="tokenStatsLabel" Text="" TextSize="12" Slot.VAlign="Center" Slot.Fill="1"/>
         <Button Text="@settings.llm.token_reset" Style="Flat" OnClicked="settings.reset_token_stats"/>

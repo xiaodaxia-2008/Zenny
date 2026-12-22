@@ -531,6 +531,24 @@ int zenny::core::runService(const ServiceOptions &options,
                 return std::unexpected(error.what());
             }
         };
+        // One history shared by the voice polish and the selection revision
+        // flows; it lives for this process run only.
+        zenny::core::PolishHistory polishHistory;
+        const auto polishWithHistory =
+            [&](HttpClient &http, const LlmConfig &config,
+                const std::string &text, const std::string &context,
+                const std::string &hotwords, const nlohmann::json &settings)
+            -> std::expected<zenny::core::LlmOutput, std::string> {
+            const auto rounds = settings.value("llmHistoryRounds", 20);
+            polishHistory.setMaxRounds(
+                static_cast<std::size_t>(std::clamp(rounds, 0, 100)));
+            auto polished = zenny::core::polishText(
+                http, config, text, context, hotwords, polishHistory.turns());
+            if (polished) {
+                polishHistory.record(text, polished->text);
+            }
+            return polished;
+        };
         zenny::core::TtsModelCache ttsService;
         zenny::core::ModelInstaller modelInstaller;
         const auto configDocument = store.document();
@@ -1037,8 +1055,8 @@ int zenny::core::runService(const ServiceOptions &options,
                             }
                         }
                         zenny::core::CprHttpClient http;
-                        auto polished = zenny::core::polishText(
-                            http, config, text, context, hotwords);
+                        auto polished = polishWithHistory(
+                            http, config, text, context, hotwords, settings);
                         if (!polished) {
                             throw std::runtime_error(polished.error());
                         }
@@ -1484,8 +1502,9 @@ int zenny::core::runService(const ServiceOptions &options,
                 spdlog::info("[revision] Calling polishText (endpoint={}, model={})",
                              config.endpoint, config.model);
                 const auto polishStart = std::chrono::steady_clock::now();
-                auto polished = zenny::core::polishText(
-                    http, config, std::string(text), context, hotwords);
+                auto polished =
+                    polishWithHistory(http, config, std::string(text), context,
+                                      hotwords, settings);
                 spdlog::info(
                     "[revision] LLM polish finished in {} ms",
                     std::chrono::duration_cast<std::chrono::milliseconds>(

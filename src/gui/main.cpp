@@ -386,7 +386,7 @@ int main()
             if (settingsPage) {
                 settingsPage->loadFromStore();
             }
-        });
+        }, window);
     auto historyPage = std::make_unique<zenny::gui::HistoryPage>(historyPath);
     logPage = std::make_unique<zenny::gui::LogPage>(logCapture);
     settingsPage = std::make_unique<zenny::gui::SettingsPage>(

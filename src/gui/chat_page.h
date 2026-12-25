@@ -23,7 +23,8 @@ class ChatPage final
 public:
     ChatPage(std::shared_ptr<core::ConfigStore> configStore,
              std::filesystem::path historyPath,
-             std::function<void()> onConfigUpdated = {});
+             std::function<void()> onConfigUpdated = {},
+             Rid window = R_INVALID_ID);
     ~ChatPage();
 
     ChatPage(const ChatPage &) = delete;
@@ -84,6 +85,7 @@ private:
     std::function<void()> m_onConfigUpdated;
     std::unique_ptr<core::ApplicationApi> m_api;
 
+    Rid m_window = R_INVALID_ID;
     Rid m_root = R_INVALID_ID;
     Rid m_headerBorder = R_INVALID_ID;
     Rid m_contentBorder = R_INVALID_ID;

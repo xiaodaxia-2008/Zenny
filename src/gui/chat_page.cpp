@@ -5,6 +5,8 @@
 #include "../core/http_client.h"
 #include "../core/recognition_history.h"
 
+#include <spdlog/spdlog.h>
+
 #include <chrono>
 #include <cstdint>
 #include <utility>
@@ -30,10 +32,10 @@ std::string joinOutlineLines(const std::vector<std::string> &steps)
 
 ChatPage::ChatPage(std::shared_ptr<core::ConfigStore> configStore,
                    std::filesystem::path historyPath,
-                   std::function<void()> onConfigUpdated)
+                   std::function<void()> onConfigUpdated, Rid window)
     : m_configStore(std::move(configStore)),
       m_historyPath(std::move(historyPath)),
-      m_onConfigUpdated(std::move(onConfigUpdated))
+      m_onConfigUpdated(std::move(onConfigUpdated)), m_window(window)
 {
     m_api = std::make_unique<core::ApplicationApi>(
         [store = m_configStore] {
@@ -370,7 +372,10 @@ void ChatPage::shellApprovalTaskEntry(void *data)
         Rwidget_add_child(row, allowButton);
         Rwidget_add_child(box, row);
         Rwidget_add_child(content, box);
-        approved = Rdialog_run(task->window, content) == 1;
+        const int dialogResult = Rdialog_run(task->window, content);
+        spdlog::info("[chat] Shell approval dialog closed with result {}",
+                     dialogResult);
+        approved = dialogResult == 1;
     }
     if (task) {
         {
@@ -385,13 +390,17 @@ void ChatPage::shellApprovalTaskEntry(void *data)
 bool ChatPage::approveShellCommand(const std::string &command)
 {
     auto state = std::make_shared<ShellApprovalState>();
-    auto *task =
-        new ShellApprovalTask{Rwidget_get_window(m_root), command, state};
+    const Rid window =
+        m_window != R_INVALID_ID ? m_window : Rwidget_get_window(m_root);
+    spdlog::info("[chat] Requesting shell approval for '{}' (window={})",
+                 command, window);
+    auto *task = new ShellApprovalTask{window, command, state};
     Rtask_post(&ChatPage::shellApprovalTaskEntry, task);
     std::unique_lock lock(state->mutex);
     if (!state->cv.wait_for(lock, std::chrono::minutes(5),
                              [&] { return state->done; }))
     {
+        spdlog::warn("[chat] Shell approval dialog timed out");
         return false;
     }
     return state->approved;

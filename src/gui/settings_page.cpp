@@ -265,6 +265,9 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.fetch_asr_models");
     Raction_unbind("settings.reset_token_stats");
     Raction_unbind("settings.reset_llm_prompts");
+    Raction_unbind("settings.prompt_tab_system");
+    Raction_unbind("settings.prompt_tab_user");
+    Raction_unbind("settings.prompt_tab_mcp");
     Raction_unbind("settings.reset_hotkeys");
     Raction_unbind("settings.add_mcp_server");
     Raction_unbind("settings.reset_ui_scale");
@@ -370,18 +373,14 @@ void SettingsPage::buildUi()
     m_apiKeyInput = Rwidget_find(m_root, "apiKeyInput");
     m_llmSystemPromptEditor = Rwidget_find(m_root, "llmSystemPromptEditor");
     m_llmUserPromptEditor = Rwidget_find(m_root, "llmUserPromptEditor");
-    if (Rid promptTabView = Rwidget_find(m_root, "promptTabView");
-        promptTabView != R_INVALID_ID)
-    {
-        if (m_llmSystemPromptEditor != R_INVALID_ID) {
-            Rtab_view_set_tab_title(promptTabView, m_llmSystemPromptEditor,
-                                    Rtr("settings.llm.system_prompt"));
-        }
-        if (m_llmUserPromptEditor != R_INVALID_ID) {
-            Rtab_view_set_tab_title(promptTabView, m_llmUserPromptEditor,
-                                    Rtr("settings.llm.user_prompt"));
-        }
-    }
+    m_promptTabBar = Rwidget_find(m_root, "promptTabBar");
+    m_promptTabSystemBtn = Rwidget_find(m_root, "promptTabSystemBtn");
+    m_promptTabUserBtn = Rwidget_find(m_root, "promptTabUserBtn");
+    m_promptTabMcpBtn = Rwidget_find(m_root, "promptTabMcpBtn");
+    m_promptResetBtn = Rwidget_find(m_root, "promptResetBtn");
+    m_addMcpServerBtn = Rwidget_find(m_root, "addMcpServerBtn");
+    m_promptSwitcher = Rwidget_find(m_root, "promptSwitcher");
+    selectPromptTab(0);
     m_llmHistoryRoundsInput = Rwidget_find(m_root, "llmHistoryRoundsInput");
     m_assistantZennyToolsCheck =
         Rwidget_find(m_root, "assistantZennyToolsCheck");
@@ -520,6 +519,24 @@ void SettingsPage::buildUi()
         "settings.reset_llm_prompts",
         [](Rid, const char *, void *userData) {
             static_cast<SettingsPage *>(userData)->resetLlmPrompts();
+        },
+        this);
+    Raction_bind(
+        "settings.prompt_tab_system",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectPromptTab(0);
+        },
+        this);
+    Raction_bind(
+        "settings.prompt_tab_user",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectPromptTab(1);
+        },
+        this);
+    Raction_bind(
+        "settings.prompt_tab_mcp",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectPromptTab(2);
         },
         this);
     Raction_bind(
@@ -895,6 +912,65 @@ void SettingsPage::onProviderSelected(int index)
                          provider.value("endpoint", std::string{}).c_str());
     Rtext_input_set_text(m_apiKeyInput,
                          provider.value("apiKey", std::string{}).c_str());
+}
+
+void SettingsPage::selectPromptTab(int index)
+{
+    m_promptTabIndex = std::clamp(index, 0, 2);
+    if (m_promptSwitcher != R_INVALID_ID) {
+        Rswitcher_set_index(m_promptSwitcher, m_promptTabIndex);
+    }
+    const bool isMcp = (m_promptTabIndex == 2);
+    if (m_promptResetBtn != R_INVALID_ID) {
+        Rwidget_set_visibility(m_promptResetBtn,
+                               isMcp ? R_COLLAPSED : R_VISIBLE);
+    }
+    if (m_addMcpServerBtn != R_INVALID_ID) {
+        Rwidget_set_visibility(m_addMcpServerBtn,
+                               isMcp ? R_VISIBLE : R_COLLAPSED);
+    }
+    stylePromptTabs();
+}
+
+void SettingsPage::stylePromptTabs()
+{
+    if (m_promptTabBar != R_INVALID_ID) {
+        float tr = 0.5f, tg = 0.5f, tb = 0.5f, ta = 1.0f;
+        Rtheme_get_color(R_COLOR_TEXT, &tr, &tg, &tb, &ta);
+        Rborder_set_material(m_promptTabBar, R_MATERIAL_SOLID);
+        Rborder_set_background(m_promptTabBar, tr, tg, tb, 0.08f);
+        Rborder_set_outline(m_promptTabBar, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float ir = 1.0f, ig = 1.0f, ib = 1.0f, ia = 1.0f;
+    Rtheme_get_color(R_COLOR_INPUT, &ir, &ig, &ib, &ia);
+    float tr = 0.2f, tg = 0.2f, tb = 0.2f, ta = 1.0f;
+    Rtheme_get_color(R_COLOR_TEXT, &tr, &tg, &tb, &ta);
+    const auto styleBtn = [&](Rid btn, bool active) {
+        if (btn == R_INVALID_ID) {
+            return;
+        }
+        Rwidget_set_metric(btn, R_METRIC_CORNER_RADIUS, 11.0f);
+        Rwidget_set_metric(btn, R_METRIC_PADDING_X, 12.0f);
+        Rwidget_set_metric(btn, R_METRIC_PADDING_Y, 4.0f);
+        Rwidget_set_metric(btn, R_METRIC_BORDER_WIDTH, 0.0f);
+        if (active) {
+            Rbutton_set_style(btn, R_BUTTON_DEFAULT);
+            Rwidget_set_color(btn, R_COLOR_CONTROL, ir, ig, ib, 0.98f);
+            Rwidget_set_color(btn, R_COLOR_CONTROL_HOVERED, ir, ig, ib, 0.98f);
+            Rwidget_set_color(btn, R_COLOR_CONTROL_BORDER, 0.0f, 0.0f, 0.0f,
+                              0.0f);
+            Rwidget_set_color(btn, R_COLOR_TEXT, tr, tg, tb, 1.0f);
+        }
+        else {
+            Rbutton_set_style(btn, R_BUTTON_FLAT);
+            Rwidget_set_color(btn, R_COLOR_CONTROL, 0.0f, 0.0f, 0.0f, 0.0f);
+            Rwidget_set_color(btn, R_COLOR_CONTROL_HOVERED, tr, tg, tb, 0.06f);
+            Rwidget_set_color(btn, R_COLOR_TEXT, tr, tg, tb, ta * 0.7f);
+        }
+    };
+    styleBtn(m_promptTabSystemBtn, m_promptTabIndex == 0);
+    styleBtn(m_promptTabUserBtn, m_promptTabIndex == 1);
+    styleBtn(m_promptTabMcpBtn, m_promptTabIndex == 2);
 }
 
 void SettingsPage::resetLlmPrompts()
@@ -2226,6 +2302,7 @@ void SettingsPage::refreshTheme()
     for (Rid label : m_mutedLabels) {
         styleMutedLabel(label);
     }
+    stylePromptTabs();
 }
 
 void SettingsPage::startHotkeyRecord(Rid input, Rid button)
@@ -2366,6 +2443,19 @@ void SettingsPage::startModelFetch(bool asr)
     }
 
     m_fetchTargetAsr = asr;
+    m_fetchProviderId.clear();
+    if (asr) {
+        const int idx = Rcombo_box_get_selected(m_asrCombo);
+        if (idx >= 0 && idx < static_cast<int>(m_asrIds.size())) {
+            m_fetchProviderId = m_asrIds[static_cast<size_t>(idx)];
+        }
+    }
+    else {
+        const int idx = Rcombo_box_get_selected(m_providerCombo);
+        if (idx >= 0 && idx < static_cast<int>(m_providerIds.size())) {
+            m_fetchProviderId = m_providerIds[static_cast<size_t>(idx)];
+        }
+    }
     const std::string url = deriveModelsUrl(endpoint);
     const Rid button = asr ? m_fetchAsrModelsBtn : m_fetchModelsBtn;
     if (button != R_INVALID_ID) {
@@ -2525,6 +2615,40 @@ void SettingsPage::pollFetchModels()
     }
     else if (!res->models.empty()) {
         Rcombo_box_set_selected(combo, 0);
+    }
+
+    if (!res->models.empty() && !m_fetchProviderId.empty() && m_configStore) {
+        auto doc = m_configStore->document();
+        const char *groupKey = asr ? "asrPresets" : "llmPresets";
+        if (doc.contains(groupKey) && doc.at(groupKey).is_object() &&
+            doc.at(groupKey).contains(m_fetchProviderId) &&
+            doc.at(groupKey).at(m_fetchProviderId).is_object())
+        {
+            auto &provider = doc.at(groupKey).at(m_fetchProviderId);
+            const auto existingModels =
+                provider.value("models", nlohmann::json::object());
+            nlohmann::json modelsObj = nlohmann::json::object();
+            for (const auto &id : res->models) {
+                if (existingModels.is_object() && existingModels.contains(id) &&
+                    existingModels.at(id).is_object())
+                {
+                    modelsObj[id] = existingModels.at(id);
+                }
+                else {
+                    modelsObj[id] = {{"name", id}};
+                }
+            }
+            provider["models"] = std::move(modelsObj);
+            std::string saveError;
+            if (!m_configStore->replaceDocument(std::move(doc), saveError)) {
+                spdlog::warn("[settings] Failed to save fetched models for "
+                             "'{}': {}",
+                             m_fetchProviderId, saveError);
+            }
+            else if (!asr && m_onSaved) {
+                m_onSaved();
+            }
+        }
     }
 
     const std::string countStr = std::to_string(res->models.size());

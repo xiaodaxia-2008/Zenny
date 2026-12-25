@@ -72,6 +72,8 @@ private:
     void updateOpacityLabel(float value);
     void updateTokenStatsLabel();
     void resetLlmPrompts();
+    void selectPromptTab(int index);
+    void stylePromptTabs();
     void resetHotkeys();
     void openAddMcpServerDialog();
     void saveSettings();
@@ -108,6 +110,7 @@ private:
     std::mutex m_fetchMutex;
     std::optional<FetchModelsResult> m_pendingModels;
     bool m_fetchTargetAsr = false;
+    std::string m_fetchProviderId;
     std::jthread m_fetchWorker;
     Rid m_fetchTimer = R_INVALID_ID;
 
@@ -150,6 +153,14 @@ private:
     Rid m_apiKeyInput = R_INVALID_ID;
     Rid m_llmSystemPromptEditor = R_INVALID_ID;
     Rid m_llmUserPromptEditor = R_INVALID_ID;
+    Rid m_promptTabBar = R_INVALID_ID;
+    Rid m_promptTabSystemBtn = R_INVALID_ID;
+    Rid m_promptTabUserBtn = R_INVALID_ID;
+    Rid m_promptTabMcpBtn = R_INVALID_ID;
+    Rid m_promptResetBtn = R_INVALID_ID;
+    Rid m_addMcpServerBtn = R_INVALID_ID;
+    Rid m_promptSwitcher = R_INVALID_ID;
+    int m_promptTabIndex = 0;
     Rid m_llmHistoryRoundsInput = R_INVALID_ID;
     Rid m_assistantZennyToolsCheck = R_INVALID_ID;
     Rid m_assistantShellToolCheck = R_INVALID_ID;

@@ -1793,16 +1793,44 @@ void ChatPage::shellApprovalTaskEntry(void *data)
         Rid title = Rlabel_create(Rtr("chat.shell_approval.title"));
         Rlabel_set_text_size(title, 15.0f);
         Rwidget_add_child(box, title);
+        Rid commandFrame = Rwidget_create(R_WIDGET_BORDER);
+        Rborder_set_padding(commandFrame, 10.0f, 8.0f, 10.0f, 8.0f);
+        Rborder_set_corner_radius(commandFrame, 8.0f, 8.0f, 8.0f, 8.0f);
+        Rborder_set_material(commandFrame, R_MATERIAL_SOLID);
+        float ir = 1.0f, ig = 1.0f, ib = 1.0f, ia = 1.0f;
+        Rtheme_get_color(R_COLOR_INPUT, &ir, &ig, &ib, &ia);
+        Rborder_set_background(commandFrame, ir, ig, ib, 0.96f);
+        Rborder_set_outline(commandFrame, 1.0f, br, bg, bb, ba * 0.55f);
+
+        int lineCount = 1;
+        for (const char ch : task->command) {
+            if (ch == '\n') {
+                ++lineCount;
+            }
+        }
+        const int extraWrappedLines =
+            static_cast<int>(task->command.size() / 72);
+        const int estimatedLines = std::max(lineCount, extraWrappedLines + 1);
+        const float scrollHeight = std::clamp(
+            static_cast<float>(estimatedLines) * 19.0f + 8.0f, 48.0f, 300.0f);
+
+        Rid commandScroll = Rwidget_create(R_WIDGET_SCROLL_BOX);
+        Rwidget_set_size(commandScroll, 540.0f, scrollHeight);
         Rid commandLabel = Rlabel_create(task->command.c_str());
+        Rlabel_set_text_size(commandLabel, 12.5f);
         Rlabel_set_wrap(commandLabel, R_TRUE);
         Rlabel_set_selectable(commandLabel, R_TRUE);
-        Rwidget_set_max_size(commandLabel, 520.0f, -1.0f);
-        Rwidget_add_child(box, commandLabel);
+        Rslot_set_halign(commandLabel, R_HALIGN_FILL);
+        Rwidget_add_child(commandScroll, commandLabel);
+        Rwidget_add_child(commandFrame, commandScroll);
+        Rslot_set_halign(commandFrame, R_HALIGN_FILL);
+        Rwidget_add_child(box, commandFrame);
+
         Rid hint = Rlabel_create(Rtr("chat.shell_approval.allow_turn_hint"));
         Rlabel_set_text_size(hint, 12.0f);
         Rlabel_set_wrap(hint, R_TRUE);
         styleMutedLabel(hint);
-        Rwidget_set_max_size(hint, 520.0f, -1.0f);
+        Rwidget_set_max_size(hint, 540.0f, -1.0f);
         Rwidget_add_child(box, hint);
 
         Rid row = Rwidget_create(R_WIDGET_HBOX);

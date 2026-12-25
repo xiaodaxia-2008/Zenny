@@ -88,6 +88,8 @@ add_library(zenny_core STATIC
     service_runtime.cpp
     llm_service.cpp
     chat_session_store.cpp
+    voice_activity_detector.cpp
+    voice_chat_client.cpp
     ffmpeg_decode.cpp
     ffmpeg_hw.cpp
     video_pipeline.cpp

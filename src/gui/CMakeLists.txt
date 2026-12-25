@@ -93,6 +93,7 @@ add_executable(Zenny
     recording_overlay.cpp
     recording_editor.cpp
     audio_preview.cpp
+    voice_player.cpp
     voice_overlay.cpp
     ../core/video_preview_renderer_vk.cpp
 )

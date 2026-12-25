@@ -5,6 +5,7 @@
 
 #include "../core/http_client.h"
 #include "../core/recognition_history.h"
+#include "../core/voice_chat_client.h"
 
 #include <spdlog/spdlog.h>
 
@@ -43,6 +44,10 @@ constexpr const char *kSendSvg =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>)";
 constexpr const char *kBusySvg =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>)";
+constexpr const char *kCallSvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92Z"/></svg>)";
+constexpr const char *kHangupSvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67"/><path d="M6.22 10.68A19.42 19.42 0 0 1 3.07 5.5 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="2" x2="22" y1="2" y2="22"/></svg>)";
 
 Rid createSvgTexture(const char *svg)
 {
@@ -958,11 +963,14 @@ ChatPage::~ChatPage()
     if (m_alive) {
         m_alive->store(false);
     }
+    stopVoiceCall();
     Raction_unbind("chat.clear");
     Raction_unbind("chat.history");
     Raction_unbind("chat.send");
     Raction_unbind("chat.remove_attachment");
     Raction_unbind("chat.voice");
+    Raction_unbind("chat.voice_call_toggle");
+    Raction_unbind("chat.voice_call_interrupt");
     for (auto &[id, worker] : m_workers) {
         (void)id;
         if (worker.joinable()) {
@@ -994,8 +1002,8 @@ ChatPage::~ChatPage()
         Rwidget_destroy(m_messageMenu);
         m_messageMenu = R_INVALID_ID;
     }
-    for (Rid *texture :
-         {&m_micTexture, &m_stopTexture, &m_sendTexture, &m_busyTexture})
+    for (Rid *texture : {&m_micTexture, &m_stopTexture, &m_callTexture,
+                         &m_hangupTexture, &m_sendTexture, &m_busyTexture})
     {
         if (*texture != R_INVALID_ID) {
             Rtexture_destroy(*texture);
@@ -1037,6 +1045,16 @@ void ChatPage::buildUi()
     m_sendIcon = Rwidget_find(m_root, "sendButtonIcon");
     m_voiceButton = Rwidget_find(m_root, "voiceInputBtn");
     m_voiceIcon = Rwidget_find(m_root, "voiceInputIcon");
+    m_voiceCallButton = Rwidget_find(m_root, "voiceCallBtn");
+    m_voiceCallIcon = Rwidget_find(m_root, "voiceCallIcon");
+    m_voiceCallBar = Rwidget_find(m_root, "voiceCallBar");
+    m_voiceCallStatusLabel = Rwidget_find(m_root, "voiceCallStatusLabel");
+    m_voiceCallLevelBar = Rwidget_find(m_root, "voiceCallLevelBar");
+    m_voiceCallInterruptBtn = Rwidget_find(m_root, "voiceCallInterruptBtn");
+    m_voiceCallEndBtn = Rwidget_find(m_root, "voiceCallEndBtn");
+    if (m_voiceCallBar != R_INVALID_ID) {
+        Rwidget_set_visibility(m_voiceCallBar, R_COLLAPSED);
+    }
     m_modelCombo = Rwidget_find(m_root, "modelCombo");
     m_reasoningCombo = Rwidget_find(m_root, "reasoningEffortCombo");
     m_contextRing = Rwidget_find(m_root, "contextIndicator");
@@ -1048,10 +1066,15 @@ void ChatPage::buildUi()
     }
     m_micTexture = createSvgTexture(kMicSvg);
     m_stopTexture = createSvgTexture(kStopSvg);
+    m_callTexture = createSvgTexture(kCallSvg);
+    m_hangupTexture = createSvgTexture(kHangupSvg);
     m_sendTexture = createSvgTexture(kSendSvg);
     m_busyTexture = createSvgTexture(kBusySvg);
     if (m_voiceIcon != R_INVALID_ID && m_micTexture != R_INVALID_ID) {
         Rimage_set_texture(m_voiceIcon, m_micTexture);
+    }
+    if (m_voiceCallIcon != R_INVALID_ID && m_callTexture != R_INVALID_ID) {
+        Rimage_set_texture(m_voiceCallIcon, m_callTexture);
     }
     if (m_sendIcon != R_INVALID_ID && m_sendTexture != R_INVALID_ID) {
         Rimage_set_texture(m_sendIcon, m_sendTexture);
@@ -1120,6 +1143,18 @@ void ChatPage::buildUi()
         "chat.voice",
         [](Rid, const char *, void *userData) {
             static_cast<ChatPage *>(userData)->toggleVoiceInput();
+        },
+        this);
+    Raction_bind(
+        "chat.voice_call_toggle",
+        [](Rid, const char *, void *userData) {
+            static_cast<ChatPage *>(userData)->toggleVoiceCall();
+        },
+        this);
+    Raction_bind(
+        "chat.voice_call_interrupt",
+        [](Rid, const char *, void *userData) {
+            static_cast<ChatPage *>(userData)->interruptVoiceCallPlayback();
         },
         this);
 }
@@ -1879,6 +1914,14 @@ void ChatPage::styleChatInput()
         Rwidget_set_metric(m_voiceButton, R_METRIC_PADDING_Y, 7.0f);
         Rwidget_set_metric(m_voiceButton, R_METRIC_CORNER_RADIUS, 16.0f);
     }
+    if (m_voiceCallButton != R_INVALID_ID) {
+        Rwidget_set_metric(m_voiceCallButton, R_METRIC_PADDING_X, 7.0f);
+        Rwidget_set_metric(m_voiceCallButton, R_METRIC_PADDING_Y, 7.0f);
+        Rwidget_set_metric(m_voiceCallButton, R_METRIC_CORNER_RADIUS, 16.0f);
+    }
+    if (m_voiceCallBar != R_INVALID_ID) {
+        styleThemeCard(m_voiceCallBar);
+    }
     if (m_sendButton != R_INVALID_ID) {
         Rwidget_set_metric(m_sendButton, R_METRIC_PADDING_X, 9.0f);
         Rwidget_set_metric(m_sendButton, R_METRIC_PADDING_Y, 6.0f);
@@ -2316,6 +2359,11 @@ void ChatPage::pollPendingReplies()
                         }
                     }
                 }
+                if (m_voiceCallState.load() == VoiceCallState::Thinking &&
+                    reply.tabId == m_voiceCallTabId)
+                {
+                    startVoiceCallTts(m_voiceCallSessionId.load(), reply.text);
+                }
             }
             else {
                 const char *err = reply.error.c_str();
@@ -2330,6 +2378,16 @@ void ChatPage::pollPendingReplies()
                 if (isActive) {
                     appendMessageBubble("system", formatted, true, finalOutline,
                                         finalToolCount);
+                }
+                if (m_voiceCallState.load() == VoiceCallState::Thinking &&
+                    reply.tabId == m_voiceCallTabId)
+                {
+                    std::lock_guard lock(m_voiceCallMutex);
+                    if (m_voiceCallVad) {
+                        m_voiceCallVad->reset();
+                    }
+                    m_voiceCallState.store(VoiceCallState::Listening);
+                    updateVoiceCallUi();
                 }
             }
             if (isActive) {
@@ -2370,6 +2428,429 @@ void ChatPage::pollPendingReplies()
         Rpopup_is_open(m_historyPopup))
     {
         rebuildHistoryPopup();
+    }
+}
+
+void ChatPage::toggleVoiceCall()
+{
+    if (m_voiceCallState.load() == VoiceCallState::Idle) {
+        startVoiceCall();
+    }
+    else {
+        stopVoiceCall();
+    }
+}
+
+void ChatPage::startVoiceCall()
+{
+    if (m_voiceCallState.load() != VoiceCallState::Idle) {
+        return;
+    }
+    if (m_voiceRecording) {
+        toggleVoiceInput();
+    }
+    const std::uint64_t sessionId = m_voiceCallSessionId.fetch_add(1) + 1;
+    m_voiceCallTabId = activeTab().id;
+
+    core::VadConfig vadConfig;
+    vadConfig.sampleRate = 16000;
+    const auto sileroPath = m_historyPath.parent_path() / "models" /
+                            "sherpa-onnx-silero-vad" / "silero_vad.onnx";
+    vadConfig.sileroModelPath = sileroPath;
+    {
+        std::lock_guard lock(m_voiceCallMutex);
+        m_voiceCallVad =
+            std::make_unique<core::VoiceActivityDetector>(vadConfig);
+        m_pendingUtterance.reset();
+        m_pendingVoiceCallAsr.reset();
+        m_pendingVoiceCallTts.reset();
+    }
+    if (!m_voiceCallPlayer) {
+        m_voiceCallPlayer = std::make_unique<VoicePcmPlayer>();
+    }
+    m_voiceCallCapture = std::make_unique<core::MiniaudioCapture>();
+    const auto err = m_voiceCallCapture->start(
+        16000, 1, [this, sessionId](std::span<const std::int16_t> samples) {
+            if (m_voiceCallSessionId.load() != sessionId ||
+                m_voiceCallState.load() != VoiceCallState::Listening)
+            {
+                return;
+            }
+            std::vector<std::vector<std::int16_t>> utterances;
+            {
+                std::lock_guard lock(m_voiceCallMutex);
+                if (!m_voiceCallVad) {
+                    return;
+                }
+                utterances = m_voiceCallVad->acceptSamples(samples);
+                if (!utterances.empty() && !m_pendingUtterance) {
+                    m_pendingUtterance = std::move(utterances.front());
+                }
+            }
+        });
+    if (err) {
+        m_voiceCallCapture.reset();
+        const std::string msg = err.message();
+        const char *arg = msg.c_str();
+        appendMessageBubble(
+            "system", Rtr_format("chat.voice_call.failed", &arg, 1), true);
+        return;
+    }
+
+    m_voiceCallState.store(VoiceCallState::Listening);
+    if (m_voiceCallTimer == R_INVALID_ID) {
+        m_voiceCallTimer = Rtimer_create(
+            0.08, R_TRUE,
+            [](Rid, void *userData) {
+                static_cast<ChatPage *>(userData)->pollVoiceCallTick();
+            },
+            this);
+    }
+    updateVoiceCallUi();
+}
+
+void ChatPage::stopVoiceCall()
+{
+    m_voiceCallSessionId.fetch_add(1);
+    m_voiceCallState.store(VoiceCallState::Idle);
+    if (m_voiceCallTimer != R_INVALID_ID) {
+        Rtimer_destroy(m_voiceCallTimer);
+        m_voiceCallTimer = R_INVALID_ID;
+    }
+    if (m_voiceCallCapture) {
+        m_voiceCallCapture->stop();
+        m_voiceCallCapture.reset();
+    }
+    if (m_voiceCallPlayer) {
+        m_voiceCallPlayer->stop();
+    }
+    if (m_voiceCallAsrWorker.joinable()) {
+        m_voiceCallAsrWorker.request_stop();
+        m_voiceCallAsrWorker.join();
+    }
+    if (m_voiceCallTtsWorker.joinable()) {
+        m_voiceCallTtsWorker.request_stop();
+        m_voiceCallTtsWorker.join();
+    }
+    {
+        std::lock_guard lock(m_voiceCallMutex);
+        m_voiceCallVad.reset();
+        m_pendingUtterance.reset();
+        m_pendingVoiceCallAsr.reset();
+        m_pendingVoiceCallTts.reset();
+    }
+    m_voiceCallTabId.clear();
+    updateVoiceCallUi();
+}
+
+void ChatPage::interruptVoiceCallPlayback()
+{
+    const auto state = m_voiceCallState.load();
+    if (state != VoiceCallState::Speaking && state != VoiceCallState::Cooldown)
+    {
+        return;
+    }
+    m_voiceCallSessionId.fetch_add(1);
+    if (m_voiceCallPlayer) {
+        m_voiceCallPlayer->stop();
+    }
+    {
+        std::lock_guard lock(m_voiceCallMutex);
+        if (m_voiceCallVad) {
+            m_voiceCallVad->reset();
+        }
+        m_pendingVoiceCallTts.reset();
+    }
+    m_voiceCallState.store(VoiceCallState::Listening);
+    updateVoiceCallUi();
+}
+
+void ChatPage::handleVoiceCallUtterance(std::uint64_t sessionId,
+                                        std::vector<std::int16_t> pcm)
+{
+    if (m_voiceCallSessionId.load() != sessionId || pcm.empty()) {
+        return;
+    }
+    m_voiceCallState.store(VoiceCallState::Recognizing);
+    updateVoiceCallUi();
+
+    if (m_voiceCallAsrWorker.joinable()) {
+        m_voiceCallAsrWorker.join();
+    }
+    m_voiceCallAsrWorker = std::jthread(
+        [this, sessionId, samples = std::move(pcm)](std::stop_token) {
+            auto res = core::transcribeUtteranceLocal(samples, 16000);
+            VoiceCallAsrResult outcome;
+            outcome.sessionId = sessionId;
+            if (res) {
+                outcome.ok = true;
+                outcome.text = std::move(*res);
+            }
+            else {
+                outcome.ok = false;
+                outcome.error = std::move(res.error());
+            }
+            {
+                std::lock_guard lock(m_voiceCallMutex);
+                m_pendingVoiceCallAsr = std::move(outcome);
+            }
+            Rwake_up();
+        });
+}
+
+void ChatPage::startVoiceCallTts(std::uint64_t sessionId,
+                                 const std::string &text)
+{
+    const std::string spoken = core::stripMarkdownForSpeech(text);
+    if (spoken.empty()) {
+        std::lock_guard lock(m_voiceCallMutex);
+        if (m_voiceCallVad) {
+            m_voiceCallVad->reset();
+        }
+        m_voiceCallState.store(VoiceCallState::Listening);
+        updateVoiceCallUi();
+        return;
+    }
+    m_voiceCallState.store(VoiceCallState::Speaking);
+    updateVoiceCallUi();
+
+    if (m_voiceCallTtsWorker.joinable()) {
+        m_voiceCallTtsWorker.join();
+    }
+    m_voiceCallTtsWorker =
+        std::jthread([this, sessionId, spoken](std::stop_token) {
+            auto res = core::synthesizeSpeechLocal(spoken);
+            VoiceCallTtsResult outcome;
+            outcome.sessionId = sessionId;
+            if (res) {
+                outcome.ok = true;
+                outcome.wavBytes = std::move(*res);
+            }
+            else {
+                outcome.ok = false;
+                outcome.error = std::move(res.error());
+            }
+            {
+                std::lock_guard lock(m_voiceCallMutex);
+                m_pendingVoiceCallTts = std::move(outcome);
+            }
+            Rwake_up();
+        });
+}
+
+void ChatPage::pollVoiceCallTick()
+{
+    const auto state = m_voiceCallState.load();
+    if (state == VoiceCallState::Idle) {
+        return;
+    }
+
+    std::optional<std::vector<std::int16_t>> utterance;
+    std::optional<VoiceCallAsrResult> asrResult;
+    std::optional<VoiceCallTtsResult> ttsResult;
+    float level = 0.0f;
+    bool userSpeaking = false;
+    {
+        std::lock_guard lock(m_voiceCallMutex);
+        if (m_pendingUtterance) {
+            utterance = std::move(m_pendingUtterance);
+            m_pendingUtterance.reset();
+        }
+        if (m_pendingVoiceCallAsr) {
+            asrResult = std::move(m_pendingVoiceCallAsr);
+            m_pendingVoiceCallAsr.reset();
+        }
+        if (m_pendingVoiceCallTts) {
+            ttsResult = std::move(m_pendingVoiceCallTts);
+            m_pendingVoiceCallTts.reset();
+        }
+        if (m_voiceCallVad) {
+            level = m_voiceCallVad->lastLevel();
+            userSpeaking = m_voiceCallVad->isSpeaking();
+        }
+    }
+
+    const std::uint64_t currentSession = m_voiceCallSessionId.load();
+    if (state == VoiceCallState::Listening && utterance) {
+        handleVoiceCallUtterance(currentSession, std::move(*utterance));
+        return;
+    }
+
+    if (asrResult && asrResult->sessionId == currentSession) {
+        if (!asrResult->ok) {
+            const char *arg = asrResult->error.c_str();
+            appendMessageBubble(
+                "system", Rtr_format("chat.voice_call.failed", &arg, 1), true);
+            std::lock_guard lock(m_voiceCallMutex);
+            if (m_voiceCallVad) {
+                m_voiceCallVad->reset();
+            }
+            m_voiceCallState.store(VoiceCallState::Listening);
+            updateVoiceCallUi();
+            return;
+        }
+        const auto first = asrResult->text.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) {
+            std::lock_guard lock(m_voiceCallMutex);
+            if (m_voiceCallVad) {
+                m_voiceCallVad->reset();
+            }
+            m_voiceCallState.store(VoiceCallState::Listening);
+            updateVoiceCallUi();
+            return;
+        }
+        const auto last = asrResult->text.find_last_not_of(" \t\r\n");
+        const std::string text =
+            asrResult->text.substr(first, last - first + 1);
+        if (activeTab().id != m_voiceCallTabId && findOpenTab(m_voiceCallTabId))
+        {
+            switchToTab(m_voiceCallTabId);
+        }
+        auto &tab = activeTab();
+        if (tab.busy) {
+            m_voiceCallState.store(VoiceCallState::Listening);
+            updateVoiceCallUi();
+            return;
+        }
+        if (tab.messages.empty()) {
+            m_messageContextPayloads.clear();
+            clearChildren(m_messagesBox);
+        }
+        const std::size_t idx = tab.messages.size();
+        tab.messages.push_back(RuntimeMessage{"user", text, false, {}, 0, {}});
+        appendMessageBubble("user", text, false, {}, 0, idx);
+        tab.updatedAt = core::currentUnixSeconds();
+        saveSessions();
+        updateContextIndicator();
+        m_voiceCallState.store(VoiceCallState::Thinking);
+        updateVoiceCallUi();
+        startChatRequestForActiveTab();
+        return;
+    }
+
+    if (ttsResult && ttsResult->sessionId == currentSession &&
+        state == VoiceCallState::Speaking)
+    {
+        if (!ttsResult->ok || ttsResult->wavBytes.empty()) {
+            if (!ttsResult->ok) {
+                const char *arg = ttsResult->error.c_str();
+                appendMessageBubble(
+                    "system", Rtr_format("chat.voice_call.failed", &arg, 1),
+                    true);
+            }
+            std::lock_guard lock(m_voiceCallMutex);
+            if (m_voiceCallVad) {
+                m_voiceCallVad->reset();
+            }
+            m_voiceCallState.store(VoiceCallState::Listening);
+            updateVoiceCallUi();
+            return;
+        }
+        auto played = m_voiceCallPlayer->playWav(ttsResult->wavBytes);
+        if (!played) {
+            const char *arg = played.error().c_str();
+            appendMessageBubble(
+                "system", Rtr_format("chat.voice_call.failed", &arg, 1), true);
+            std::lock_guard lock(m_voiceCallMutex);
+            if (m_voiceCallVad) {
+                m_voiceCallVad->reset();
+            }
+            m_voiceCallState.store(VoiceCallState::Listening);
+            updateVoiceCallUi();
+            return;
+        }
+    }
+
+    if (state == VoiceCallState::Speaking && m_voiceCallPlayer &&
+        m_voiceCallPlayer->isFinished())
+    {
+        m_voiceCallPlayer->stop();
+        m_voiceCallCooldownUntil =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+        m_voiceCallState.store(VoiceCallState::Cooldown);
+        updateVoiceCallUi();
+        return;
+    }
+
+    if (state == VoiceCallState::Cooldown &&
+        std::chrono::steady_clock::now() >= m_voiceCallCooldownUntil)
+    {
+        std::lock_guard lock(m_voiceCallMutex);
+        if (m_voiceCallVad) {
+            m_voiceCallVad->reset();
+        }
+        m_voiceCallState.store(VoiceCallState::Listening);
+        updateVoiceCallUi();
+        return;
+    }
+
+    if (state == VoiceCallState::Listening) {
+        if (m_voiceCallLevelBar != R_INVALID_ID) {
+            Rprogress_bar_set_value(m_voiceCallLevelBar, level);
+        }
+        if (m_voiceCallStatusLabel != R_INVALID_ID) {
+            Rlabel_set_text(m_voiceCallStatusLabel,
+                            Rtr(userSpeaking ? "chat.voice_call.speaking_user"
+                                             : "chat.voice_call.listening"));
+        }
+    }
+}
+
+void ChatPage::updateVoiceCallUi()
+{
+    const auto state = m_voiceCallState.load();
+    const bool active = (state != VoiceCallState::Idle);
+    if (m_voiceCallBar != R_INVALID_ID) {
+        Rwidget_set_visibility(m_voiceCallBar,
+                               active ? R_VISIBLE : R_COLLAPSED);
+    }
+    if (m_voiceCallIcon != R_INVALID_ID) {
+        const Rid texture = (active && m_hangupTexture != R_INVALID_ID)
+                                ? m_hangupTexture
+                                : m_callTexture;
+        if (texture != R_INVALID_ID) {
+            Rimage_set_texture(m_voiceCallIcon, texture);
+        }
+        if (active) {
+            Rimage_set_tint_text(m_voiceCallIcon, R_FALSE);
+            Rimage_set_tint_color(m_voiceCallIcon, 0.90f, 0.25f, 0.25f, 1.0f);
+        }
+        else {
+            Rimage_set_tint_text(m_voiceCallIcon, R_TRUE);
+        }
+    }
+    if (m_voiceCallButton != R_INVALID_ID) {
+        Rwidget_set_tooltip(
+            m_voiceCallButton,
+            Rtr(active ? "chat.voice_call_stop_tip" : "chat.voice_call_tip"));
+    }
+    if (m_voiceCallInterruptBtn != R_INVALID_ID) {
+        Rwidget_set_visibility(m_voiceCallInterruptBtn,
+                               state == VoiceCallState::Speaking ? R_VISIBLE
+                                                                 : R_COLLAPSED);
+    }
+    if (m_voiceCallLevelBar != R_INVALID_ID) {
+        Rwidget_set_visibility(
+            m_voiceCallLevelBar,
+            state == VoiceCallState::Listening ? R_VISIBLE : R_COLLAPSED);
+    }
+    if (m_voiceCallStatusLabel != R_INVALID_ID) {
+        const char *key = "chat.voice_call.listening";
+        switch (state) {
+        case VoiceCallState::Recognizing:
+            key = "chat.voice_call.recognizing";
+            break;
+        case VoiceCallState::Thinking:
+            key = "chat.voice_call.thinking";
+            break;
+        case VoiceCallState::Speaking:
+        case VoiceCallState::Cooldown:
+            key = "chat.voice_call.speaking";
+            break;
+        default:
+            break;
+        }
+        Rlabel_set_text(m_voiceCallStatusLabel, Rtr(key));
     }
 }
 } // namespace zenny::gui

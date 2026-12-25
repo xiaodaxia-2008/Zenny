@@ -4,7 +4,10 @@
 #include "../core/chat_session_store.h"
 #include "../core/config_store.h"
 #include "../core/llm_service.h"
+#include "../core/miniaudio_capture.h"
 #include "../core/service_runtime.h"
+#include "../core/voice_activity_detector.h"
+#include "voice_player.h"
 
 #include <Raven.h>
 
@@ -218,6 +221,15 @@ private:
     static void voiceTaskEntry(void *data);
     void toggleVoiceInput();
     void updateVoiceButton();
+    void toggleVoiceCall();
+    void startVoiceCall();
+    void stopVoiceCall();
+    void interruptVoiceCallPlayback();
+    void pollVoiceCallTick();
+    void updateVoiceCallUi();
+    void handleVoiceCallUtterance(std::uint64_t sessionId,
+                                  std::vector<std::int16_t> pcm);
+    void startVoiceCallTts(std::uint64_t sessionId, const std::string &text);
     void updateContextIndicator();
     void populateModelCombo();
     void populateReasoningCombo();
@@ -259,11 +271,20 @@ private:
     Rid m_sendIcon = R_INVALID_ID;
     Rid m_voiceButton = R_INVALID_ID;
     Rid m_voiceIcon = R_INVALID_ID;
+    Rid m_voiceCallButton = R_INVALID_ID;
+    Rid m_voiceCallIcon = R_INVALID_ID;
+    Rid m_voiceCallBar = R_INVALID_ID;
+    Rid m_voiceCallStatusLabel = R_INVALID_ID;
+    Rid m_voiceCallLevelBar = R_INVALID_ID;
+    Rid m_voiceCallInterruptBtn = R_INVALID_ID;
+    Rid m_voiceCallEndBtn = R_INVALID_ID;
     Rid m_modelCombo = R_INVALID_ID;
     Rid m_reasoningCombo = R_INVALID_ID;
     Rid m_contextRing = R_INVALID_ID;
     Rid m_micTexture = R_INVALID_ID;
     Rid m_stopTexture = R_INVALID_ID;
+    Rid m_callTexture = R_INVALID_ID;
+    Rid m_hangupTexture = R_INVALID_ID;
     Rid m_sendTexture = R_INVALID_ID;
     Rid m_busyTexture = R_INVALID_ID;
     ContextRingState m_contextRingState;
@@ -283,6 +304,49 @@ private:
     bool m_voiceRecording = false;
     bool m_voiceBusy = false;
     std::thread m_voiceWorker;
+
+    // Bidirectional voice conversation mode (Capture -> VAD -> ASR -> LLM ->
+    // TTS)
+    enum class VoiceCallState
+    {
+        Idle,
+        Listening,
+        Recognizing,
+        Thinking,
+        Speaking,
+        Cooldown,
+    };
+
+    struct VoiceCallAsrResult
+    {
+        std::uint64_t sessionId = 0;
+        bool ok = false;
+        std::string text;
+        std::string error;
+    };
+
+    struct VoiceCallTtsResult
+    {
+        std::uint64_t sessionId = 0;
+        bool ok = false;
+        std::vector<std::uint8_t> wavBytes;
+        std::string error;
+    };
+
+    std::atomic<VoiceCallState> m_voiceCallState{VoiceCallState::Idle};
+    std::atomic<std::uint64_t> m_voiceCallSessionId{0};
+    std::string m_voiceCallTabId;
+    std::unique_ptr<core::MiniaudioCapture> m_voiceCallCapture;
+    std::unique_ptr<core::VoiceActivityDetector> m_voiceCallVad;
+    std::unique_ptr<VoicePcmPlayer> m_voiceCallPlayer;
+    Rid m_voiceCallTimer = R_INVALID_ID;
+    std::chrono::steady_clock::time_point m_voiceCallCooldownUntil{};
+    std::mutex m_voiceCallMutex;
+    std::optional<std::vector<std::int16_t>> m_pendingUtterance;
+    std::optional<VoiceCallAsrResult> m_pendingVoiceCallAsr;
+    std::optional<VoiceCallTtsResult> m_pendingVoiceCallTts;
+    std::jthread m_voiceCallAsrWorker;
+    std::jthread m_voiceCallTtsWorker;
 
     std::mutex m_replyMutex;
     std::unordered_map<std::string, TabLiveProgress> m_liveProgress;

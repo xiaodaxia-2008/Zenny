@@ -103,6 +103,16 @@ chat.voice_recording,⏹,⏹
 chat.voice_recording_tip,停止录音并识别,Stop recording and recognize
 chat.voice_busy,⏳,⏳
 chat.voice_failed,"语音输入失败: {0}","Voice input failed: {0}"
+chat.voice_call_tip,双向语音对话,Voice Conversation
+chat.voice_call_stop_tip,结束语音对话,End Voice Conversation
+chat.voice_call.listening,正在聆听…,Listening…
+chat.voice_call.speaking_user,检测到说话…,Hearing you…
+chat.voice_call.recognizing,正在识别…,Recognizing…
+chat.voice_call.thinking,正在思考…,Thinking…
+chat.voice_call.speaking,正在播报…,Speaking…
+chat.voice_call.interrupt,打断,Interrupt
+chat.voice_call.end,结束,End
+chat.voice_call.failed,"语音对话失败: {0}","Voice conversation failed: {0}"
 chat.welcome,"**Zenny 助手** 🤖 有什么可以帮你的？
 
 你可以直接提问，或让我使用当前挂载的工具（Zenny 设置、Shell 命令、MCP 工具）来完成任务。","**Zenny Assistant** 🤖 How can I help you?

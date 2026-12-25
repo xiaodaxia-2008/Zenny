@@ -24,6 +24,15 @@
           <Button Name="attachmentRemoveBtn" Text="@chat.attachment.remove" Style="Flat" OnClicked="chat.remove_attachment"/>
         </HBox>
       </Border>
+      <Border Name="voiceCallBar" Padding="14,6,10,6" CornerRadius="14" Slot.Padding="16,4,16,0">
+        <HBox Spacing="10">
+          <Label Name="voiceCallStatusLabel" Text="@chat.voice_call.listening" TextSize="12" Slot.VAlign="Center"/>
+          <ProgressBar Name="voiceCallLevelBar" Width="80" Height="6" Value="0" Slot.VAlign="Center"/>
+          <Spacer Slot.Fill="1"/>
+          <Button Name="voiceCallInterruptBtn" Text="@chat.voice_call.interrupt" Style="Flat" OnClicked="chat.voice_call_interrupt"/>
+          <Button Name="voiceCallEndBtn" Text="@chat.voice_call.end" Style="Flat" OnClicked="chat.voice_call_toggle"/>
+        </HBox>
+      </Border>
       <Border Name="chatInputBorder" Padding="14,8,14,8" CornerRadius="18" Slot.Padding="16,8,16,12">
         <VBox Spacing="6">
           <TextEditor Name="chatInput" Placeholder="@chat.placeholder" Wrap="true" Height="44"
@@ -36,6 +45,9 @@
             <Custom Name="contextIndicator" Width="24" Height="24" Slot.VAlign="Center"/>
             <Button Name="voiceInputBtn" Tooltip="@chat.voice_tip" Style="Flat" Width="32" Height="32" OnClicked="chat.voice">
               <Image Name="voiceInputIcon" Width="18" Height="18" TintText="true"/>
+            </Button>
+            <Button Name="voiceCallBtn" Tooltip="@chat.voice_call_tip" Style="Flat" Width="32" Height="32" OnClicked="chat.voice_call_toggle">
+              <Image Name="voiceCallIcon" Width="18" Height="18" TintText="true"/>
             </Button>
             <Button Name="sendButton" Tooltip="@chat.send" Style="Primary" Width="38" Height="32" OnClicked="chat.send">
               <Image Name="sendButtonIcon" Width="20" Height="20" TintText="true"/>

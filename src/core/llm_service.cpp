@@ -297,13 +297,18 @@ std::string sanitizeGeminiRequestBody(const std::string &body)
                 if (!tool.is_object()) {
                     continue;
                 }
-                if (auto dit = tool.find("function_declarations");
-                    dit != tool.end() && dit->is_array())
+                for (const char *declKey :
+                     {"functionDeclarations", "function_declarations"})
                 {
-                    for (auto &decl : *dit) {
-                        if (decl.is_object() && decl.contains("parameters")) {
-                            stripUnsupportedGeminiSchemaFields(
-                                decl["parameters"]);
+                    if (auto dit = tool.find(declKey);
+                        dit != tool.end() && dit->is_array())
+                    {
+                        for (auto &decl : *dit) {
+                            if (decl.is_object() && decl.contains("parameters"))
+                            {
+                                stripUnsupportedGeminiSchemaFields(
+                                    decl["parameters"]);
+                            }
                         }
                     }
                 }
@@ -356,7 +361,15 @@ public:
             if (!result.ok()) {
                 return false;
             }
-            const auto events = "data: " + result.body + "\n\ndata: [DONE]\n\n";
+            // SSE frames require a single-line JSON payload; pretty-printed
+            // responses from :generateContent would split after the first line.
+            std::string compactBody = result.body;
+            try {
+                compactBody = nlohmann::json::parse(result.body).dump();
+            }
+            catch (...) {
+            }
+            const auto events = "data: " + compactBody + "\n\ndata: [DONE]\n\n";
             return consume(events.data(), events.size());
         }
         try {

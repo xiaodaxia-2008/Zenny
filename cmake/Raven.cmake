@@ -16,3 +16,8 @@ FetchContent_Declare(raven
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(raven)
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        "-DRAVEN_SRC_DIR=${raven_SOURCE_DIR}"
+        -P "${CMAKE_CURRENT_LIST_DIR}/patch_raven_markdown.cmake"
+)

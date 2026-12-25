@@ -1733,7 +1733,7 @@ void ChatPage::styleChatInput()
         if (combo == R_INVALID_ID) {
             continue;
         }
-        Rwidget_set_metric(combo, R_METRIC_CORNER_RADIUS, 16.0f);
+        Rwidget_set_metric(combo, R_METRIC_CORNER_RADIUS, 14.0f);
         // Hide the accent badge behind the macOS pop-up chevrons so the
         // composer pills match the calm input card style.
         Rwidget_set_color(combo, R_COLOR_ACCENT, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -1747,10 +1747,10 @@ void ChatPage::styleChatInput()
         }
     }
     if (m_voiceButton != R_INVALID_ID) {
-        Rwidget_set_metric(m_voiceButton, R_METRIC_CORNER_RADIUS, 18.0f);
+        Rwidget_set_metric(m_voiceButton, R_METRIC_CORNER_RADIUS, 16.0f);
     }
     if (m_sendButton != R_INVALID_ID) {
-        Rwidget_set_metric(m_sendButton, R_METRIC_CORNER_RADIUS, 12.0f);
+        Rwidget_set_metric(m_sendButton, R_METRIC_CORNER_RADIUS, 10.0f);
     }
 }
 

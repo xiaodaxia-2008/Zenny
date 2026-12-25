@@ -24,21 +24,21 @@
           <Button Name="attachmentRemoveBtn" Text="@chat.attachment.remove" Style="Flat" OnClicked="chat.remove_attachment"/>
         </HBox>
       </Border>
-      <Border Name="chatInputBorder" Padding="16,12,16,12" CornerRadius="22" Slot.Padding="20,14,20,16">
-        <VBox Spacing="10">
-          <TextEditor Name="chatInput" Placeholder="@chat.placeholder" Wrap="true" Height="72"
+      <Border Name="chatInputBorder" Padding="14,8,14,8" CornerRadius="18" Slot.Padding="16,8,16,12">
+        <VBox Spacing="6">
+          <TextEditor Name="chatInput" Placeholder="@chat.placeholder" Wrap="true" Height="44"
                        FindBar="false" Completion="false" AutoPairs="false" Folding="false"
-                       LineNumbers="false" FontSize="15" Slot.Fill="1"/>
+                       LineNumbers="false" FontSize="14" Slot.Fill="1"/>
           <HBox Spacing="8">
             <ComboBox Name="modelCombo" Editable="false" Tooltip="@chat.model" Width="200"/>
             <ComboBox Name="reasoningEffortCombo" Tooltip="@chat.reasoning" Width="104"/>
             <Spacer Slot.Fill="1"/>
-            <Custom Name="contextIndicator" Width="26" Height="26" Slot.VAlign="Center"/>
-            <Button Name="voiceInputBtn" Tooltip="@chat.voice_tip" Style="Flat" Width="36" Height="36" OnClicked="chat.voice">
-              <Image Name="voiceInputIcon" Width="18" Height="18" TintText="true"/>
+            <Custom Name="contextIndicator" Width="24" Height="24" Slot.VAlign="Center"/>
+            <Button Name="voiceInputBtn" Tooltip="@chat.voice_tip" Style="Flat" Width="32" Height="32" OnClicked="chat.voice">
+              <Image Name="voiceInputIcon" Width="17" Height="17" TintText="true"/>
             </Button>
-            <Button Name="sendButton" Tooltip="@chat.send" Style="Primary" Width="42" Height="36" OnClicked="chat.send">
-              <Image Name="sendButtonIcon" Width="22" Height="22" TintText="true"/>
+            <Button Name="sendButton" Tooltip="@chat.send" Style="Primary" Width="38" Height="32" OnClicked="chat.send">
+              <Image Name="sendButtonIcon" Width="20" Height="20" TintText="true"/>
             </Button>
           </HBox>
         </VBox>

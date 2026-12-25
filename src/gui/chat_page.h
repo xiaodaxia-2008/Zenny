@@ -65,6 +65,8 @@ private:
                              const std::string &outline = {},
                              int toolCount = 0);
     void setBusy(bool busy);
+    int chatInputEvent(const REvent *event);
+    void styleChatInput();
 
     struct ShellApprovalState
     {
@@ -108,6 +110,7 @@ private:
     Rid m_root = R_INVALID_ID;
     Rid m_headerBorder = R_INVALID_ID;
     Rid m_contentBorder = R_INVALID_ID;
+    Rid m_inputBorder = R_INVALID_ID;
     Rid m_modelLabel = R_INVALID_ID;
     Rid m_clearButton = R_INVALID_ID;
     Rid m_scrollBox = R_INVALID_ID;
@@ -118,6 +121,7 @@ private:
     Rid m_sendButton = R_INVALID_ID;
     Rid m_voiceButton = R_INVALID_ID;
     Rid m_reasoningCombo = R_INVALID_ID;
+    Rid m_contextBar = R_INVALID_ID;
     Rid m_contextLabel = R_INVALID_ID;
     Rid m_attachmentBar = R_INVALID_ID;
     Rid m_attachmentLabel = R_INVALID_ID;

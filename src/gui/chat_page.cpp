@@ -122,7 +122,10 @@ void ChatPage::refreshLocale()
 {
     refreshModelStatus();
     if (!m_busy) {
-        Rbutton_set_text(m_sendButton, Rtr("chat.send"));
+        Rbutton_set_text(m_sendButton, Rtr("chat.send_short"));
+    }
+    if (m_input != R_INVALID_ID) {
+        Rtext_editor_set_placeholder(m_input, Rtr("chat.placeholder"));
     }
     populateReasoningCombo();
     updateVoiceButton();
@@ -155,6 +158,8 @@ void ChatPage::refreshTheme()
     styleThemeCard(m_headerBorder);
     styleThemeCard(m_contentBorder);
     styleMutedLabel(m_modelLabel);
+    styleMutedLabel(m_contextLabel);
+    styleChatInput();
 }
 
 void ChatPage::buildUi()
@@ -167,6 +172,7 @@ void ChatPage::buildUi()
 
     m_headerBorder = Rwidget_find(m_root, "chatHeaderBorder");
     m_contentBorder = Rwidget_find(m_root, "chatContentBorder");
+    m_inputBorder = Rwidget_find(m_root, "chatInputBorder");
     m_modelLabel = Rwidget_find(m_root, "modelLabel");
     m_clearButton = Rwidget_find(m_root, "clearButton");
     m_scrollBox = Rwidget_find(m_root, "chatScroll");
@@ -175,6 +181,7 @@ void ChatPage::buildUi()
     m_sendButton = Rwidget_find(m_root, "sendButton");
     m_voiceButton = Rwidget_find(m_root, "voiceInputBtn");
     m_reasoningCombo = Rwidget_find(m_root, "reasoningEffortCombo");
+    m_contextBar = Rwidget_find(m_root, "contextIndicatorBar");
     m_contextLabel = Rwidget_find(m_root, "contextIndicatorLabel");
     m_attachmentBar = Rwidget_find(m_root, "attachmentBar");
     m_attachmentLabel = Rwidget_find(m_root, "attachmentLabel");
@@ -192,11 +199,20 @@ void ChatPage::buildUi()
             },
             this);
     }
+    if (m_input != R_INVALID_ID) {
+        Rwidget_set_event_callback(
+            m_input,
+            [](Rid, const REvent *event, void *userData) -> int {
+                return static_cast<ChatPage *>(userData)->chatInputEvent(event);
+            },
+            this);
+    }
 
     styleThemeCard(m_headerBorder);
     styleThemeCard(m_contentBorder);
     styleMutedLabel(m_modelLabel);
     styleMutedLabel(m_contextLabel);
+    styleChatInput();
 
     Raction_bind(
         "chat.clear",
@@ -272,7 +288,8 @@ void ChatPage::populateReasoningCombo()
         static_cast<int>(kReasoningLabelKeys.size()) - 1);
     Rcombo_box_clear_items(m_reasoningCombo);
     for (const char *key : kReasoningLabelKeys) {
-        Rcombo_box_add_item(m_reasoningCombo, Rtr(key));
+        const std::string text = std::string("✨ ") + Rtr(key);
+        Rcombo_box_add_item(m_reasoningCombo, text.c_str());
     }
     int selected = previous;
     if (m_configStore) {
@@ -319,6 +336,10 @@ void ChatPage::updateContextIndicator()
         std::min<std::size_t>(100,
                               (bytes * 100 + kContextCapacityBytes / 2) /
                                   kContextCapacityBytes));
+    if (m_contextBar != R_INVALID_ID) {
+        Rprogress_bar_set_value(m_contextBar,
+                                 static_cast<float>(percent) / 100.0f);
+    }
     const std::string percentStr = std::to_string(percent);
     const char *percentArg = percentStr.c_str();
     Rlabel_set_text(m_contextLabel,
@@ -372,13 +393,13 @@ void ChatPage::voiceTaskEntry(void *data)
         page->m_voiceRecording = false;
         if (result->ok) {
             if (!result->text.empty() && page->m_input != R_INVALID_ID) {
-                const char *existing = Rtext_input_get_text(page->m_input);
+                const char *existing = Rtext_editor_get_text(page->m_input);
                 std::string combined = existing ? existing : "";
                 if (!combined.empty()) {
                     combined += " ";
                 }
                 combined += result->text;
-                Rtext_input_set_text(page->m_input, combined.c_str());
+                Rtext_editor_set_text(page->m_input, combined.c_str());
                 Rwidget_focus(page->m_input);
             }
         }
@@ -563,7 +584,68 @@ void ChatPage::setBusy(bool busy)
     m_busy = busy;
     Rwidget_set_enabled(m_sendButton, busy ? R_FALSE : R_TRUE);
     Rwidget_set_enabled(m_clearButton, busy ? R_FALSE : R_TRUE);
-    Rbutton_set_text(m_sendButton, Rtr(busy ? "chat.sending" : "chat.send"));
+    Rbutton_set_text(m_sendButton,
+                      Rtr(busy ? "chat.sending_short" : "chat.send_short"));
+    Rwidget_set_tooltip(m_sendButton, Rtr(busy ? "chat.sending" : "chat.send"));
+}
+
+int ChatPage::chatInputEvent(const REvent *event)
+{
+    if (!event || event->type != R_EVENT_KEY_DOWN) {
+        return R_FALSE;
+    }
+    if (event->key != R_KEY_ENTER && event->key != R_KEY_KP_ENTER) {
+        return R_FALSE;
+    }
+    if (event->repeat) {
+        return R_TRUE;
+    }
+    if ((event->modifiers &
+         (R_MOD_SHIFT | R_MOD_CTRL | R_MOD_ALT | R_MOD_SUPER)) != 0)
+    {
+        return R_FALSE;
+    }
+    if (Rwindow_get_text_composition(event->window, nullptr, nullptr)) {
+        return R_FALSE;
+    }
+    submitCurrentInput();
+    return R_TRUE;
+}
+
+void ChatPage::styleChatInput()
+{
+    if (m_inputBorder != R_INVALID_ID) {
+        float r = 0.0f;
+        float g = 0.0f;
+        float b = 0.0f;
+        float a = 1.0f;
+        Rtheme_get_color(R_COLOR_INPUT, &r, &g, &b, &a);
+        Rborder_set_material(m_inputBorder, R_MATERIAL_SOLID);
+        Rborder_set_background(m_inputBorder, r, g, b, 0.96f);
+        float br = 0.5f;
+        float bg = 0.5f;
+        float bb = 0.5f;
+        float ba = 1.0f;
+        Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+        Rborder_set_outline(m_inputBorder, 1.0f, br, bg, bb, ba * 0.8f);
+        Rborder_set_shadow(m_inputBorder, 18.0f, 0.0f, 6.0f);
+    }
+    if (m_input != R_INVALID_ID) {
+        Rwidget_set_material(m_input, R_MATERIAL_SOLID);
+        Rwidget_set_color(m_input, R_COLOR_INPUT, 0.0f, 0.0f, 0.0f, 0.0f);
+        Rwidget_set_color(m_input, R_COLOR_BORDER, 0.0f, 0.0f, 0.0f, 0.0f);
+        Rwidget_set_metric(m_input, R_METRIC_BORDER_WIDTH, 0.0f);
+        Rwidget_set_metric(m_input, R_METRIC_CORNER_RADIUS, 0.0f);
+    }
+    if (m_reasoningCombo != R_INVALID_ID) {
+        Rwidget_set_metric(m_reasoningCombo, R_METRIC_CORNER_RADIUS, 16.0f);
+    }
+    if (m_voiceButton != R_INVALID_ID) {
+        Rwidget_set_metric(m_voiceButton, R_METRIC_CORNER_RADIUS, 18.0f);
+    }
+    if (m_sendButton != R_INVALID_ID) {
+        Rwidget_set_metric(m_sendButton, R_METRIC_CORNER_RADIUS, 12.0f);
+    }
 }
 
 void ChatPage::shellApprovalButtonEntry(Rid button, void *userData)
@@ -675,7 +757,7 @@ void ChatPage::submitCurrentInput()
         return;
     }
 
-    const char *raw = Rtext_input_get_text(m_input);
+    const char *raw = Rtext_editor_get_text(m_input);
     std::string text = raw ? raw : "";
     std::string image = std::move(m_pendingImageBase64);
     m_pendingImageBase64.clear();
@@ -692,7 +774,7 @@ void ChatPage::submitCurrentInput()
         text = text.substr(firstNonSpace, lastNonSpace - firstNonSpace + 1);
     }
 
-    Rtext_input_set_text(m_input, "");
+    Rtext_editor_set_text(m_input, "");
     appendMessageBubble("user", text);
     core::ChatMessage userMessage{"user", text};
     if (!image.empty()) {

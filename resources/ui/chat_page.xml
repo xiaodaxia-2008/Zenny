@@ -22,16 +22,19 @@
           <Button Name="attachmentRemoveBtn" Text="@chat.attachment.remove" Style="Flat" OnClicked="chat.remove_attachment"/>
         </HBox>
       </Border>
-      <Border Name="chatInputBorder" Padding="12,10,12,10" CornerRadius="10" Slot.Padding="20,14,20,14">
-        <VBox Spacing="8">
-          <TextInput Name="chatInput" Placeholder="@chat.placeholder" Slot.Fill="1" OnCommitted="chat.send"/>
+      <Border Name="chatInputBorder" Padding="16,12,16,12" CornerRadius="20" Slot.Padding="20,14,20,14">
+        <VBox Spacing="10">
+          <TextEditor Name="chatInput" Placeholder="@chat.placeholder" Wrap="true" Height="72"
+                       FindBar="false" Completion="false" AutoPairs="false" Folding="false"
+                       LineNumbers="false" FontSize="15" Slot.Fill="1"/>
           <HBox Spacing="8">
             <Label Text="@chat.reasoning" TextSize="12" Slot.VAlign="Center"/>
-            <ComboBox Name="reasoningEffortCombo" Width="120"/>
+            <ComboBox Name="reasoningEffortCombo" Width="112"/>
             <Spacer Slot.Fill="1"/>
+            <ProgressBar Name="contextIndicatorBar" Width="56" Height="6" Value="0" Slot.VAlign="Center"/>
             <Label Name="contextIndicatorLabel" Text="@chat.context_empty" TextSize="12" Slot.VAlign="Center"/>
-            <Button Name="voiceInputBtn" Text="@chat.voice" Tooltip="@chat.voice_tip" Style="Flat" OnClicked="chat.voice"/>
-            <Button Name="sendButton" Text="@chat.send" Style="Primary" OnClicked="chat.send"/>
+            <Button Name="voiceInputBtn" Text="@chat.voice" Tooltip="@chat.voice_tip" Style="Flat" Width="36" Height="36" OnClicked="chat.voice"/>
+            <Button Name="sendButton" Text="@chat.send_short" Tooltip="@chat.send" Style="Primary" Width="42" Height="36" OnClicked="chat.send"/>
           </HBox>
         </VBox>
       </Border>

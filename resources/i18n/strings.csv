@@ -89,6 +89,8 @@ chat.reasoning.medium,中,Medium
 chat.reasoning.high,高,High
 chat.context_empty,上下文 0%,Context 0%
 chat.context_indicator,上下文 {0}%,Context {0}%
+chat.send_short,↑,↑
+chat.sending_short,…,…
 chat.voice,🎤,🎤
 chat.voice_tip,语音输入,Voice input
 chat.voice_recording,⏹,⏹

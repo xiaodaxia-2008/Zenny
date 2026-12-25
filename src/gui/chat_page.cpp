@@ -1,4 +1,5 @@
 #include "chat_page.h"
+#include "clipboard.h"
 #include "theme_manager.h"
 #include "xml_loader.h"
 
@@ -256,6 +257,12 @@ void ChatPage::deferredActionEntry(void *data)
     case DeferredActionKind::DeleteHistorySession:
         page->deleteSavedSession(task->sessionId);
         break;
+    case DeferredActionKind::CopyMessage:
+        page->copyMessageText(task->sessionId, task->messageIndex);
+        break;
+    case DeferredActionKind::RetryMessage:
+        page->retryFromMessage(task->sessionId, task->messageIndex);
+        break;
     }
 }
 
@@ -266,8 +273,30 @@ void ChatPage::buttonActionCallback(Rid, void *userData)
         return;
     }
     auto *task = new DeferredActionTask{payload->page, payload->page->m_alive,
-                                        payload->kind, payload->sessionId};
+                                        payload->kind, payload->sessionId,
+                                        payload->messageIndex};
     Rtask_post(&ChatPage::deferredActionEntry, task);
+}
+
+void ChatPage::menuItemActionCallback(Rid item, void *userData)
+{
+    buttonActionCallback(item, userData);
+}
+
+int ChatPage::userBubbleEventEntry(Rid, const REvent *event, void *userData)
+{
+    if (!event || event->type != R_EVENT_MOUSE_DOWN ||
+        event->button != R_MOUSE_RIGHT)
+    {
+        return R_FALSE;
+    }
+    auto *payload = static_cast<MessageContextPayload *>(userData);
+    if (!payload || !payload->page) {
+        return R_FALSE;
+    }
+    payload->page->showUserMessageMenu(payload->tabId, payload->messageIndex,
+                                       event->x, event->y);
+    return R_TRUE;
 }
 
 void ChatPage::loadSessionsOnStartup()
@@ -681,15 +710,17 @@ void ChatPage::renderActiveTabMessages()
 {
     m_thinkingCard = R_INVALID_ID;
     m_thinkingOutlineLabel = R_INVALID_ID;
+    m_messageContextPayloads.clear();
     clearChildren(m_messagesBox);
     const auto &tab = activeTab();
     if (tab.messages.empty()) {
         showWelcomeHint();
     }
     else {
-        for (const auto &msg : tab.messages) {
+        for (std::size_t i = 0; i < tab.messages.size(); ++i) {
+            const auto &msg = tab.messages[i];
             appendMessageBubble(msg.role, msg.content, msg.isError, msg.outline,
-                                msg.toolCount);
+                                msg.toolCount, i);
         }
     }
     if (tab.busy) {
@@ -955,6 +986,13 @@ ChatPage::~ChatPage()
         }
         Rwidget_destroy(m_historyPopup);
         m_historyPopup = R_INVALID_ID;
+    }
+    if (m_messageMenu != R_INVALID_ID) {
+        if (Rpopup_is_open(m_messageMenu)) {
+            Rpopup_close(m_messageMenu, 0);
+        }
+        Rwidget_destroy(m_messageMenu);
+        m_messageMenu = R_INVALID_ID;
     }
     for (Rid *texture :
          {&m_micTexture, &m_stopTexture, &m_sendTexture, &m_busyTexture})
@@ -1524,7 +1562,8 @@ void ChatPage::refreshModelStatus()
 
 void ChatPage::appendMessageBubble(const std::string &role,
                                    const std::string &text, bool isError,
-                                   const std::string &outline, int toolCount)
+                                   const std::string &outline, int toolCount,
+                                   std::size_t messageIndex)
 {
     Rid card = Rwidget_create(R_WIDGET_BORDER);
     Rborder_set_padding(card, 14.0f, 10.0f, 14.0f, 10.0f);
@@ -1595,10 +1634,99 @@ void ChatPage::appendMessageBubble(const std::string &role,
     Rslot_set_halign(bodyLabel, R_HALIGN_FILL);
 
     Rwidget_add_child(card, contentBox);
+    if (isUser && messageIndex != std::string::npos) {
+        auto payload = std::make_unique<MessageContextPayload>(
+            MessageContextPayload{this, activeTab().id, messageIndex});
+        Rwidget_set_event_callback(card, &ChatPage::userBubbleEventEntry,
+                                   payload.get());
+        Rwidget_set_event_callback(bodyLabel, &ChatPage::userBubbleEventEntry,
+                                   payload.get());
+        m_messageContextPayloads.push_back(std::move(payload));
+    }
     Rwidget_add_child(m_messagesBox, card);
     Rslot_set_halign(card, R_HALIGN_FILL);
 
     Rscroll_box_scroll_to_end(m_scrollBox);
+}
+
+void ChatPage::showUserMessageMenu(const std::string &tabId,
+                                   std::size_t messageIndex, float x, float y)
+{
+    auto *tab = findOpenTab(tabId);
+    if (!tab || messageIndex >= tab->messages.size() ||
+        tab->messages[messageIndex].role != "user")
+    {
+        return;
+    }
+    const Rid window =
+        m_window != R_INVALID_ID ? m_window : Rwidget_get_window(m_root);
+    if (window == R_INVALID_ID) {
+        return;
+    }
+    if (m_messageMenu != R_INVALID_ID) {
+        if (Rpopup_is_open(m_messageMenu)) {
+            Rpopup_close(m_messageMenu, 0);
+        }
+        Rwidget_destroy(m_messageMenu);
+        m_messageMenu = R_INVALID_ID;
+    }
+    m_menuActionPayloads.clear();
+    m_messageMenu = Rwidget_create(R_WIDGET_MENU);
+
+    Rid copyItem = Rmenu_add_item(m_messageMenu, Rtr("chat.message.copy"));
+    Rmenu_item_set_icon(copyItem, Ricon_get("copy"), 0.0f, 0.0f, 1.0f, 1.0f,
+                        R_TRUE);
+    auto copyPayload =
+        std::make_unique<ButtonActionPayload>(ButtonActionPayload{
+            this, DeferredActionKind::CopyMessage, tabId, messageIndex});
+    Rmenu_item_set_clicked_callback(copyItem, &ChatPage::menuItemActionCallback,
+                                    copyPayload.get());
+    m_menuActionPayloads.push_back(std::move(copyPayload));
+
+    Rid retryItem = Rmenu_add_item(m_messageMenu, Rtr("chat.message.retry"));
+    Rmenu_item_set_icon(retryItem, Ricon_get("refresh"), 0.0f, 0.0f, 1.0f, 1.0f,
+                        R_TRUE);
+    if (tab->busy) {
+        Rwidget_set_enabled(retryItem, R_FALSE);
+    }
+    auto retryPayload =
+        std::make_unique<ButtonActionPayload>(ButtonActionPayload{
+            this, DeferredActionKind::RetryMessage, tabId, messageIndex});
+    Rmenu_item_set_clicked_callback(
+        retryItem, &ChatPage::menuItemActionCallback, retryPayload.get());
+    m_menuActionPayloads.push_back(std::move(retryPayload));
+
+    Rmenu_open(m_messageMenu, window, x, y);
+}
+
+void ChatPage::copyMessageText(const std::string &tabId,
+                               std::size_t messageIndex)
+{
+    auto *tab = findOpenTab(tabId);
+    if (!tab || messageIndex >= tab->messages.size()) {
+        return;
+    }
+    setClipboardText(tab->messages[messageIndex].content);
+}
+
+void ChatPage::retryFromMessage(const std::string &tabId,
+                                std::size_t messageIndex)
+{
+    if (activeTab().id != tabId) {
+        switchToTab(tabId);
+    }
+    auto &tab = activeTab();
+    if (tab.id != tabId || tab.busy || messageIndex >= tab.messages.size() ||
+        tab.messages[messageIndex].role != "user")
+    {
+        return;
+    }
+    tab.messages.resize(messageIndex + 1);
+    tab.updatedAt = core::currentUnixSeconds();
+    saveSessions();
+    renderActiveTabMessages();
+    updateContextIndicator();
+    startChatRequestForActiveTab();
 }
 
 void ChatPage::appendThinkingCard(const std::string &outline)
@@ -1916,17 +2044,29 @@ void ChatPage::submitCurrentInput()
     Rtext_editor_set_text(m_input, "");
     tab.draftText.clear();
     if (tab.messages.empty()) {
+        m_messageContextPayloads.clear();
         clearChildren(m_messagesBox);
     }
-    appendMessageBubble("user", text);
+    const std::size_t userMsgIndex = tab.messages.size();
     RuntimeMessage userMessage{"user", text, false, {}, 0, {}};
     if (!image.empty()) {
         userMessage.imagesBase64.push_back(std::move(image));
     }
     tab.messages.push_back(std::move(userMessage));
+    appendMessageBubble("user", text, false, {}, 0, userMsgIndex);
     tab.updatedAt = core::currentUnixSeconds();
     saveSessions();
     updateContextIndicator();
+    startChatRequestForActiveTab();
+}
+
+void ChatPage::startChatRequestForActiveTab()
+{
+    auto &tab = activeTab();
+    if (tab.busy) {
+        return;
+    }
+    const std::string tabId = tab.id;
 
     const auto config = loadLlmConfig();
     bool hasImages = false;

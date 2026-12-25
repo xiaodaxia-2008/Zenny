@@ -70,6 +70,8 @@ chat.history_tip,查看对话历史,Chat History
 chat.history_empty,暂无保存的对话历史,No saved conversations yet
 chat.history_delete,删除对话,Delete Conversation
 chat.history_messages,"{0} 条消息","{0} messages"
+chat.message.copy,复制消息,Copy Message
+chat.message.retry,重试,Retry
 chat.placeholder,"输入消息，Enter 发送","Type a message, Enter to send"
 chat.send,发送,Send
 chat.sending,发送中...,Sending...

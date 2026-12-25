@@ -100,6 +100,8 @@ private:
         CloseTab,
         OpenHistorySession,
         DeleteHistorySession,
+        CopyMessage,
+        RetryMessage,
     };
 
     struct DeferredActionTask
@@ -108,6 +110,7 @@ private:
         std::shared_ptr<std::atomic_bool> alive;
         DeferredActionKind kind = DeferredActionKind::SwitchTab;
         std::string sessionId;
+        std::size_t messageIndex = 0;
     };
 
     struct ButtonActionPayload
@@ -115,10 +118,21 @@ private:
         ChatPage *page = nullptr;
         DeferredActionKind kind = DeferredActionKind::SwitchTab;
         std::string sessionId;
+        std::size_t messageIndex = 0;
+    };
+
+    struct MessageContextPayload
+    {
+        ChatPage *page = nullptr;
+        std::string tabId;
+        std::size_t messageIndex = 0;
     };
 
     static void deferredActionEntry(void *data);
     static void buttonActionCallback(Rid button, void *userData);
+    static void menuItemActionCallback(Rid item, void *userData);
+    static int userBubbleEventEntry(Rid widget, const REvent *event,
+                                    void *userData);
 
     void buildUi();
     void loadSessionsOnStartup();
@@ -141,12 +155,17 @@ private:
     void showWelcomeHint();
     core::LlmConfig loadLlmConfig() const;
     void submitCurrentInput();
+    void startChatRequestForActiveTab();
+    void showUserMessageMenu(const std::string &tabId, std::size_t messageIndex,
+                             float x, float y);
+    void copyMessageText(const std::string &tabId, std::size_t messageIndex);
+    void retryFromMessage(const std::string &tabId, std::size_t messageIndex);
     void removeAttachment();
     void updateAttachmentBar();
     void appendMessageBubble(const std::string &role, const std::string &text,
                              bool isError = false,
-                             const std::string &outline = {},
-                             int toolCount = 0);
+                             const std::string &outline = {}, int toolCount = 0,
+                             std::size_t messageIndex = std::string::npos);
     void appendThinkingCard(const std::string &outline);
     void setBusy(bool busy);
     int chatInputEvent(const REvent *event);
@@ -230,6 +249,7 @@ private:
     Rid m_historyPopup = R_INVALID_ID;
     Rid m_historyPopupTitle = R_INVALID_ID;
     Rid m_historyPopupList = R_INVALID_ID;
+    Rid m_messageMenu = R_INVALID_ID;
     Rid m_scrollBox = R_INVALID_ID;
     Rid m_messagesBox = R_INVALID_ID;
     Rid m_thinkingCard = R_INVALID_ID;
@@ -256,6 +276,9 @@ private:
     std::size_t m_activeTabIndex = 0;
     std::vector<std::unique_ptr<ButtonActionPayload>> m_tabActionPayloads;
     std::vector<std::unique_ptr<ButtonActionPayload>> m_historyActionPayloads;
+    std::vector<std::unique_ptr<ButtonActionPayload>> m_menuActionPayloads;
+    std::vector<std::unique_ptr<MessageContextPayload>>
+        m_messageContextPayloads;
 
     bool m_voiceRecording = false;
     bool m_voiceBusy = false;

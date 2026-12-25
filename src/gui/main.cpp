@@ -25,6 +25,7 @@
 #include <spdlog/spdlog.h>
 
 #include <atomic>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -268,6 +269,9 @@ int main()
     Rlocale_load_csv("i18n/strings.csv");
 
     const auto themePrefsPath = zenny::core::appDataDir() / "gui_theme.txt";
+    const auto uiScalePrefsPath = zenny::core::appDataDir() / "gui_scale.txt";
+    const float initialUiScale = zenny::gui::loadSavedUiScale(uiScalePrefsPath);
+    Rset_ui_scale(initialUiScale);
     const int savedThemeIndex = zenny::gui::loadSavedThemeIndex(themePrefsPath);
     // With no saved choice (or a Liquid Glass one), the Liquid Glass variant
     // matches the dark or light mode of the system.
@@ -383,12 +387,14 @@ int main()
     std::unique_ptr<zenny::gui::ToolsPage> toolsPage;
     std::unique_ptr<zenny::gui::SettingsPage> settingsPage;
     std::unique_ptr<zenny::gui::LogPage> logPage;
-    auto chatPage =
-        std::make_unique<zenny::gui::ChatPage>(configStore, historyPath, [&] {
+    auto chatPage = std::make_unique<zenny::gui::ChatPage>(
+        configStore, historyPath,
+        [&] {
             if (settingsPage) {
                 settingsPage->loadFromStore();
             }
-        }, window, chatVoiceContext);
+        },
+        window, chatVoiceContext);
     auto historyPage = std::make_unique<zenny::gui::HistoryPage>(historyPath);
     logPage = std::make_unique<zenny::gui::LogPage>(logCapture);
     settingsPage = std::make_unique<zenny::gui::SettingsPage>(
@@ -430,6 +436,62 @@ int main()
     nav.historyPage = historyPage.get();
     nav.logPage = logPage.get();
     nav.settingsPage = settingsPage.get();
+
+    struct UiScaleState
+    {
+        float scale = 1.0f;
+        std::filesystem::path prefsPath;
+        zenny::gui::SettingsPage *settingsPage = nullptr;
+
+        void apply(float nextScale, bool syncSlider)
+        {
+            const float clamped = zenny::gui::clampUiScale(nextScale);
+            if (std::abs(clamped - scale) < 0.001f) {
+                return;
+            }
+            scale = clamped;
+            Rset_ui_scale(scale);
+            zenny::gui::saveUiScale(prefsPath, scale);
+            if (syncSlider && settingsPage) {
+                settingsPage->setUiScaleValue(scale);
+            }
+        }
+    };
+
+    UiScaleState uiScaleState{initialUiScale, uiScalePrefsPath,
+                              settingsPage.get()};
+    settingsPage->setUiScaleValue(initialUiScale);
+    settingsPage->setUiScaleCallback([&uiScaleState](float nextScale) {
+        uiScaleState.apply(nextScale, false);
+    });
+    Rwindow_set_event_hook(
+        window,
+        [](Rid, const REvent *event, void *userData) -> int {
+            if (!event || event->type != R_EVENT_KEY_DOWN || event->repeat) {
+                return R_FALSE;
+            }
+            const bool hasCtrl =
+                (event->modifiers & (R_MOD_CTRL | R_MOD_SUPER)) != 0;
+            const bool hasAlt = (event->modifiers & R_MOD_ALT) != 0;
+            if (!hasCtrl || hasAlt) {
+                return R_FALSE;
+            }
+            auto *state = static_cast<UiScaleState *>(userData);
+            if (event->key == R_KEY_EQUAL || event->key == R_KEY_KP_ADD) {
+                state->apply(state->scale + 0.10f, true);
+                return R_TRUE;
+            }
+            if (event->key == R_KEY_MINUS || event->key == R_KEY_KP_SUBTRACT) {
+                state->apply(state->scale - 0.10f, true);
+                return R_TRUE;
+            }
+            if (event->key == R_KEY_0 || event->key == R_KEY_KP_0) {
+                state->apply(1.0f, true);
+                return R_TRUE;
+            }
+            return R_FALSE;
+        },
+        &uiScaleState);
     toolsPage = std::make_unique<zenny::gui::ToolsPage>([&] {
         bool chinese = false;
         {

@@ -23,6 +23,9 @@ int loadSavedThemeIndex(const std::filesystem::path &prefsPath);
 // theme is Liquid Glass. systemDark: 1 dark, 0 light, -1 unknown.
 int resolveStartupTheme(int savedIndex, int systemDark);
 void saveThemeIndex(const std::filesystem::path &prefsPath, int index);
+float clampUiScale(float scale);
+float loadSavedUiScale(const std::filesystem::path &prefsPath);
+void saveUiScale(const std::filesystem::path &prefsPath, float scale);
 void applyTheme(int index, Rid sidebarBorder = R_INVALID_ID,
                 Rid headerBorder = R_INVALID_ID,
                 Rid windowSurface = R_INVALID_ID);

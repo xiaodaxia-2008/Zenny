@@ -16,6 +16,13 @@
       <SettingRow Label="@settings.theme.language">
         <ComboBox Name="languageCombo" Slot.Fill="1"/>
       </SettingRow>
+      <HBox Spacing="12">
+        <Label Text="@settings.theme.ui_scale" Width="165" Slot.VAlign="Center"/>
+        <Slider Name="uiScaleSlider" Min="0.75" Max="1.75" Step="0.05" Slot.Fill="1"/>
+        <Label Name="uiScaleValueLabel" Text="100%" Width="48" Slot.VAlign="Center"/>
+        <Button Name="uiScaleResetBtn" Text="@settings.theme.ui_scale_reset" Style="Flat" OnClicked="settings.reset_ui_scale"/>
+      </HBox>
+      <Label Name="uiScaleHintLabel" Text="@settings.theme.ui_scale_hint" TextSize="11"/>
     </VBox>
   </Border>
 

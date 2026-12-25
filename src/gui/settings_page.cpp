@@ -266,6 +266,8 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.reset_token_stats");
     Raction_unbind("settings.reset_llm_prompts");
     Raction_unbind("settings.reset_hotkeys");
+    Raction_unbind("settings.add_mcp_server");
+    Raction_unbind("settings.reset_ui_scale");
 }
 
 void SettingsPage::buildUi()
@@ -371,8 +373,7 @@ void SettingsPage::buildUi()
     m_llmHistoryRoundsInput = Rwidget_find(m_root, "llmHistoryRoundsInput");
     m_assistantZennyToolsCheck =
         Rwidget_find(m_root, "assistantZennyToolsCheck");
-    m_assistantShellToolCheck =
-        Rwidget_find(m_root, "assistantShellToolCheck");
+    m_assistantShellToolCheck = Rwidget_find(m_root, "assistantShellToolCheck");
     m_assistantShellConfirmCheck =
         Rwidget_find(m_root, "assistantShellConfirmCheck");
     m_mcpServersEditor = Rwidget_find(m_root, "mcpServersEditor");
@@ -408,6 +409,32 @@ void SettingsPage::buildUi()
     m_ttsMeloStatus = Rwidget_find(m_root, "ttsMeloStatus");
     m_mutedLabels.push_back(m_ttsMeloStatus);
     m_downloadMeloBtn = Rwidget_find(m_root, "downloadMeloBtn");
+
+    m_uiScaleSlider = Rwidget_find(m_root, "uiScaleSlider");
+    m_uiScaleValueLabel = Rwidget_find(m_root, "uiScaleValueLabel");
+    m_uiScaleHintLabel = Rwidget_find(m_root, "uiScaleHintLabel");
+    if (m_uiScaleHintLabel != R_INVALID_ID) {
+        m_mutedLabels.push_back(m_uiScaleHintLabel);
+    }
+    if (m_uiScaleSlider != R_INVALID_ID) {
+        Rslider_set_value(m_uiScaleSlider, m_uiScale);
+        updateUiScaleLabel(m_uiScale);
+        Rslider_set_changed_callback(
+            m_uiScaleSlider,
+            [](Rid, float value, void *userData) {
+                auto *page = static_cast<SettingsPage *>(userData);
+                if (page->m_suppressUiScaleCallback) {
+                    return;
+                }
+                const float clamped = clampUiScale(value);
+                page->m_uiScale = clamped;
+                page->updateUiScaleLabel(clamped);
+                if (page->m_onUiScaleChanged) {
+                    page->m_onUiScaleChanged(clamped);
+                }
+            },
+            this);
+    }
 
     m_opacitySlider = Rwidget_find(m_root, "opacitySlider");
     Rslider_set_changed_callback(
@@ -490,6 +517,22 @@ void SettingsPage::buildUi()
         },
         this);
     Raction_bind(
+        "settings.add_mcp_server",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->openAddMcpServerDialog();
+        },
+        this);
+    Raction_bind(
+        "settings.reset_ui_scale",
+        [](Rid, const char *, void *userData) {
+            auto *page = static_cast<SettingsPage *>(userData);
+            page->setUiScaleValue(1.0f);
+            if (page->m_onUiScaleChanged) {
+                page->m_onUiScaleChanged(1.0f);
+            }
+        },
+        this);
+    Raction_bind(
         "settings.record_trigger",
         [](Rid, const char *, void *userData) {
             auto *self = static_cast<SettingsPage *>(userData);
@@ -527,6 +570,34 @@ void SettingsPage::buildUi()
         this);
 
     refreshTheme();
+}
+
+void SettingsPage::setUiScaleCallback(std::function<void(float)> callback)
+{
+    m_onUiScaleChanged = std::move(callback);
+}
+
+void SettingsPage::setUiScaleValue(float scale)
+{
+    const float clamped = clampUiScale(scale);
+    m_uiScale = clamped;
+    m_suppressUiScaleCallback = true;
+    if (m_uiScaleSlider != R_INVALID_ID) {
+        Rslider_set_value(m_uiScaleSlider, clamped);
+    }
+    m_suppressUiScaleCallback = false;
+    updateUiScaleLabel(clamped);
+}
+
+void SettingsPage::updateUiScaleLabel(float value)
+{
+    if (m_uiScaleValueLabel == R_INVALID_ID) {
+        return;
+    }
+    const int percent =
+        static_cast<int>(std::lround(clampUiScale(value) * 100.0f));
+    const std::string text = std::to_string(percent) + "%";
+    Rlabel_set_text(m_uiScaleValueLabel, text.c_str());
 }
 
 void SettingsPage::updateOpacityLabel(float value)
@@ -661,24 +732,21 @@ void SettingsPage::loadFromStore()
             std::to_string(settings.value("llmHistoryRounds", 20)).c_str());
     }
     if (m_assistantZennyToolsCheck != R_INVALID_ID) {
-        Rcheckbox_set_checked(m_assistantZennyToolsCheck,
-                               settings.value("assistantZennyTools", true)
-                                   ? R_TRUE
-                                   : R_FALSE);
+        Rcheckbox_set_checked(
+            m_assistantZennyToolsCheck,
+            settings.value("assistantZennyTools", true) ? R_TRUE : R_FALSE);
     }
     if (m_assistantShellToolCheck != R_INVALID_ID) {
-        Rcheckbox_set_checked(m_assistantShellToolCheck,
-                               settings.value("assistantShellTool", false)
-                                   ? R_TRUE
-                                   : R_FALSE);
+        Rcheckbox_set_checked(
+            m_assistantShellToolCheck,
+            settings.value("assistantShellTool", false) ? R_TRUE : R_FALSE);
     }
     if (m_assistantShellConfirmCheck != R_INVALID_ID) {
-        Rcheckbox_set_checked(
-            m_assistantShellConfirmCheck,
-            settings.value("assistantShellApproval", std::string{"ask"}) !=
-                    "always"
-                ? R_TRUE
-                : R_FALSE);
+        Rcheckbox_set_checked(m_assistantShellConfirmCheck,
+                              settings.value("assistantShellApproval",
+                                             std::string{"ask"}) != "always"
+                                  ? R_TRUE
+                                  : R_FALSE);
     }
     if (m_mcpServersEditor != R_INVALID_ID) {
         const auto mcpServers =
@@ -853,6 +921,424 @@ void SettingsPage::resetHotkeys()
     Rlabel_set_text(m_statusLabel, Rtr("settings.mode.hotkeys_reset"));
 }
 
+namespace
+{
+std::string mcpTrimCopy(const std::string &value)
+{
+    const auto first = value.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return {};
+    }
+    const auto last = value.find_last_not_of(" \t\r\n");
+    return value.substr(first, last - first + 1);
+}
+
+std::vector<std::string> parseMcpArgs(const std::string &input)
+{
+    std::vector<std::string> args;
+    std::string current;
+    char quote = '\0';
+    bool inToken = false;
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        const char ch = input[i];
+        if (quote != '\0') {
+            if (ch == quote) {
+                quote = '\0';
+            }
+            else if (ch == '\\' && quote == '"' && i + 1 < input.size() &&
+                     (input[i + 1] == '"' || input[i + 1] == '\\'))
+            {
+                current.push_back(input[++i]);
+            }
+            else {
+                current.push_back(ch);
+            }
+            continue;
+        }
+        if (ch == '"' || ch == '\'') {
+            quote = ch;
+            inToken = true;
+            continue;
+        }
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+            if (inToken) {
+                args.push_back(std::move(current));
+                current.clear();
+                inToken = false;
+            }
+            continue;
+        }
+        current.push_back(ch);
+        inToken = true;
+    }
+    if (inToken) {
+        args.push_back(std::move(current));
+    }
+    return args;
+}
+
+bool parseMcpKeyValues(const std::string &input, char primarySep,
+                       char secondarySep, nlohmann::json &outObject,
+                       std::string &errorLine)
+{
+    outObject = nlohmann::json::object();
+    std::size_t pos = 0;
+    while (pos <= input.size()) {
+        std::size_t end = input.find('\n', pos);
+        if (end == std::string::npos) {
+            end = input.size();
+        }
+        std::string line = mcpTrimCopy(input.substr(pos, end - pos));
+        if (!line.empty()) {
+            std::size_t sep = line.find(primarySep);
+            if (sep == std::string::npos && secondarySep != '\0') {
+                sep = line.find(secondarySep);
+            }
+            if (sep == std::string::npos) {
+                errorLine = std::move(line);
+                return false;
+            }
+            const std::string key = mcpTrimCopy(line.substr(0, sep));
+            const std::string val = mcpTrimCopy(line.substr(sep + 1));
+            if (key.empty()) {
+                errorLine = std::move(line);
+                return false;
+            }
+            outObject[key] = val;
+        }
+        if (end == input.size()) {
+            break;
+        }
+        pos = end + 1;
+    }
+    return true;
+}
+} // namespace
+
+void SettingsPage::openAddMcpServerDialog()
+{
+    if (m_mcpServersEditor == R_INVALID_ID) {
+        return;
+    }
+    const Rid window = Rwidget_get_window(m_root);
+    if (window == R_INVALID_ID) {
+        return;
+    }
+
+    nlohmann::json existing = nlohmann::json::array();
+    const char *rawExisting = Rtext_editor_get_text(m_mcpServersEditor);
+    const std::string existingText = rawExisting ? rawExisting : "";
+    if (existingText.find_first_not_of(" \t\r\n") != std::string::npos) {
+        try {
+            existing = nlohmann::json::parse(existingText);
+            if (!existing.is_array()) {
+                Rlabel_set_text(m_statusLabel,
+                                Rtr("settings.llm.mcp_dialog.err_existing"));
+                return;
+            }
+        }
+        catch (const std::exception &) {
+            Rlabel_set_text(m_statusLabel,
+                            Rtr("settings.llm.mcp_dialog.err_existing"));
+            return;
+        }
+    }
+    if (existing.size() >= 32) {
+        Rlabel_set_text(m_statusLabel,
+                        Rtr("settings.llm.mcp_dialog.err_limit"));
+        return;
+    }
+
+    struct McpDialogState
+    {
+        const nlohmann::json *existing = nullptr;
+        Rid nameInput = R_INVALID_ID;
+        Rid transportCombo = R_INVALID_ID;
+        Rid stdioGroup = R_INVALID_ID;
+        Rid commandInput = R_INVALID_ID;
+        Rid argsInput = R_INVALID_ID;
+        Rid cwdInput = R_INVALID_ID;
+        Rid envEditor = R_INVALID_ID;
+        Rid urlGroup = R_INVALID_ID;
+        Rid urlInput = R_INVALID_ID;
+        Rid headersEditor = R_INVALID_ID;
+        Rid enabledCheck = R_INVALID_ID;
+        Rid errorLabel = R_INVALID_ID;
+        nlohmann::json result;
+        std::string addedName;
+    } state;
+
+    state.existing = &existing;
+
+    Rid content = Rwidget_create(R_WIDGET_BORDER);
+    Rborder_set_padding(content, 20.0f, 16.0f, 20.0f, 16.0f);
+    Rborder_set_corner_radius(content, 12.0f, 12.0f, 12.0f, 12.0f);
+    Rborder_set_material(content, R_MATERIAL_SOLID);
+    float wr = 0.0f, wg = 0.0f, wb = 0.0f, wa = 1.0f;
+    Rtheme_get_color(R_COLOR_WINDOW, &wr, &wg, &wb, &wa);
+    Rborder_set_background(content, wr, wg, wb, 1.0f);
+    float br = 0.5f, bg = 0.5f, bb = 0.5f, ba = 1.0f;
+    Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+    Rborder_set_outline(content, 1.0f, br, bg, bb, ba * 0.8f);
+    Rwidget_set_size(content, 520.0f, -1.0f);
+
+    Rid rootBox = Rwidget_create(R_WIDGET_VBOX);
+    Rpanel_set_spacing(rootBox, 10.0f);
+
+    Rid titleLabel = Rlabel_create(Rtr("settings.llm.mcp_dialog.title"));
+    Rlabel_set_text_size(titleLabel, 16.0f);
+    Rwidget_add_child(rootBox, titleLabel);
+    Rwidget_add_child(rootBox, Rwidget_create(R_WIDGET_SEPARATOR));
+
+    const auto makeFieldRow = [&](const char *labelKey, Rid control) {
+        Rid row = Rwidget_create(R_WIDGET_HBOX);
+        Rpanel_set_spacing(row, 12.0f);
+        Rid lbl = Rlabel_create(Rtr(labelKey));
+        Rwidget_set_size(lbl, 128.0f, -1.0f);
+        Rslot_set_valign(lbl, R_VALIGN_CENTER);
+        Rwidget_add_child(row, lbl);
+        Rslot_set_fill(control, 1.0f);
+        Rwidget_add_child(row, control);
+        Rslot_set_halign(row, R_HALIGN_FILL);
+        return row;
+    };
+
+    state.nameInput = Rwidget_create(R_WIDGET_TEXT_INPUT);
+    Rtext_input_set_placeholder(state.nameInput,
+                                Rtr("settings.llm.mcp_dialog.name_ph"));
+    Rwidget_add_child(
+        rootBox, makeFieldRow("settings.llm.mcp_dialog.name", state.nameInput));
+
+    state.transportCombo = Rwidget_create(R_WIDGET_COMBO_BOX);
+    Rcombo_box_add_item(state.transportCombo, "stdio");
+    Rcombo_box_add_item(state.transportCombo, "http");
+    Rcombo_box_add_item(state.transportCombo, "sse");
+    Rcombo_box_set_selected(state.transportCombo, 0);
+    Rwidget_add_child(rootBox, makeFieldRow("settings.llm.mcp_dialog.transport",
+                                            state.transportCombo));
+
+    // stdio fields
+    state.stdioGroup = Rwidget_create(R_WIDGET_VBOX);
+    Rpanel_set_spacing(state.stdioGroup, 8.0f);
+
+    state.commandInput = Rwidget_create(R_WIDGET_TEXT_INPUT);
+    Rtext_input_set_placeholder(state.commandInput,
+                                Rtr("settings.llm.mcp_dialog.command_ph"));
+    Rwidget_add_child(
+        state.stdioGroup,
+        makeFieldRow("settings.llm.mcp_dialog.command", state.commandInput));
+
+    state.argsInput = Rwidget_create(R_WIDGET_TEXT_INPUT);
+    Rtext_input_set_placeholder(state.argsInput,
+                                Rtr("settings.llm.mcp_dialog.args_ph"));
+    Rwidget_add_child(
+        state.stdioGroup,
+        makeFieldRow("settings.llm.mcp_dialog.args", state.argsInput));
+
+    state.cwdInput = Rwidget_create(R_WIDGET_TEXT_INPUT);
+    Rtext_input_set_placeholder(state.cwdInput,
+                                Rtr("settings.llm.mcp_dialog.cwd_ph"));
+    Rwidget_add_child(
+        state.stdioGroup,
+        makeFieldRow("settings.llm.mcp_dialog.cwd", state.cwdInput));
+
+    Rid envLabel = Rlabel_create(Rtr("settings.llm.mcp_dialog.env"));
+    Rlabel_set_text_size(envLabel, 12.0f);
+    styleMutedLabel(envLabel);
+    Rwidget_add_child(state.stdioGroup, envLabel);
+    state.envEditor = Rwidget_create(R_WIDGET_TEXT_EDITOR);
+    Rwidget_set_size(state.envEditor, -1.0f, 68.0f);
+    Rtext_editor_set_word_wrap(state.envEditor, R_TRUE);
+    Rslot_set_halign(state.envEditor, R_HALIGN_FILL);
+    Rwidget_add_child(state.stdioGroup, state.envEditor);
+    Rslot_set_halign(state.stdioGroup, R_HALIGN_FILL);
+    Rwidget_add_child(rootBox, state.stdioGroup);
+
+    // http / sse fields
+    state.urlGroup = Rwidget_create(R_WIDGET_VBOX);
+    Rpanel_set_spacing(state.urlGroup, 8.0f);
+
+    state.urlInput = Rwidget_create(R_WIDGET_TEXT_INPUT);
+    Rtext_input_set_placeholder(state.urlInput, "https://example.com/mcp");
+    Rwidget_add_child(
+        state.urlGroup,
+        makeFieldRow("settings.llm.mcp_dialog.url", state.urlInput));
+
+    Rid headersLabel = Rlabel_create(Rtr("settings.llm.mcp_dialog.headers"));
+    Rlabel_set_text_size(headersLabel, 12.0f);
+    styleMutedLabel(headersLabel);
+    Rwidget_add_child(state.urlGroup, headersLabel);
+    state.headersEditor = Rwidget_create(R_WIDGET_TEXT_EDITOR);
+    Rwidget_set_size(state.headersEditor, -1.0f, 68.0f);
+    Rtext_editor_set_word_wrap(state.headersEditor, R_TRUE);
+    Rslot_set_halign(state.headersEditor, R_HALIGN_FILL);
+    Rwidget_add_child(state.urlGroup, state.headersEditor);
+    Rslot_set_halign(state.urlGroup, R_HALIGN_FILL);
+    Rwidget_set_visibility(state.urlGroup, R_COLLAPSED);
+    Rwidget_add_child(rootBox, state.urlGroup);
+
+    state.enabledCheck =
+        Rcheckbox_create(Rtr("settings.llm.mcp_dialog.enabled"));
+    Rcheckbox_set_style(state.enabledCheck, R_CHECKBOX_SWITCH);
+    Rcheckbox_set_checked(state.enabledCheck, R_TRUE);
+    Rwidget_add_child(rootBox, state.enabledCheck);
+
+    state.errorLabel = Rlabel_create("");
+    Rlabel_set_text_size(state.errorLabel, 12.0f);
+    Rlabel_set_wrap(state.errorLabel, R_TRUE);
+    Rwidget_set_color(state.errorLabel, R_COLOR_TEXT, 0.90f, 0.25f, 0.25f,
+                      1.0f);
+    Rwidget_set_visibility(state.errorLabel, R_COLLAPSED);
+    Rslot_set_halign(state.errorLabel, R_HALIGN_FILL);
+    Rwidget_add_child(rootBox, state.errorLabel);
+
+    Rcombo_box_set_changed_callback(
+        state.transportCombo,
+        [](Rid, int index, void *userData) {
+            auto *s = static_cast<McpDialogState *>(userData);
+            const bool isStdio = (index == 0);
+            Rwidget_set_visibility(s->stdioGroup,
+                                   isStdio ? R_VISIBLE : R_COLLAPSED);
+            Rwidget_set_visibility(s->urlGroup,
+                                   isStdio ? R_COLLAPSED : R_VISIBLE);
+        },
+        &state);
+
+    Rid actionRow = Rwidget_create(R_WIDGET_HBOX);
+    Rpanel_set_spacing(actionRow, 8.0f);
+    Rid spacer = Rwidget_create(R_WIDGET_SPACER);
+    Rslot_set_fill(spacer, 1.0f);
+    Rwidget_add_child(actionRow, spacer);
+
+    Rid cancelBtn = Rbutton_create(Rtr("settings.llm.mcp_dialog.cancel"));
+    Rbutton_set_style(cancelBtn, R_BUTTON_FLAT);
+    Rbutton_set_clicked_callback(
+        cancelBtn, [](Rid btn, void *) { Rdialog_close(btn, 0); }, nullptr);
+    Rwidget_add_child(actionRow, cancelBtn);
+
+    Rid confirmBtn = Rbutton_create(Rtr("settings.llm.mcp_dialog.confirm"));
+    Rbutton_set_style(confirmBtn, R_BUTTON_PRIMARY);
+    Rbutton_set_clicked_callback(
+        confirmBtn,
+        [](Rid btn, void *userData) {
+            auto *s = static_cast<McpDialogState *>(userData);
+            const auto showErr = [&](const std::string &msg) {
+                Rlabel_set_text(s->errorLabel, msg.c_str());
+                Rwidget_set_visibility(s->errorLabel, R_VISIBLE);
+            };
+            const char *rawName = Rtext_input_get_text(s->nameInput);
+            const std::string name = mcpTrimCopy(rawName ? rawName : "");
+            if (name.empty() || name.size() > 100) {
+                showErr(Rtr("settings.llm.mcp_dialog.err_name"));
+                return;
+            }
+            if (s->existing && s->existing->is_array()) {
+                for (const auto &item : *s->existing) {
+                    if (item.is_object() &&
+                        item.value("name", std::string{}) == name)
+                    {
+                        const char *arg = name.c_str();
+                        showErr(Rtr_format(
+                            "settings.llm.mcp_dialog.err_duplicate", &arg, 1));
+                        return;
+                    }
+                }
+            }
+            const int transportIdx =
+                std::clamp(Rcombo_box_get_selected(s->transportCombo), 0, 2);
+            const char *transport = transportIdx == 0
+                                        ? "stdio"
+                                        : (transportIdx == 1 ? "http" : "sse");
+            const bool enabled =
+                Rcheckbox_is_checked(s->enabledCheck) == R_TRUE;
+
+            nlohmann::json entry = {
+                {"name", name},
+                {"transport", transport},
+                {"enabled", enabled},
+            };
+
+            if (transportIdx == 0) {
+                const char *rawCmd = Rtext_input_get_text(s->commandInput);
+                const std::string cmd = mcpTrimCopy(rawCmd ? rawCmd : "");
+                if (cmd.empty() || cmd.size() > 1024) {
+                    showErr(Rtr("settings.llm.mcp_dialog.err_command"));
+                    return;
+                }
+                entry["command"] = cmd;
+                const char *rawArgs = Rtext_input_get_text(s->argsInput);
+                const auto args = parseMcpArgs(rawArgs ? rawArgs : "");
+                if (!args.empty()) {
+                    entry["args"] = args;
+                }
+                const char *rawCwd = Rtext_input_get_text(s->cwdInput);
+                const std::string cwd = mcpTrimCopy(rawCwd ? rawCwd : "");
+                if (!cwd.empty()) {
+                    entry["cwd"] = cwd;
+                }
+                const char *rawEnv = Rtext_editor_get_text(s->envEditor);
+                nlohmann::json envObj;
+                std::string badLine;
+                if (!parseMcpKeyValues(rawEnv ? rawEnv : "", '=', '\0', envObj,
+                                       badLine))
+                {
+                    const char *arg = badLine.c_str();
+                    showErr(
+                        Rtr_format("settings.llm.mcp_dialog.err_kv", &arg, 1));
+                    return;
+                }
+                if (!envObj.empty()) {
+                    entry["env"] = std::move(envObj);
+                }
+            }
+            else {
+                const char *rawUrl = Rtext_input_get_text(s->urlInput);
+                const std::string url = mcpTrimCopy(rawUrl ? rawUrl : "");
+                if (url.empty() || url.size() > 2048 ||
+                    (!url.starts_with("http://") &&
+                     !url.starts_with("https://")))
+                {
+                    showErr(Rtr("settings.llm.mcp_dialog.err_url"));
+                    return;
+                }
+                entry["url"] = url;
+                const char *rawHeaders =
+                    Rtext_editor_get_text(s->headersEditor);
+                nlohmann::json headersObj;
+                std::string badLine;
+                if (!parseMcpKeyValues(rawHeaders ? rawHeaders : "", ':', '=',
+                                       headersObj, badLine))
+                {
+                    const char *arg = badLine.c_str();
+                    showErr(
+                        Rtr_format("settings.llm.mcp_dialog.err_kv", &arg, 1));
+                    return;
+                }
+                if (!headersObj.empty()) {
+                    entry["headers"] = std::move(headersObj);
+                }
+            }
+
+            s->result = std::move(entry);
+            s->addedName = name;
+            Rdialog_close(btn, 1);
+        },
+        &state);
+    Rwidget_add_child(actionRow, confirmBtn);
+    Rslot_set_halign(actionRow, R_HALIGN_FILL);
+    Rwidget_add_child(rootBox, actionRow);
+
+    Rwidget_add_child(content, rootBox);
+    if (Rdialog_run(window, content) == 1 && state.result.is_object()) {
+        existing.push_back(std::move(state.result));
+        Rtext_editor_set_text(m_mcpServersEditor, existing.dump(2).c_str());
+        const char *nameArg = state.addedName.c_str();
+        Rlabel_set_text(
+            m_statusLabel,
+            Rtr_format("settings.llm.mcp_dialog.added", &nameArg, 1));
+    }
+}
+
 void SettingsPage::saveSettings()
 {
     if (!m_configStore) {
@@ -938,10 +1424,10 @@ void SettingsPage::saveSettings()
                               : ""},
         {"assistantZennyTools",
          m_assistantZennyToolsCheck != R_INVALID_ID &&
-                 Rcheckbox_is_checked(m_assistantZennyToolsCheck) == R_TRUE},
+             Rcheckbox_is_checked(m_assistantZennyToolsCheck) == R_TRUE},
         {"assistantShellTool",
          m_assistantShellToolCheck != R_INVALID_ID &&
-                 Rcheckbox_is_checked(m_assistantShellToolCheck) == R_TRUE},
+             Rcheckbox_is_checked(m_assistantShellToolCheck) == R_TRUE},
         {"assistantShellApproval",
          m_assistantShellConfirmCheck != R_INVALID_ID &&
                  Rcheckbox_is_checked(m_assistantShellConfirmCheck) == R_TRUE
@@ -960,14 +1446,14 @@ void SettingsPage::saveSettings()
                 auto parsed = nlohmann::json::parse(mcpText);
                 if (!parsed.is_array()) {
                     Rlabel_set_text(m_statusLabel,
-                                     Rtr("settings.llm.mcp_servers_invalid"));
+                                    Rtr("settings.llm.mcp_servers_invalid"));
                     return;
                 }
                 patch["mcpServers"] = std::move(parsed);
             }
             catch (const std::exception &) {
                 Rlabel_set_text(m_statusLabel,
-                                 Rtr("settings.llm.mcp_servers_invalid"));
+                                Rtr("settings.llm.mcp_servers_invalid"));
                 return;
             }
         }

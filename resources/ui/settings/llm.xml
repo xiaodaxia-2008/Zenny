@@ -38,7 +38,10 @@
       <CheckBox Name="assistantZennyToolsCheck" Text="@settings.llm.assistant_zenny_tools" Style="Switch"/>
       <CheckBox Name="assistantShellToolCheck" Text="@settings.llm.assistant_shell_tool" Style="Switch"/>
       <CheckBox Name="assistantShellConfirmCheck" Text="@settings.llm.assistant_shell_confirm" Style="Switch"/>
-      <Label Text="@settings.llm.mcp_servers" TextSize="13"/>
+      <HBox Spacing="8">
+        <Label Text="@settings.llm.mcp_servers" TextSize="13" Slot.Fill="1" Slot.VAlign="Center"/>
+        <Button Name="addMcpServerBtn" Text="@settings.llm.mcp_add" Style="Flat" OnClicked="settings.add_mcp_server"/>
+      </HBox>
       <TextEditor Name="mcpServersEditor" Wrap="true" MinHeight="90" Slot.Fill="1"/>
       <Label Text="@settings.llm.mcp_servers_hint" TextSize="11"/>
       <HBox Spacing="12">

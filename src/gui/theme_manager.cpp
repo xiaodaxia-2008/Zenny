@@ -1,6 +1,7 @@
 #include "theme_manager.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -49,13 +50,13 @@ int loadSavedThemeIndex(const std::filesystem::path &prefsPath)
 int resolveStartupTheme(int savedIndex, int systemDark)
 {
     const auto &presets = themePresets();
-    const bool valid = savedIndex >= 0 &&
-                       savedIndex < static_cast<int>(presets.size());
+    const bool valid =
+        savedIndex >= 0 && savedIndex < static_cast<int>(presets.size());
     // No choice yet, or the Liquid Glass family: its dark or light variant
     // follows the system mode when the platform tells it.
     const bool liquidGlass =
         !valid || std::string_view(presets[static_cast<size_t>(savedIndex)].id)
-                       .starts_with("liquid_glass");
+                      .starts_with("liquid_glass");
     if (liquidGlass && systemDark >= 0) {
         const std::string_view wanted =
             systemDark ? "liquid_glass_dark" : "liquid_glass_light";
@@ -79,6 +80,38 @@ void saveThemeIndex(const std::filesystem::path &prefsPath, int index)
     std::ofstream out(prefsPath, std::ios::trunc);
     if (out.is_open()) {
         out << presets[static_cast<size_t>(index)].id << '\n';
+    }
+}
+
+float clampUiScale(float scale)
+{
+    if (!(scale > 0.0f)) {
+        return 1.0f;
+    }
+    const float clamped = std::clamp(scale, 0.75f, 1.75f);
+    return std::round(clamped * 20.0f) / 20.0f;
+}
+
+float loadSavedUiScale(const std::filesystem::path &prefsPath)
+{
+    std::ifstream in(prefsPath);
+    if (!in.is_open()) {
+        return 1.0f;
+    }
+    float value = 1.0f;
+    if (!(in >> value)) {
+        return 1.0f;
+    }
+    return clampUiScale(value);
+}
+
+void saveUiScale(const std::filesystem::path &prefsPath, float scale)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(prefsPath.parent_path(), ec);
+    std::ofstream out(prefsPath, std::ios::trunc);
+    if (out.is_open()) {
+        out << clampUiScale(scale) << '\n';
     }
 }
 

@@ -33,6 +33,9 @@ public:
         return m_root;
     }
 
+    void setUiScaleCallback(std::function<void(float)> callback);
+    void setUiScaleValue(float scale);
+
     void loadFromStore();
     void selectCategory(int categoryIndex);
     void refreshTheme();
@@ -65,10 +68,12 @@ private:
     void stopFetchTimer();
     void onThemeSelected(int index);
     void onLanguageSelected(int index);
+    void updateUiScaleLabel(float value);
     void updateOpacityLabel(float value);
     void updateTokenStatsLabel();
     void resetLlmPrompts();
     void resetHotkeys();
+    void openAddMcpServerDialog();
     void saveSettings();
 
     std::shared_ptr<core::ConfigStore> m_configStore;
@@ -76,6 +81,9 @@ private:
     int m_themeIndex = 0;
     std::function<void(int)> m_onThemeChanged;
     std::function<void()> m_onLanguageChanged;
+    std::function<void(float)> m_onUiScaleChanged;
+    float m_uiScale = 1.0f;
+    bool m_suppressUiScaleCallback = false;
     std::vector<std::string> m_asrIds;
     std::vector<std::string> m_providerIds;
     std::vector<Rid> m_sectionCards;
@@ -108,6 +116,9 @@ private:
     Rid m_statusLabel = R_INVALID_ID;
     Rid m_themeCombo = R_INVALID_ID;
     Rid m_languageCombo = R_INVALID_ID;
+    Rid m_uiScaleSlider = R_INVALID_ID;
+    Rid m_uiScaleValueLabel = R_INVALID_ID;
+    Rid m_uiScaleHintLabel = R_INVALID_ID;
 
     // Mode & hotkeys
     Rid m_modeCombo = R_INVALID_ID;

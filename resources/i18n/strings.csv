@@ -134,6 +134,9 @@ settings.llm_failed,"LLM 配置失败: {0}","LLM config failed: {0}"
 settings.theme.section,外观主题,Appearance & Theme
 settings.theme.style,界面风格,UI Style
 settings.theme.language,界面语言,Language
+settings.theme.ui_scale,界面缩放,UI Scale
+settings.theme.ui_scale_reset,重置,Reset
+settings.theme.ui_scale_hint,"快捷键：Ctrl + / - 缩放，Ctrl + 0 重置为 100%","Shortcuts: Ctrl + / - to zoom, Ctrl + 0 to reset to 100%"
 settings.lang.system,跟随系统,Follow System
 settings.lang.zh,简体中文,简体中文
 settings.lang.en,English,English
@@ -195,6 +198,31 @@ settings.llm.assistant_zenny_tools,挂载 Zenny 设置工具（get_app_state / s
 settings.llm.assistant_shell_tool,挂载 Shell 命令工具（run_shell）,Mount shell command tool (run_shell)
 settings.llm.assistant_shell_confirm,执行 Shell 命令前需确认,Confirm before running shell commands
 settings.llm.mcp_servers,MCP 服务器配置（JSON 数组）,MCP Servers (JSON array)
+settings.llm.mcp_add,+ 添加 MCP,+ Add MCP
+settings.llm.mcp_dialog.title,添加 MCP 服务器,Add MCP Server
+settings.llm.mcp_dialog.name,名称,Name
+settings.llm.mcp_dialog.name_ph,例如：filesystem,e.g. filesystem
+settings.llm.mcp_dialog.transport,传输类型,Transport
+settings.llm.mcp_dialog.enabled,启用此服务器,Enable this server
+settings.llm.mcp_dialog.command,命令,Command
+settings.llm.mcp_dialog.command_ph,例如：npx / uvx / python,e.g. npx / uvx / python
+settings.llm.mcp_dialog.args,参数（空格分隔）,Args (space-separated)
+settings.llm.mcp_dialog.args_ph,"例如：-y @modelcontextprotocol/server-filesystem C:/Users","e.g. -y @modelcontextprotocol/server-filesystem C:/Users"
+settings.llm.mcp_dialog.cwd,工作目录（可选）,Working Dir (optional)
+settings.llm.mcp_dialog.cwd_ph,留空使用默认目录,Leave empty for default
+settings.llm.mcp_dialog.env,"环境变量（可选，每行 KEY=VALUE）","Env Vars (optional, KEY=VALUE per line)"
+settings.llm.mcp_dialog.url,服务器 URL,Server URL
+settings.llm.mcp_dialog.headers,"请求头（可选，每行 Key: Value）","Headers (optional, Key: Value per line)"
+settings.llm.mcp_dialog.cancel,取消,Cancel
+settings.llm.mcp_dialog.confirm,添加,Add
+settings.llm.mcp_dialog.err_name,请输入服务器名称（1-100 字节）,Please enter a server name (1-100 bytes)
+settings.llm.mcp_dialog.err_duplicate,"已存在同名 MCP 服务器：{0}","Duplicate MCP server name: {0}"
+settings.llm.mcp_dialog.err_command,stdio 类型必须填写命令,Command is required for stdio transport
+settings.llm.mcp_dialog.err_url,HTTP/SSE 类型必须填写以 http:// 或 https:// 开头的 URL,URL must start with http:// or https:// for HTTP/SSE transport
+settings.llm.mcp_dialog.err_existing,当前 MCP 配置不是合法 JSON 数组，请先修正后再添加,Current MCP config is not a valid JSON array. Please fix it first.
+settings.llm.mcp_dialog.err_limit,最多支持 32 个 MCP 服务器,At most 32 MCP servers are allowed
+settings.llm.mcp_dialog.err_kv,"无效的键值对行：{0}","Invalid key-value line: {0}"
+settings.llm.mcp_dialog.added,"已添加 MCP 服务器：{0}（点击保存生效）","Added MCP server: {0} (click Save to apply)"
 settings.llm.mcp_servers_hint,"示例: [{""name"":""fs"",""transport"":""stdio"",""command"":""npx"",""args"":[""-y"",""@modelcontextprotocol/server-filesystem"",""C:/Users""]}]；HTTP 服务器使用 ""transport"":""http"" 和 ""url""。",Example: [{""name"":""fs"",""transport"":""stdio"",""command"":""npx"",""args"":[""-y"",""@modelcontextprotocol/server-filesystem"",""C:/Users""]}]; HTTP servers use ""transport"":""http"" with ""url"".
 settings.llm.mcp_servers_invalid,MCP 配置必须是合法的 JSON 数组,MCP servers must be a valid JSON array
 settings.llm.token_stats,"Token 累计统计：请求 {0} 次 | 输入 {1} | 输出 {2} | 总计 {3}（缓存 {4}）","Token Usage: {0} reqs | Input {1} | Output {2} | Total {3} (Cached {4})"

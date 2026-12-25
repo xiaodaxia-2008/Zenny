@@ -4,8 +4,8 @@
       <Border Name="headerBorder" Padding="0,0,0,0" CornerRadius="0">
       <HeaderBar Name="mainHeaderBar"/>
       </Border>
-      <HBox Spacing="8" Slot.Fill="1" Slot.Padding="8,8,8,8">
-      <Border Name="sidebarBorder" Width="210" Padding="14,18,14,16" CornerRadius="8">
+      <Splitter Name="mainSplitter" Orientation="Horizontal" MinPaneSize="150" Slot.Fill="1" Slot.Padding="8,8,8,8">
+      <Border Name="sidebarBorder" Padding="14,18,14,16" CornerRadius="8" Slot.Fill="210">
         <VBox Spacing="6">
           <Label Text="Zenny" TextSize="20" Slot.Padding="6,0,6,0"/>
           <Label Name="brandSub" Text="@app.subtitle" TextSize="12" Slot.Padding="6,0,6,10"/>
@@ -69,8 +69,8 @@
           <Spacer Slot.Fill="1"/>
         </VBox>
       </Border>
-      <Switcher Name="mainSwitcher" Slot.Fill="1"/>
-      </HBox>
+      <Switcher Name="mainSwitcher" Slot.Fill="814"/>
+      </Splitter>
     </VBox>
   </Border>
 </Window>

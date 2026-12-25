@@ -7,6 +7,11 @@ ScreenRect virtualScreenBounds()
     return {};
 }
 
+ScreenRect monitorWorkAreaAt(int, int)
+{
+    return {};
+}
+
 ScreenMetrics cursorMonitorMetrics()
 {
     return {};

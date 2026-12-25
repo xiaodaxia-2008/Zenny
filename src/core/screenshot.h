@@ -67,6 +67,9 @@ struct ScreenMetrics
 
 // Bounds of the virtual desktop in physical pixels.
 ScreenRect virtualScreenBounds();
+// Work area of the monitor containing the given virtual-screen point, in
+// physical pixels. Returns an empty rect when unavailable.
+ScreenRect monitorWorkAreaAt(int x, int y);
 
 enum class ScreenshotFormat
 {

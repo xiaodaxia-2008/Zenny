@@ -248,6 +248,20 @@ ScreenRect virtualScreenBounds()
                       GetSystemMetrics(SM_CYVIRTUALSCREEN)};
 }
 
+ScreenRect monitorWorkAreaAt(int x, int y)
+{
+    const POINT point{x, y};
+    HMONITOR monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!monitor || !GetMonitorInfoW(monitor, &info)) {
+        return {};
+    }
+    return ScreenRect{info.rcWork.left, info.rcWork.top,
+                       info.rcWork.right - info.rcWork.left,
+                       info.rcWork.bottom - info.rcWork.top};
+}
+
 ScreenMetrics cursorMonitorMetrics()
 {
     ScreenMetrics metrics;

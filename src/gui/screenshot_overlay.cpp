@@ -1410,6 +1410,52 @@ private:
 
     // ---- toolbar layout ----
 
+    struct ViewBounds
+    {
+        float left = 0.0f;
+        float top = 0.0f;
+        float right = 0.0f;
+        float bottom = 0.0f;
+    };
+
+    // The work area of the monitor containing the selection, in overlay-local
+    // coordinates. It can be smaller than the virtual desktop when monitors
+    // have different sizes, so the toolbar must stay inside this rectangle.
+    ViewBounds visibleViewBounds() const
+    {
+        ViewBounds bounds{0.0f, 0.0f, static_cast<float>(desktopWidth),
+                           static_cast<float>(desktopHeight)};
+        if (bounds.right <= 0.0f || bounds.bottom <= 0.0f) {
+            return bounds;
+        }
+        const float centerX =
+            hasSelection ? (selection.left + selection.right) * 0.5f : 0.0f;
+        const float centerY =
+            hasSelection ? (selection.top + selection.bottom) * 0.5f : 0.0f;
+        const core::ScreenRect monitor = core::monitorWorkAreaAt(
+            request.desktop.originX + static_cast<int>(std::lround(centerX)),
+            request.desktop.originY + static_cast<int>(std::lround(centerY)));
+        if (monitor.width <= 0 || monitor.height <= 0) {
+            return bounds;
+        }
+        const float left =
+            static_cast<float>(monitor.x - request.desktop.originX);
+        const float top =
+            static_cast<float>(monitor.y - request.desktop.originY);
+        const float right = left + static_cast<float>(monitor.width);
+        const float bottom = top + static_cast<float>(monitor.height);
+        const float clampedLeft = std::clamp(left, 0.0f, bounds.right);
+        const float clampedTop = std::clamp(top, 0.0f, bounds.bottom);
+        const float clampedRight = std::clamp(right, clampedLeft, bounds.right);
+        const float clampedBottom = std::clamp(bottom, clampedTop, bounds.bottom);
+        if (clampedRight - clampedLeft > 1.0f &&
+            clampedBottom - clampedTop > 1.0f)
+        {
+            bounds = {clampedLeft, clampedTop, clampedRight, clampedBottom};
+        }
+        return bounds;
+    }
+
     void layoutToolbar()
     {
         buttons.clear();
@@ -1462,19 +1508,22 @@ private:
             total += width + gap;
         }
         total -= gap;
-        const float screenWidth = static_cast<float>(desktopWidth);
-        const float screenHeight = static_cast<float>(desktopHeight);
+        const ViewBounds view = visibleViewBounds();
+        const float screenLeft = view.left;
+        const float screenTop = view.top;
+        const float screenRight = view.right;
+        const float screenBottom = view.bottom;
         const float barHeight = height + 12.0f;
-        float barX = std::clamp(selection.left, 4.0f,
-                                std::max(4.0f, screenWidth - total - 4.0f));
+        float barX = std::clamp(selection.left, screenLeft + 4.0f,
+                                std::max(screenLeft + 4.0f,
+                                         screenRight - total - 4.0f));
         float barY = selection.bottom + 10.0f;
-        if (barY + barHeight > screenHeight - 4.0f) {
+        if (barY + barHeight > screenBottom - 4.0f) {
             barY = selection.top - 10.0f - barHeight;
         }
-        if (barY < 4.0f) {
-            barY = std::clamp(screenHeight - barHeight - 4.0f, 4.0f,
-                              std::max(4.0f, screenHeight - barHeight - 4.0f));
-        }
+        barY = std::clamp(barY, screenTop + 4.0f,
+                          std::max(screenTop + 4.0f,
+                                   screenBottom - barHeight - 4.0f));
         toolbarRect = Rect{barX, barY, barX + total, barY + barHeight};
         float x = barX + padding;
         const float y = barY + 6.0f;
@@ -1510,13 +1559,16 @@ private:
                 palettePadding * 2.0f;
             const float paletteHeight = swatch + palettePadding * 2.0f;
             float paletteX =
-                std::clamp(toolbarRect.left, 4.0f,
-                           std::max(4.0f, screenWidth - paletteWidth - 4.0f));
+                std::clamp(toolbarRect.left, screenLeft + 4.0f,
+                           std::max(screenLeft + 4.0f,
+                                    screenRight - paletteWidth - 4.0f));
             float paletteY = barY - paletteHeight - 6.0f;
-            if (paletteY < 4.0f) {
-                paletteY = std::min(screenHeight - paletteHeight - 4.0f,
-                                    barY + barHeight + 6.0f);
+            if (paletteY < screenTop + 4.0f) {
+                paletteY = barY + barHeight + 6.0f;
             }
+            paletteY = std::clamp(paletteY, screenTop + 4.0f,
+                                  std::max(screenTop + 4.0f,
+                                           screenBottom - paletteHeight - 4.0f));
             paletteRect = Rect{paletteX, paletteY, paletteX + paletteWidth,
                                paletteY + paletteHeight};
             for (std::size_t i = 0; i < colors.size(); ++i) {
@@ -1546,13 +1598,16 @@ private:
                                      static_cast<float>(rows - 1) * itemGap +
                                      menuPadding * 2.0f;
             const float menuX =
-                std::clamp(toolbarRect.left, 4.0f,
-                           std::max(4.0f, screenWidth - menuWidth - 4.0f));
+                std::clamp(toolbarRect.left, screenLeft + 4.0f,
+                           std::max(screenLeft + 4.0f,
+                                    screenRight - menuWidth - 4.0f));
             float menuY = barY - menuHeight - 6.0f;
-            if (menuY < 4.0f) {
-                menuY = std::min(screenHeight - menuHeight - 4.0f,
-                                 barY + barHeight + 6.0f);
+            if (menuY < screenTop + 4.0f) {
+                menuY = barY + barHeight + 6.0f;
             }
+            menuY = std::clamp(menuY, screenTop + 4.0f,
+                               std::max(screenTop + 4.0f,
+                                        screenBottom - menuHeight - 4.0f));
             shapeMenuRect =
                 Rect{menuX, menuY, menuX + menuWidth, menuY + menuHeight};
             for (std::size_t i = 0; i < shapeOptions.size(); ++i) {
@@ -1598,13 +1653,16 @@ private:
                 static_cast<float>(recordDefs.size() - 1) * recordGap +
                 recordPadding * 2.0f;
             const float menuX =
-                std::clamp(toolbarRect.left, 4.0f,
-                           std::max(4.0f, screenWidth - recordWidth - 4.0f));
+                std::clamp(toolbarRect.left, screenLeft + 4.0f,
+                           std::max(screenLeft + 4.0f,
+                                    screenRight - recordWidth - 4.0f));
             float menuY = barY - menuHeight - 6.0f;
-            if (menuY < 4.0f) {
-                menuY = std::min(screenHeight - menuHeight - 4.0f,
-                                 barY + barHeight + 6.0f);
+            if (menuY < screenTop + 4.0f) {
+                menuY = barY + barHeight + 6.0f;
             }
+            menuY = std::clamp(menuY, screenTop + 4.0f,
+                               std::max(screenTop + 4.0f,
+                                        screenBottom - menuHeight - 4.0f));
             recordMenuRect =
                 Rect{menuX, menuY, menuX + recordWidth, menuY + menuHeight};
             for (std::size_t i = 0; i < recordDefs.size(); ++i) {
@@ -2748,7 +2806,12 @@ private:
 
         const int barWidth = static_cast<int>(std::lround(420.0f * longScale));
         const int barHeight = static_cast<int>(std::lround(44.0f * longScale));
-        const core::ScreenRect bounds = core::virtualScreenBounds();
+        core::ScreenRect bounds = core::monitorWorkAreaAt(
+            longRegion.x + longRegion.width / 2,
+            longRegion.y + longRegion.height / 2);
+        if (bounds.width <= 0 || bounds.height <= 0) {
+            bounds = core::virtualScreenBounds();
+        }
         const int screenX = bounds.width > 0 ? bounds.x : 0;
         const int screenY = bounds.height > 0 ? bounds.y : 0;
         const int screenWidth = bounds.width > 0 ? bounds.width : 4000;
@@ -2920,14 +2983,17 @@ private:
             std::to_string(width) + " × " + std::to_string(height);
         const float labelWidth = std::max(
             64.0f, std::ceil(measureTextWidth(label, kSmallTextSize)) + 16.0f);
+        const ViewBounds view = visibleViewBounds();
         float labelY = rect.top - 26.0f;
-        if (labelY < 4.0f) {
+        if (labelY < view.top + 4.0f) {
             labelY = rect.top + 4.0f;
         }
+        labelY = std::clamp(labelY, view.top + 4.0f,
+                            std::max(view.top + 4.0f, view.bottom - 26.0f));
         const float labelX =
-            std::clamp(rect.left, 4.0f,
-                       std::max(4.0f, static_cast<float>(desktopWidth) -
-                                          labelWidth - 4.0f));
+            std::clamp(rect.left, view.left + 4.0f,
+                       std::max(view.left + 4.0f,
+                                view.right - labelWidth - 4.0f));
         const Rect labelRect{labelX, labelY, labelX + labelWidth,
                              labelY + 22.0f};
         Rdraw_rect(painter, labelRect.left, labelRect.top,
@@ -3094,14 +3160,17 @@ private:
         if (!status.empty()) {
             const float width =
                 std::ceil(measureTextWidth(status, kUiTextSize)) + 24.0f;
+            const ViewBounds view = visibleViewBounds();
             const float x =
-                std::clamp(selection.left, 4.0f,
-                           std::max(4.0f, static_cast<float>(desktopWidth) -
-                                              width - 4.0f));
+                std::clamp(selection.left, view.left + 4.0f,
+                           std::max(view.left + 4.0f,
+                                    view.right - width - 4.0f));
             float y = selection.top - 34.0f;
-            if (y < 4.0f) {
+            if (y < view.top + 4.0f) {
                 y = selection.top + 30.0f;
             }
+            y = std::clamp(y, view.top + 4.0f,
+                           std::max(view.top + 4.0f, view.bottom - 30.0f));
             const Rect statusRect{x, y, x + width, y + 26.0f};
             if (statusError) {
                 Rdraw_rect(painter, statusRect.left, statusRect.top,
@@ -3324,13 +3393,17 @@ private:
                     tr("正在识别文字...", "Running OCR...");
                 const float width =
                     std::ceil(measureTextWidth(busy, kUiTextSize)) + 28.0f;
+                const ViewBounds view = visibleViewBounds();
                 const float x =
-                    std::clamp(selection.left, 4.0f,
-                               std::max(4.0f, screenWidth - width - 4.0f));
+                    std::clamp(selection.left, view.left + 4.0f,
+                               std::max(view.left + 4.0f,
+                                        view.right - width - 4.0f));
                 float y = selection.top - 34.0f;
-                if (y < 4.0f) {
+                if (y < view.top + 4.0f) {
                     y = selection.top + 30.0f;
                 }
+                y = std::clamp(y, view.top + 4.0f,
+                               std::max(view.top + 4.0f, view.bottom - 30.0f));
                 const Rect busyRect{x, y, x + width, y + 26.0f};
                 Rdraw_rect(painter, busyRect.left, busyRect.top,
                            busyRect.right - busyRect.left,

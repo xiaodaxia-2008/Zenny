@@ -370,6 +370,18 @@ void SettingsPage::buildUi()
     m_apiKeyInput = Rwidget_find(m_root, "apiKeyInput");
     m_llmSystemPromptEditor = Rwidget_find(m_root, "llmSystemPromptEditor");
     m_llmUserPromptEditor = Rwidget_find(m_root, "llmUserPromptEditor");
+    if (Rid promptTabView = Rwidget_find(m_root, "promptTabView");
+        promptTabView != R_INVALID_ID)
+    {
+        if (m_llmSystemPromptEditor != R_INVALID_ID) {
+            Rtab_view_set_tab_title(promptTabView, m_llmSystemPromptEditor,
+                                    Rtr("settings.llm.system_prompt"));
+        }
+        if (m_llmUserPromptEditor != R_INVALID_ID) {
+            Rtab_view_set_tab_title(promptTabView, m_llmUserPromptEditor,
+                                    Rtr("settings.llm.user_prompt"));
+        }
+    }
     m_llmHistoryRoundsInput = Rwidget_find(m_root, "llmHistoryRoundsInput");
     m_assistantZennyToolsCheck =
         Rwidget_find(m_root, "assistantZennyToolsCheck");

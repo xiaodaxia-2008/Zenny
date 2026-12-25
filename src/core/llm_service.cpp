@@ -417,7 +417,7 @@ std::string summarizeToolArgs(const std::string &toolName,
         const auto command = args.value("command", std::string{});
         if (!command.empty()) {
             return command.size() > 120 ? command.substr(0, 120) + "..."
-                                         : command;
+                                        : command;
         }
         return {};
     }
@@ -480,8 +480,7 @@ std::map<std::string, std::string> providerHeaders(const std::string &endpoint)
 }
 } // namespace
 
-std::vector<McpServerConfig>
-parseMcpServers(const nlohmann::json &servers)
+std::vector<McpServerConfig> parseMcpServers(const nlohmann::json &servers)
 {
     std::vector<McpServerConfig> result;
     if (!servers.is_array()) {
@@ -547,8 +546,8 @@ ChatOptions chatOptionsFromSettings(const nlohmann::json &settings)
     options.requireShellApproval =
         settings.value("assistantShellApproval", std::string{"ask"}) !=
         "always";
-    options.mcpServers = parseMcpServers(
-        settings.value("mcpServers", nlohmann::json::array()));
+    options.mcpServers =
+        parseMcpServers(settings.value("mcpServers", nlohmann::json::array()));
     return options;
 }
 
@@ -807,11 +806,10 @@ chat(HttpClient &http, const LlmConfig &config,
                         !std::filesystem::is_directory(
                             shellOptions.workingDirectory, ec))
                     {
-                        return {
-                            {"ok", false},
-                            {"error",
-                             "working directory does not exist: " +
-                                 shellOptions.workingDirectory.string()}};
+                        return {{"ok", false},
+                                {"error",
+                                 "working directory does not exist: " +
+                                     shellOptions.workingDirectory.string()}};
                     }
                     if (args.is_object() && args.contains("timeoutMs") &&
                         args.at("timeoutMs").is_number_integer())
@@ -819,8 +817,7 @@ chat(HttpClient &http, const LlmConfig &config,
                         shellOptions.timeoutMs = std::clamp(
                             args.at("timeoutMs").get<int>(), 1000, 120000);
                     }
-                    const auto outcome =
-                        runShellCommand(command, shellOptions);
+                    const auto outcome = runShellCommand(command, shellOptions);
                     if (!outcome.launched) {
                         return {{"ok", false},
                                 {"error", outcome.error.empty()
@@ -1300,5 +1297,199 @@ correctSubtitles(HttpClient &http, const LlmConfig &config,
         }
     }
     return result;
+}
+
+namespace
+{
+std::string truncateUtf8Bytes(const std::string &text, std::size_t maxBytes)
+{
+    if (text.size() <= maxBytes) {
+        return text;
+    }
+    std::size_t pos = maxBytes;
+    while (pos > 0 && (static_cast<unsigned char>(text[pos]) & 0xC0) == 0x80) {
+        --pos;
+    }
+    return text.substr(0, pos);
+}
+
+std::string truncateUtf8Codepoints(const std::string &text,
+                                   std::size_t maxCodepoints)
+{
+    std::size_t count = 0;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const auto byte = static_cast<unsigned char>(text[pos]);
+        std::size_t len = 1;
+        if ((byte & 0xE0) == 0xC0) {
+            len = 2;
+        }
+        else if ((byte & 0xF0) == 0xE0) {
+            len = 3;
+        }
+        else if ((byte & 0xF8) == 0xF0) {
+            len = 4;
+        }
+        if (pos + len > text.size()) {
+            break;
+        }
+        if (count >= maxCodepoints) {
+            return text.substr(0, pos) + "…";
+        }
+        pos += len;
+        ++count;
+    }
+    return text;
+}
+
+std::string cleanGeneratedTitle(std::string result)
+{
+    if (const auto think = result.find("</think>"); think != std::string::npos)
+    {
+        result.erase(0, think + 8);
+    }
+    trimWhitespace(result);
+    std::string firstLine;
+    for (const char ch : result) {
+        if (ch == '\r' || ch == '\n') {
+            if (!firstLine.empty()) {
+                break;
+            }
+            continue;
+        }
+        firstLine.push_back(ch);
+    }
+    result = std::move(firstLine);
+    trimWhitespace(result);
+
+    while (!result.empty() && (result.front() == '#' || result.front() == '*'))
+    {
+        result.erase(result.begin());
+        trimWhitespace(result);
+    }
+
+    static constexpr std::string_view kPrefixes[] = {
+        "标题：", "标题:", "Title:", "title:"};
+    for (const auto prefix : kPrefixes) {
+        if (result.starts_with(prefix)) {
+            result.erase(0, prefix.size());
+            trimWhitespace(result);
+            break;
+        }
+    }
+
+    static constexpr std::pair<std::string_view, std::string_view>
+        kQuotePairs[] = {
+            {"\"", "\""}, {"'", "'"},   {"“", "”"},
+            {"「", "」"}, {"《", "》"}, {"**", "**"},
+    };
+    bool stripped = true;
+    while (stripped && !result.empty()) {
+        stripped = false;
+        for (const auto &[open, close] : kQuotePairs) {
+            if (result.size() > open.size() + close.size() &&
+                result.starts_with(open) && result.ends_with(close))
+            {
+                result = result.substr(
+                    open.size(), result.size() - open.size() - close.size());
+                trimWhitespace(result);
+                stripped = true;
+            }
+        }
+    }
+
+    static constexpr std::string_view kTrailingPunct[] = {
+        ".", "。", "!", "！", "?", "？", ";", "；", ",", "，", ":", "："};
+    bool trimmedPunct = true;
+    while (trimmedPunct && !result.empty()) {
+        trimmedPunct = false;
+        for (const auto punct : kTrailingPunct) {
+            if (result.ends_with(punct)) {
+                result.erase(result.size() - punct.size());
+                trimWhitespace(result);
+                trimmedPunct = true;
+            }
+        }
+    }
+
+    return truncateUtf8Codepoints(result, 24);
+}
+} // namespace
+
+std::expected<std::string, std::string>
+generateChatTitle(HttpClient &http, const LlmConfig &config,
+                  const std::string &userMessage,
+                  const std::string &assistantReply)
+{
+    std::string trimmedUser = userMessage;
+    trimWhitespace(trimmedUser);
+    if (trimmedUser.empty()) {
+        return std::unexpected("user message is empty");
+    }
+    if (config.endpoint.empty() || config.model.empty()) {
+        return std::unexpected("LLM endpoint or model is not configured");
+    }
+    std::string userContent = "User: " + truncateUtf8Bytes(trimmedUser, 600);
+    std::string trimmedReply = assistantReply;
+    trimWhitespace(trimmedReply);
+    if (!trimmedReply.empty()) {
+        userContent += "\nAssistant: " + truncateUtf8Bytes(trimmedReply, 600);
+    }
+    try {
+        const std::string systemPrompt =
+            "Generate a short, concise title for the conversation below. "
+            "Use the same language as the user's message. Keep it under 12 "
+            "Chinese characters or 6 English words. Output only the title "
+            "itself, with no quotes, markdown, prefix, or trailing "
+            "punctuation.";
+        nlohmann::json payload = {
+            {"model", config.model},
+            {"stream", false},
+            {"temperature", 0.3},
+            {"reasoning_effort", "low"},
+            {"messages", nlohmann::json::array(
+                             {{{"role", "system"}, {"content", systemPrompt}},
+                              {{"role", "user"}, {"content", userContent}}})}};
+        if (config.managedLocalService) {
+            payload["chat_template_kwargs"] = {{"enable_thinking", false}};
+        }
+        HttpRequest request;
+        request.url = config.endpoint;
+        request.body = payload.dump();
+        request.timeout = std::chrono::seconds(30);
+        request.headers["Content-Type"] = "application/json";
+        for (const auto &[name, value] : providerHeaders(config.endpoint)) {
+            request.headers[name] = value;
+        }
+        if (!config.apiKey.empty()) {
+            request.headers["Authorization"] = "Bearer " + config.apiKey;
+        }
+        const auto response = http.post(request);
+        logLlmExchangeAndAccumulate("title", request.body,
+                                    static_cast<int>(response.status),
+                                    response.body, response.error);
+        if (!response.error.empty() || response.status < 200 ||
+            response.status >= 300)
+        {
+            return std::unexpected("LLM request failed (HTTP " +
+                                   std::to_string(response.status) +
+                                   "): " + response.error);
+        }
+        const auto document = nlohmann::json::parse(response.body);
+        auto content = document.at("choices")
+                           .at(0)
+                           .at("message")
+                           .at("content")
+                           .get<std::string>();
+        auto title = cleanGeneratedTitle(std::move(content));
+        if (title.empty()) {
+            return std::unexpected("generated title is empty");
+        }
+        return title;
+    }
+    catch (const std::exception &error) {
+        return std::unexpected(std::string("LLM response error: ") +
+                               error.what());
+    }
 }
 } // namespace zenny::core

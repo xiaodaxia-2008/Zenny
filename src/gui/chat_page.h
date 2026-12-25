@@ -53,6 +53,12 @@ private:
         std::string error;
     };
 
+    struct PendingTitle
+    {
+        std::uint64_t conversationId = 0;
+        std::string title;
+    };
+
     void buildUi();
     void showWelcomeHint();
     core::LlmConfig loadLlmConfig() const;
@@ -76,12 +82,14 @@ private:
         // 0 = rejected, 1 = allowed once, 2 = allowed for this turn.
         int decision = 0;
     };
+
     struct ShellApprovalTask
     {
         Rid window = R_INVALID_ID;
         std::string command;
         std::shared_ptr<ShellApprovalState> state;
     };
+
     static void shellApprovalTaskEntry(void *data);
     static void shellApprovalButtonEntry(Rid button, void *userData);
     int approveShellCommand(const std::string &command);
@@ -93,12 +101,36 @@ private:
         bool ok = false;
         std::string text;
     };
+
+    struct ContextRingState
+    {
+        float value = 0.0f;
+        float trackR = 0.5f;
+        float trackG = 0.5f;
+        float trackB = 0.5f;
+        float trackA = 0.35f;
+        float fillR = 0.2f;
+        float fillG = 0.45f;
+        float fillB = 0.85f;
+        float fillA = 1.0f;
+    };
+
+    static void contextRingPaintEntry(Rid widget, RPainter *painter,
+                                      float width, float height,
+                                      void *userData);
     static void voiceTaskEntry(void *data);
     void toggleVoiceInput();
     void updateVoiceButton();
     void updateContextIndicator();
+    void populateModelCombo();
     void populateReasoningCombo();
+    void onModelChanged(int index);
     void onReasoningEffortChanged(int index);
+    void applyModelSelection(const std::string &model);
+    void updateTitleLabel();
+    void requestConversationTitle(const core::LlmConfig &config,
+                                  const std::string &userText,
+                                  const std::string &assistantReply);
 
     std::shared_ptr<core::ConfigStore> m_configStore;
     std::filesystem::path m_historyPath;
@@ -109,9 +141,9 @@ private:
     Rid m_window = R_INVALID_ID;
     Rid m_root = R_INVALID_ID;
     Rid m_headerBorder = R_INVALID_ID;
+    Rid m_titleLabel = R_INVALID_ID;
     Rid m_contentBorder = R_INVALID_ID;
     Rid m_inputBorder = R_INVALID_ID;
-    Rid m_modelLabel = R_INVALID_ID;
     Rid m_clearButton = R_INVALID_ID;
     Rid m_scrollBox = R_INVALID_ID;
     Rid m_messagesBox = R_INVALID_ID;
@@ -119,15 +151,25 @@ private:
     Rid m_thinkingOutlineLabel = R_INVALID_ID;
     Rid m_input = R_INVALID_ID;
     Rid m_sendButton = R_INVALID_ID;
+    Rid m_sendIcon = R_INVALID_ID;
     Rid m_voiceButton = R_INVALID_ID;
+    Rid m_voiceIcon = R_INVALID_ID;
+    Rid m_modelCombo = R_INVALID_ID;
     Rid m_reasoningCombo = R_INVALID_ID;
-    Rid m_contextBar = R_INVALID_ID;
-    Rid m_contextLabel = R_INVALID_ID;
+    Rid m_contextRing = R_INVALID_ID;
+    Rid m_micTexture = R_INVALID_ID;
+    Rid m_stopTexture = R_INVALID_ID;
+    Rid m_sendTexture = R_INVALID_ID;
+    Rid m_busyTexture = R_INVALID_ID;
+    ContextRingState m_contextRingState;
     Rid m_attachmentBar = R_INVALID_ID;
     Rid m_attachmentLabel = R_INVALID_ID;
     Rid m_attachmentRemoveBtn = R_INVALID_ID;
 
     std::string m_pendingImageBase64;
+    std::string m_conversationTitle;
+    std::uint64_t m_conversationId = 0;
+    bool m_titleRequested = false;
     std::vector<core::ChatMessage> m_history;
     bool m_busy = false;
     bool m_voiceRecording = false;
@@ -139,6 +181,8 @@ private:
     int m_progressToolCount = 0;
     bool m_progressDirty = false;
     std::optional<PendingReply> m_pendingReply;
+    std::optional<PendingTitle> m_pendingTitle;
     std::jthread m_worker;
+    std::jthread m_titleWorker;
 };
 } // namespace zenny::gui

@@ -11,7 +11,9 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <format>
 #include <memory>
 #include <utility>
@@ -23,11 +25,25 @@ namespace
 constexpr float kBubbleCornerRadius = 10.0f;
 constexpr std::size_t kContextCapacityBytes = 200000;
 
-constexpr std::array<const char *, 4> kReasoningIds = {
-    "default", "low", "medium", "high"};
+constexpr std::array<const char *, 4> kReasoningIds = {"default", "low",
+                                                       "medium", "high"};
 constexpr std::array<const char *, 4> kReasoningLabelKeys = {
     "chat.reasoning.default", "chat.reasoning.low", "chat.reasoning.medium",
     "chat.reasoning.high"};
+
+constexpr const char *kMicSvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>)";
+constexpr const char *kStopSvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>)";
+constexpr const char *kSendSvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>)";
+constexpr const char *kBusySvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>)";
+
+Rid createSvgTexture(const char *svg)
+{
+    return Rtexture_create_from_svg(svg, std::strlen(svg), 0.0f);
+}
 
 std::string joinOutlineLines(const std::vector<std::string> &steps)
 {
@@ -42,10 +58,10 @@ std::string joinOutlineLines(const std::vector<std::string> &steps)
 }
 } // namespace
 
-ChatPage::ChatPage(
-    std::shared_ptr<core::ConfigStore> configStore,
-    std::filesystem::path historyPath, std::function<void()> onConfigUpdated,
-    Rid window, std::shared_ptr<core::ServiceChatVoiceContext> voiceContext)
+ChatPage::ChatPage(std::shared_ptr<core::ConfigStore> configStore,
+                   std::filesystem::path historyPath,
+                   std::function<void()> onConfigUpdated, Rid window,
+                   std::shared_ptr<core::ServiceChatVoiceContext> voiceContext)
     : m_configStore(std::move(configStore)),
       m_historyPath(std::move(historyPath)),
       m_onConfigUpdated(std::move(onConfigUpdated)),
@@ -120,10 +136,8 @@ void ChatPage::showWelcomeHint()
 
 void ChatPage::refreshLocale()
 {
+    updateTitleLabel();
     refreshModelStatus();
-    if (!m_busy) {
-        Rbutton_set_text(m_sendButton, Rtr("chat.send_short"));
-    }
     if (m_input != R_INVALID_ID) {
         Rtext_editor_set_placeholder(m_input, Rtr("chat.placeholder"));
     }
@@ -148,8 +162,20 @@ ChatPage::~ChatPage()
         m_worker.request_stop();
         m_worker.join();
     }
+    if (m_titleWorker.joinable()) {
+        m_titleWorker.request_stop();
+        m_titleWorker.join();
+    }
     if (m_voiceWorker.joinable()) {
         m_voiceWorker.join();
+    }
+    for (Rid *texture :
+         {&m_micTexture, &m_stopTexture, &m_sendTexture, &m_busyTexture})
+    {
+        if (*texture != R_INVALID_ID) {
+            Rtexture_destroy(*texture);
+            *texture = R_INVALID_ID;
+        }
     }
 }
 
@@ -157,9 +183,9 @@ void ChatPage::refreshTheme()
 {
     styleThemeCard(m_headerBorder);
     styleThemeCard(m_contentBorder);
-    styleMutedLabel(m_modelLabel);
-    styleMutedLabel(m_contextLabel);
     styleChatInput();
+    updateTitleLabel();
+    updateContextIndicator();
 }
 
 void ChatPage::buildUi()
@@ -171,23 +197,48 @@ void ChatPage::buildUi()
     }
 
     m_headerBorder = Rwidget_find(m_root, "chatHeaderBorder");
+    m_titleLabel = Rwidget_find(m_root, "chatTitleLabel");
     m_contentBorder = Rwidget_find(m_root, "chatContentBorder");
     m_inputBorder = Rwidget_find(m_root, "chatInputBorder");
-    m_modelLabel = Rwidget_find(m_root, "modelLabel");
     m_clearButton = Rwidget_find(m_root, "clearButton");
     m_scrollBox = Rwidget_find(m_root, "chatScroll");
     m_messagesBox = Rwidget_find(m_root, "messagesBox");
     m_input = Rwidget_find(m_root, "chatInput");
     m_sendButton = Rwidget_find(m_root, "sendButton");
+    m_sendIcon = Rwidget_find(m_root, "sendButtonIcon");
     m_voiceButton = Rwidget_find(m_root, "voiceInputBtn");
+    m_voiceIcon = Rwidget_find(m_root, "voiceInputIcon");
+    m_modelCombo = Rwidget_find(m_root, "modelCombo");
     m_reasoningCombo = Rwidget_find(m_root, "reasoningEffortCombo");
-    m_contextBar = Rwidget_find(m_root, "contextIndicatorBar");
-    m_contextLabel = Rwidget_find(m_root, "contextIndicatorLabel");
+    m_contextRing = Rwidget_find(m_root, "contextIndicator");
     m_attachmentBar = Rwidget_find(m_root, "attachmentBar");
     m_attachmentLabel = Rwidget_find(m_root, "attachmentLabel");
     m_attachmentRemoveBtn = Rwidget_find(m_root, "attachmentRemoveBtn");
     if (m_attachmentBar != R_INVALID_ID) {
         Rwidget_set_visibility(m_attachmentBar, R_COLLAPSED);
+    }
+    m_micTexture = createSvgTexture(kMicSvg);
+    m_stopTexture = createSvgTexture(kStopSvg);
+    m_sendTexture = createSvgTexture(kSendSvg);
+    m_busyTexture = createSvgTexture(kBusySvg);
+    if (m_voiceIcon != R_INVALID_ID && m_micTexture != R_INVALID_ID) {
+        Rimage_set_texture(m_voiceIcon, m_micTexture);
+    }
+    if (m_sendIcon != R_INVALID_ID && m_sendTexture != R_INVALID_ID) {
+        Rimage_set_texture(m_sendIcon, m_sendTexture);
+    }
+    if (m_contextRing != R_INVALID_ID) {
+        Rcustom_set_paint_callback(m_contextRing,
+                                   &ChatPage::contextRingPaintEntry,
+                                   &m_contextRingState);
+    }
+    if (m_modelCombo != R_INVALID_ID) {
+        Rcombo_box_set_changed_callback(
+            m_modelCombo,
+            [](Rid, int index, void *userData) {
+                static_cast<ChatPage *>(userData)->onModelChanged(index);
+            },
+            this);
     }
     populateReasoningCombo();
     if (m_reasoningCombo != R_INVALID_ID) {
@@ -210,9 +261,8 @@ void ChatPage::buildUi()
 
     styleThemeCard(m_headerBorder);
     styleThemeCard(m_contentBorder);
-    styleMutedLabel(m_modelLabel);
-    styleMutedLabel(m_contextLabel);
     styleChatInput();
+    updateTitleLabel();
 
     Raction_bind(
         "chat.clear",
@@ -278,14 +328,185 @@ void ChatPage::updateAttachmentBar()
     }
 }
 
+void ChatPage::populateModelCombo()
+{
+    if (m_modelCombo == R_INVALID_ID) {
+        return;
+    }
+    std::string currentModel;
+    std::string providerId;
+    std::vector<std::string> modelIds;
+    if (m_configStore) {
+        const auto doc = m_configStore->document();
+        const auto settings = doc.value("settings", nlohmann::json::object());
+        providerId = settings.value("llmProviderId", std::string{});
+        const auto presets = doc.value("llmPresets", nlohmann::json::object());
+        if (presets.is_object() && presets.contains(providerId) &&
+            presets.at(providerId).is_object())
+        {
+            const auto &provider = presets.at(providerId);
+            currentModel = provider.value("currentModel", std::string{});
+            if (provider.contains("models") &&
+                provider.at("models").is_object())
+            {
+                for (const auto &[key, value] : provider.at("models").items()) {
+                    (void)value;
+                    modelIds.push_back(key);
+                }
+            }
+        }
+    }
+    if (!currentModel.empty() && std::find(modelIds.begin(), modelIds.end(),
+                                           currentModel) == modelIds.end())
+    {
+        modelIds.push_back(currentModel);
+    }
+    std::sort(modelIds.begin(), modelIds.end());
+    Rcombo_box_clear_items(m_modelCombo);
+    int selectedIndex = -1;
+    for (std::size_t i = 0; i < modelIds.size(); ++i) {
+        Rcombo_box_add_item(m_modelCombo, modelIds[i].c_str());
+        if (modelIds[i] == currentModel) {
+            selectedIndex = static_cast<int>(i);
+        }
+    }
+    if (currentModel.empty()) {
+        Rcombo_box_set_selected(m_modelCombo, -1);
+        Rwidget_set_tooltip(m_modelCombo, Rtr("chat.model.unconfigured"));
+        return;
+    }
+    Rcombo_box_set_selected(m_modelCombo, selectedIndex);
+    const char *modelArg = currentModel.c_str();
+    Rwidget_set_tooltip(m_modelCombo,
+                        Rtr_format("chat.model.active", &modelArg, 1));
+}
+
+void ChatPage::onModelChanged(int index)
+{
+    if (!m_configStore || m_modelCombo == R_INVALID_ID) {
+        return;
+    }
+    const char *text = index >= 0
+                           ? Rcombo_box_get_item_text(m_modelCombo, index)
+                           : Rcombo_box_get_text(m_modelCombo);
+    applyModelSelection(text ? text : "");
+}
+
+void ChatPage::applyModelSelection(const std::string &model)
+{
+    if (!m_configStore) {
+        return;
+    }
+    const auto first = model.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return;
+    }
+    const auto last = model.find_last_not_of(" \t\r\n");
+    const std::string trimmed = model.substr(first, last - first + 1);
+    if (trimmed.empty() || trimmed.size() > 256) {
+        return;
+    }
+    const auto doc = m_configStore->document();
+    const auto settings = doc.value("settings", nlohmann::json::object());
+    const auto providerId = settings.value("llmProviderId", std::string{});
+    const auto presets = doc.value("llmPresets", nlohmann::json::object());
+    if (!presets.is_object() || !presets.contains(providerId) ||
+        !presets.at(providerId).is_object())
+    {
+        return;
+    }
+    const auto &provider = presets.at(providerId);
+    if (provider.value("currentModel", std::string{}) == trimmed) {
+        return;
+    }
+    const auto endpoint = provider.value("endpoint", std::string{});
+    if (endpoint.empty()) {
+        return;
+    }
+    const auto apiKey = provider.value("apiKey", std::string{});
+    auto updated = m_configStore->updateLlmProvider(
+        core::LlmProviderUpdate{endpoint, trimmed, apiKey});
+    if (!updated) {
+        spdlog::warn("[chat] Failed to switch model to '{}': {}", trimmed,
+                     updated.error());
+        return;
+    }
+    if (m_modelCombo != R_INVALID_ID) {
+        const char *modelArg = trimmed.c_str();
+        Rwidget_set_tooltip(m_modelCombo,
+                            Rtr_format("chat.model.active", &modelArg, 1));
+    }
+    if (m_onConfigUpdated) {
+        m_onConfigUpdated();
+    }
+}
+
+void ChatPage::contextRingPaintEntry(Rid, RPainter *painter, float width,
+                                     float height, void *userData)
+{
+    auto *state = static_cast<ContextRingState *>(userData);
+    if (!state || !painter || width <= 0.0f || height <= 0.0f) {
+        return;
+    }
+    constexpr float kStroke = 2.5f;
+    const float cx = width * 0.5f;
+    const float cy = height * 0.5f;
+    const float diameter = std::min(width, height) - 2.0f;
+    if (diameter <= kStroke * 2.0f) {
+        return;
+    }
+    const float radius = (diameter - kStroke) * 0.5f;
+    Rdraw_rect_outline(painter, cx - diameter * 0.5f, cy - diameter * 0.5f,
+                       diameter, diameter, diameter * 0.5f, kStroke,
+                       state->trackR, state->trackG, state->trackB,
+                       state->trackA);
+
+    const float progress = std::clamp(state->value, 0.0f, 1.0f);
+    if (progress <= 0.001f) {
+        return;
+    }
+    if (progress >= 0.999f) {
+        Rdraw_rect_outline(painter, cx - diameter * 0.5f, cy - diameter * 0.5f,
+                           diameter, diameter, diameter * 0.5f, kStroke,
+                           state->fillR, state->fillG, state->fillB,
+                           state->fillA);
+        return;
+    }
+    constexpr float kPi = 3.14159265358979323846f;
+    const float totalAngle = progress * 2.0f * kPi;
+    const int arcCount =
+        std::max(1, static_cast<int>(std::ceil(totalAngle / (kPi * 0.5f))));
+    const float step = totalAngle / static_cast<float>(arcCount);
+    const float handle = (4.0f / 3.0f) * std::tan(step * 0.25f) * radius;
+    const float startAngle = -kPi * 0.5f;
+    for (int i = 0; i < arcCount; ++i) {
+        const float a0 = startAngle + step * static_cast<float>(i);
+        const float a1 = a0 + step;
+        const float cos0 = std::cos(a0);
+        const float sin0 = std::sin(a0);
+        const float cos1 = std::cos(a1);
+        const float sin1 = std::sin(a1);
+        const float x0 = cx + radius * cos0;
+        const float y0 = cy + radius * sin0;
+        const float x1 = cx + radius * cos1;
+        const float y1 = cy + radius * sin1;
+        const float cx0 = x0 - sin0 * handle;
+        const float cy0 = y0 + cos0 * handle;
+        const float cx1 = x1 + sin1 * handle;
+        const float cy1 = y1 - cos1 * handle;
+        Rdraw_curve(painter, x0, y0, cx0, cy0, cx1, cy1, x1, y1, kStroke,
+                    state->fillR, state->fillG, state->fillB, state->fillA);
+    }
+}
+
 void ChatPage::populateReasoningCombo()
 {
     if (m_reasoningCombo == R_INVALID_ID) {
         return;
     }
-    const int previous = std::clamp(
-        Rcombo_box_get_selected(m_reasoningCombo), 0,
-        static_cast<int>(kReasoningLabelKeys.size()) - 1);
+    const int previous =
+        std::clamp(Rcombo_box_get_selected(m_reasoningCombo), 0,
+                   static_cast<int>(kReasoningLabelKeys.size()) - 1);
     Rcombo_box_clear_items(m_reasoningCombo);
     for (const char *key : kReasoningLabelKeys) {
         const std::string text = std::string("✨ ") + Rtr(key);
@@ -293,9 +514,8 @@ void ChatPage::populateReasoningCombo()
     }
     int selected = previous;
     if (m_configStore) {
-        const auto current =
-            m_configStore->state().value("assistantReasoningEffort",
-                                          std::string{"default"});
+        const auto current = m_configStore->state().value(
+            "assistantReasoningEffort", std::string{"default"});
         for (std::size_t i = 0; i < kReasoningIds.size(); ++i) {
             if (current == kReasoningIds[i]) {
                 selected = static_cast<int>(i);
@@ -325,28 +545,42 @@ void ChatPage::onReasoningEffortChanged(int index)
 
 void ChatPage::updateContextIndicator()
 {
-    if (m_contextLabel == R_INVALID_ID) {
-        return;
-    }
     std::size_t bytes = 0;
     for (const auto &message : m_history) {
         bytes += message.content.size();
     }
     const int percent = static_cast<int>(
-        std::min<std::size_t>(100,
-                              (bytes * 100 + kContextCapacityBytes / 2) /
-                                  kContextCapacityBytes));
-    if (m_contextBar != R_INVALID_ID) {
-        Rprogress_bar_set_value(m_contextBar,
-                                 static_cast<float>(percent) / 100.0f);
+        std::min<std::size_t>(100, (bytes * 100 + kContextCapacityBytes / 2) /
+                                       kContextCapacityBytes));
+    float tr = 0.5f;
+    float tg = 0.5f;
+    float tb = 0.5f;
+    float ta = 1.0f;
+    Rtheme_get_color(R_COLOR_BORDER, &tr, &tg, &tb, &ta);
+    m_contextRingState.trackR = tr;
+    m_contextRingState.trackG = tg;
+    m_contextRingState.trackB = tb;
+    m_contextRingState.trackA = ta * 0.55f;
+    float fr = 0.2f;
+    float fg = 0.45f;
+    float fb = 0.85f;
+    float fa = 1.0f;
+    Rtheme_get_color(R_COLOR_ACCENT, &fr, &fg, &fb, &fa);
+    m_contextRingState.fillR = fr;
+    m_contextRingState.fillG = fg;
+    m_contextRingState.fillB = fb;
+    m_contextRingState.fillA = fa;
+    m_contextRingState.value = static_cast<float>(percent) / 100.0f;
+    if (m_contextRing != R_INVALID_ID) {
+        const std::string percentStr = std::to_string(percent);
+        const std::string bytesStr = std::to_string(bytes);
+        const std::string capacityStr = std::to_string(kContextCapacityBytes);
+        const char *args[3] = {percentStr.c_str(), bytesStr.c_str(),
+                               capacityStr.c_str()};
+        Rwidget_set_tooltip(m_contextRing,
+                            Rtr_format("chat.context_tooltip", args, 3));
+        Rwidget_invalidate(m_contextRing);
     }
-    const std::string percentStr = std::to_string(percent);
-    const char *percentArg = percentStr.c_str();
-    Rlabel_set_text(m_contextLabel,
-                     Rtr_format("chat.context_indicator", &percentArg, 1));
-    const std::string tip =
-        std::format("{} / {} bytes", bytes, kContextCapacityBytes);
-    Rwidget_set_tooltip(m_contextLabel, tip.c_str());
 }
 
 void ChatPage::updateVoiceButton()
@@ -354,19 +588,29 @@ void ChatPage::updateVoiceButton()
     if (m_voiceButton == R_INVALID_ID) {
         return;
     }
-    if (m_voiceBusy) {
-        Rbutton_set_text(m_voiceButton, Rtr("chat.voice_busy"));
-        Rwidget_set_tooltip(m_voiceButton, Rtr("chat.voice_tip"));
-        Rwidget_set_enabled(m_voiceButton, R_FALSE);
-        return;
+    if (m_voiceIcon != R_INVALID_ID) {
+        Rid texture = m_micTexture;
+        if (m_voiceBusy && m_busyTexture != R_INVALID_ID) {
+            texture = m_busyTexture;
+        }
+        else if (m_voiceRecording && m_stopTexture != R_INVALID_ID) {
+            texture = m_stopTexture;
+        }
+        if (texture != R_INVALID_ID) {
+            Rimage_set_texture(m_voiceIcon, texture);
+        }
+        if (m_voiceRecording && !m_voiceBusy) {
+            Rimage_set_tint_text(m_voiceIcon, R_FALSE);
+            Rimage_set_tint_color(m_voiceIcon, 0.90f, 0.25f, 0.25f, 1.0f);
+        }
+        else {
+            Rimage_set_tint_text(m_voiceIcon, R_TRUE);
+        }
     }
-    Rbutton_set_text(m_voiceButton,
-                      Rtr(m_voiceRecording ? "chat.voice_recording"
-                                            : "chat.voice"));
-    Rwidget_set_tooltip(m_voiceButton,
-                         Rtr(m_voiceRecording ? "chat.voice_recording_tip"
-                                               : "chat.voice_tip"));
-    Rwidget_set_enabled(m_voiceButton, R_TRUE);
+    Rwidget_set_tooltip(
+        m_voiceButton,
+        Rtr(m_voiceRecording ? "chat.voice_recording_tip" : "chat.voice_tip"));
+    Rwidget_set_enabled(m_voiceButton, m_voiceBusy ? R_FALSE : R_TRUE);
 }
 
 void ChatPage::voiceTaskEntry(void *data)
@@ -441,9 +685,9 @@ void ChatPage::toggleVoiceInput()
                 fn = context->start;
             }
             auto started = fn ? fn()
-                               : std::expected<void, std::string>(
-                                     std::unexpected("voice input "
-                                                      "unavailable"));
+                              : std::expected<void, std::string>(
+                                    std::unexpected("voice input "
+                                                    "unavailable"));
             outcome.ok = started.has_value();
             if (!started) {
                 outcome.text = started.error();
@@ -455,11 +699,10 @@ void ChatPage::toggleVoiceInput()
                 std::lock_guard lock(context->mutex);
                 fn = context->stop;
             }
-            auto stopped = fn
-                                ? fn()
-                                : std::expected<std::string, std::string>(
-                                      std::unexpected("voice input "
-                                                       "unavailable"));
+            auto stopped = fn ? fn()
+                              : std::expected<std::string, std::string>(
+                                    std::unexpected("voice input "
+                                                    "unavailable"));
             outcome.ok = stopped.has_value();
             outcome.text = stopped ? *stopped : stopped.error();
         }
@@ -478,19 +721,7 @@ core::LlmConfig ChatPage::loadLlmConfig() const
 
 void ChatPage::refreshModelStatus()
 {
-    const auto config = loadLlmConfig();
-    if (config.endpoint.empty() || config.model.empty()) {
-        Rlabel_set_text(m_modelLabel, Rtr("chat.model.unconfigured"));
-        return;
-    }
-    const char *modelArg = config.model.c_str();
-    if (config.apiKey.empty() && !config.managedLocalService) {
-        Rlabel_set_text(m_modelLabel,
-                        Rtr_format("chat.model.no_key", &modelArg, 1));
-        return;
-    }
-    Rlabel_set_text(m_modelLabel,
-                    Rtr_format("chat.model.active", &modelArg, 1));
+    populateModelCombo();
 }
 
 void ChatPage::appendMessageBubble(const std::string &role,
@@ -579,13 +810,65 @@ void ChatPage::appendMessageBubble(const std::string &role,
     Rscroll_box_scroll_to_end(m_scrollBox);
 }
 
+void ChatPage::updateTitleLabel()
+{
+    if (m_titleLabel == R_INVALID_ID) {
+        return;
+    }
+    if (m_conversationTitle.empty()) {
+        Rlabel_set_text(m_titleLabel, Rtr("chat.title"));
+    }
+    else {
+        Rlabel_set_text(m_titleLabel, m_conversationTitle.c_str());
+    }
+}
+
+void ChatPage::requestConversationTitle(const core::LlmConfig &config,
+                                        const std::string &userText,
+                                        const std::string &assistantReply)
+{
+    if (m_titleRequested || userText.empty() || config.endpoint.empty() ||
+        config.model.empty())
+    {
+        return;
+    }
+    m_titleRequested = true;
+    const std::uint64_t conversationId = m_conversationId;
+    if (m_titleWorker.joinable()) {
+        m_titleWorker.request_stop();
+        m_titleWorker.join();
+    }
+    m_titleWorker = std::jthread([this, config, userText, assistantReply,
+                                  conversationId](std::stop_token) {
+        core::CprHttpClient http;
+        auto result =
+            core::generateChatTitle(http, config, userText, assistantReply);
+        if (!result) {
+            spdlog::debug("[chat] Title generation skipped: {}",
+                          result.error());
+            return;
+        }
+        {
+            std::lock_guard lock(m_replyMutex);
+            m_pendingTitle = PendingTitle{conversationId, std::move(*result)};
+        }
+        Rwake_up();
+    });
+}
+
 void ChatPage::setBusy(bool busy)
 {
     m_busy = busy;
     Rwidget_set_enabled(m_sendButton, busy ? R_FALSE : R_TRUE);
     Rwidget_set_enabled(m_clearButton, busy ? R_FALSE : R_TRUE);
-    Rbutton_set_text(m_sendButton,
-                      Rtr(busy ? "chat.sending_short" : "chat.send_short"));
+    if (m_sendIcon != R_INVALID_ID) {
+        const Rid texture = (busy && m_busyTexture != R_INVALID_ID)
+                                ? m_busyTexture
+                                : m_sendTexture;
+        if (texture != R_INVALID_ID) {
+            Rimage_set_texture(m_sendIcon, texture);
+        }
+    }
     Rwidget_set_tooltip(m_sendButton, Rtr(busy ? "chat.sending" : "chat.send"));
 }
 
@@ -636,6 +919,9 @@ void ChatPage::styleChatInput()
         Rwidget_set_color(m_input, R_COLOR_BORDER, 0.0f, 0.0f, 0.0f, 0.0f);
         Rwidget_set_metric(m_input, R_METRIC_BORDER_WIDTH, 0.0f);
         Rwidget_set_metric(m_input, R_METRIC_CORNER_RADIUS, 0.0f);
+    }
+    if (m_modelCombo != R_INVALID_ID) {
+        Rwidget_set_metric(m_modelCombo, R_METRIC_CORNER_RADIUS, 16.0f);
     }
     if (m_reasoningCombo != R_INVALID_ID) {
         Rwidget_set_metric(m_reasoningCombo, R_METRIC_CORNER_RADIUS, 16.0f);
@@ -702,8 +988,7 @@ void ChatPage::shellApprovalTaskEntry(void *data)
             denyButton, &ChatPage::shellApprovalButtonEntry,
             reinterpret_cast<void *>(static_cast<std::intptr_t>(0)));
         Rwidget_add_child(row, denyButton);
-        Rid allowOnceButton =
-            Rbutton_create(Rtr("chat.shell_approval.allow"));
+        Rid allowOnceButton = Rbutton_create(Rtr("chat.shell_approval.allow"));
         Rbutton_set_clicked_callback(
             allowOnceButton, &ChatPage::shellApprovalButtonEntry,
             reinterpret_cast<void *>(static_cast<std::intptr_t>(1)));
@@ -743,7 +1028,7 @@ int ChatPage::approveShellCommand(const std::string &command)
     Rtask_post(&ChatPage::shellApprovalTaskEntry, task);
     std::unique_lock lock(state->mutex);
     if (!state->cv.wait_for(lock, std::chrono::minutes(5),
-                             [&] { return state->done; }))
+                            [&] { return state->done; }))
     {
         spdlog::warn("[chat] Shell approval dialog timed out");
         return 0;
@@ -859,70 +1144,70 @@ void ChatPage::submitCurrentInput()
             return decision == 1;
         };
 
-    m_worker = std::jthread([this, requestConfig,
-                             history = std::move(historyCopy),
-                             chatOptions = std::move(chatOptions)](
-                                std::stop_token) {
-        core::CprHttpClient http;
-        auto result = core::chat(
-            http, requestConfig, history, m_api.get(),
-            [this](const core::ChatProgressEvent &ev) {
-                std::lock_guard lock(m_replyMutex);
-                if (ev.kind == core::ChatProgressEvent::Kind::ToolCall) {
-                    ++m_progressToolCount;
-                    std::string line = "• ⏳ " + ev.toolName;
-                    if (!ev.detail.empty()) {
-                        line += " (" + ev.detail + ")";
-                    }
-                    m_progressSteps.push_back(std::move(line));
-                }
-                else {
-                    const std::string pendingPrefix = "• ⏳ " + ev.toolName;
-                    const std::string donePrefix =
-                        std::string(ev.ok ? "• ✓ " : "• ✗ ") + ev.toolName;
-                    bool updated = false;
-                    for (auto it = m_progressSteps.rbegin();
-                         it != m_progressSteps.rend(); ++it)
-                    {
-                        if (it->rfind(pendingPrefix, 0) == 0) {
-                            *it = donePrefix + it->substr(pendingPrefix.size());
-                            if (!ev.detail.empty()) {
-                                *it += " → " + ev.detail;
-                            }
-                            updated = true;
-                            break;
-                        }
-                    }
-                    if (!updated) {
-                        std::string line = donePrefix;
+    m_worker =
+        std::jthread([this, requestConfig, history = std::move(historyCopy),
+                      chatOptions = std::move(chatOptions)](std::stop_token) {
+            core::CprHttpClient http;
+            auto result = core::chat(
+                http, requestConfig, history, m_api.get(),
+                [this](const core::ChatProgressEvent &ev) {
+                    std::lock_guard lock(m_replyMutex);
+                    if (ev.kind == core::ChatProgressEvent::Kind::ToolCall) {
+                        ++m_progressToolCount;
+                        std::string line = "• ⏳ " + ev.toolName;
                         if (!ev.detail.empty()) {
-                            line += " → " + ev.detail;
+                            line += " (" + ev.detail + ")";
                         }
                         m_progressSteps.push_back(std::move(line));
                     }
-                }
-                m_progressDirty = true;
-                Rwake_up();
-            },
-            chatOptions);
+                    else {
+                        const std::string pendingPrefix = "• ⏳ " + ev.toolName;
+                        const std::string donePrefix =
+                            std::string(ev.ok ? "• ✓ " : "• ✗ ") + ev.toolName;
+                        bool updated = false;
+                        for (auto it = m_progressSteps.rbegin();
+                             it != m_progressSteps.rend(); ++it)
+                        {
+                            if (it->rfind(pendingPrefix, 0) == 0) {
+                                *it = donePrefix +
+                                      it->substr(pendingPrefix.size());
+                                if (!ev.detail.empty()) {
+                                    *it += " → " + ev.detail;
+                                }
+                                updated = true;
+                                break;
+                            }
+                        }
+                        if (!updated) {
+                            std::string line = donePrefix;
+                            if (!ev.detail.empty()) {
+                                line += " → " + ev.detail;
+                            }
+                            m_progressSteps.push_back(std::move(line));
+                        }
+                    }
+                    m_progressDirty = true;
+                    Rwake_up();
+                },
+                chatOptions);
 
-        PendingReply reply;
-        if (result) {
-            reply.ok = true;
-            reply.configUpdated = result->configUpdated;
-            reply.text = std::move(result->text);
-        }
-        else {
-            reply.ok = false;
-            reply.error = std::move(result.error());
-        }
+            PendingReply reply;
+            if (result) {
+                reply.ok = true;
+                reply.configUpdated = result->configUpdated;
+                reply.text = std::move(result->text);
+            }
+            else {
+                reply.ok = false;
+                reply.error = std::move(result.error());
+            }
 
-        {
-            std::lock_guard lock(m_replyMutex);
-            m_pendingReply = std::move(reply);
-        }
-        Rwake_up();
-    });
+            {
+                std::lock_guard lock(m_replyMutex);
+                m_pendingReply = std::move(reply);
+            }
+            Rwake_up();
+        });
 }
 
 void ChatPage::pollPendingReplies()
@@ -930,6 +1215,7 @@ void ChatPage::pollPendingReplies()
     std::string liveOutline;
     bool updateLiveOutline = false;
     std::optional<PendingReply> reply;
+    std::optional<PendingTitle> pendingTitle;
     std::string finalOutline;
     int finalToolCount = 0;
     {
@@ -947,6 +1233,17 @@ void ChatPage::pollPendingReplies()
             m_progressSteps.clear();
             m_progressToolCount = 0;
         }
+        if (m_pendingTitle) {
+            pendingTitle = std::move(m_pendingTitle);
+            m_pendingTitle.reset();
+        }
+    }
+
+    if (pendingTitle && pendingTitle->conversationId == m_conversationId &&
+        !pendingTitle->title.empty())
+    {
+        m_conversationTitle = std::move(pendingTitle->title);
+        updateTitleLabel();
     }
 
     if (updateLiveOutline && !reply && m_thinkingOutlineLabel != R_INVALID_ID) {
@@ -968,11 +1265,20 @@ void ChatPage::pollPendingReplies()
         m_history.push_back(core::ChatMessage{"assistant", reply->text});
         updateContextIndicator();
         appendMessageBubble("assistant", reply->text, false, finalOutline,
-                             finalToolCount);
+                            finalToolCount);
         if (reply->configUpdated) {
             refreshModelStatus();
             if (m_onConfigUpdated) {
                 m_onConfigUpdated();
+            }
+        }
+        if (!m_titleRequested) {
+            for (const auto &msg : m_history) {
+                if (msg.role == "user") {
+                    requestConversationTitle(loadLlmConfig(), msg.content,
+                                             reply->text);
+                    break;
+                }
             }
         }
     }
@@ -991,6 +1297,14 @@ void ChatPage::clearConversation()
     if (m_busy) {
         return;
     }
+    ++m_conversationId;
+    m_titleRequested = false;
+    m_conversationTitle.clear();
+    {
+        std::lock_guard lock(m_replyMutex);
+        m_pendingTitle.reset();
+    }
+    updateTitleLabel();
     m_pendingImageBase64.clear();
     updateAttachmentBar();
     m_history.clear();

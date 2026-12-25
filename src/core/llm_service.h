@@ -148,8 +148,7 @@ chat(HttpClient &http, const LlmConfig &config,
 ChatOptions chatOptionsFromSettings(const nlohmann::json &settings);
 
 // Parses the mcpServers configuration array into server descriptors.
-std::vector<McpServerConfig>
-parseMcpServers(const nlohmann::json &servers);
+std::vector<McpServerConfig> parseMcpServers(const nlohmann::json &servers);
 
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
@@ -167,4 +166,10 @@ correctSubtitles(HttpClient &http, const LlmConfig &config,
                  const std::vector<std::string> &texts,
                  const std::function<bool()> &isCancelled = {},
                  const std::function<void(int, int)> &onProgress = {});
+
+// Generates a concise conversation title from the first exchange.
+std::expected<std::string, std::string>
+generateChatTitle(HttpClient &http, const LlmConfig &config,
+                  const std::string &userMessage,
+                  const std::string &assistantReply = {});
 } // namespace zenny::core

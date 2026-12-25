@@ -72,6 +72,9 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("llmSystemPrompt", settings.llmSystemPrompt);
     assign("llmUserPrompt", settings.llmUserPrompt);
     assign("llmHistoryRounds", settings.llmHistoryRounds);
+    assign("assistantZennyTools", settings.assistantZennyTools);
+    assign("assistantShellTool", settings.assistantShellTool);
+    assign("assistantShellApproval", settings.assistantShellApproval);
     assign("preferAccessibilityOverOcr", settings.preferAccessibilityOverOcr);
     assign("ocrEnglishWordsOnly", settings.ocrEnglishWordsOnly);
     assign("ttsProvider", settings.ttsProvider);
@@ -265,6 +268,142 @@ validateConfigPatch(const nlohmann::json &patch)
             const double opacity = value.get<double>();
             if (!std::isfinite(opacity) || opacity < 0.1 || opacity > 1.0) {
                 return fail("overlayOpacity must be between 0.1 and 1.0");
+            }
+        }
+        else if (key == "assistantZennyTools" || key == "assistantShellTool") {
+            if (!value.is_boolean()) {
+                return fail(key + " must be boolean");
+            }
+        }
+        else if (key == "assistantShellApproval") {
+            if (!value.is_string() || (value != "ask" && value != "always")) {
+                return fail("assistantShellApproval must be ask or always");
+            }
+        }
+        else if (key == "mcpServers") {
+            if (!value.is_array() || value.size() > 32) {
+                return fail(
+                    "mcpServers must be an array of at most 32 servers");
+            }
+            std::set<std::string> names;
+            for (const auto &server : value) {
+                if (!server.is_object()) {
+                    return fail("each MCP server must be an object");
+                }
+                const auto name = server.value("name", std::string{});
+                if (name.empty() || name.size() > 100) {
+                    return fail(
+                        "each MCP server needs a name of 1..100 bytes");
+                }
+                if (!names.insert(name).second) {
+                    return fail("duplicate MCP server name: " + name);
+                }
+                if (server.contains("enabled") &&
+                    !server.at("enabled").is_boolean())
+                {
+                    return fail("MCP server enabled must be boolean");
+                }
+                const auto transport =
+                    server.value("transport", std::string{"stdio"});
+                const bool isHttp =
+                    transport == "http" || transport == "streamable_http" ||
+                    transport == "streamable-http";
+                const bool isSse =
+                    transport == "sse" || transport == "legacy_sse" ||
+                    transport == "legacy-sse";
+                if (transport != "stdio" && !isHttp && !isSse) {
+                    return fail(
+                        "MCP server transport must be stdio, http, or sse");
+                }
+                if (transport == "stdio") {
+                    if (!server.contains("command") ||
+                        !server.at("command").is_string() ||
+                        server.at("command")
+                            .get_ref<const std::string &>()
+                            .empty() ||
+                        server.at("command")
+                                .get_ref<const std::string &>()
+                                .size() > 1024)
+                    {
+                        return fail(
+                            "stdio MCP server needs a non-empty command");
+                    }
+                    if (server.contains("args")) {
+                        if (!server.at("args").is_array() ||
+                            server.at("args").size() > 100)
+                        {
+                            return fail(
+                                "MCP server args must be an array of at most "
+                                "100 strings");
+                        }
+                        for (const auto &arg : server.at("args")) {
+                            if (!arg.is_string() ||
+                                arg.get_ref<const std::string &>().size() >
+                                    2048)
+                            {
+                                return fail(
+                                    "each MCP server arg must be a string of "
+                                    "at most 2048 bytes");
+                            }
+                        }
+                    }
+                    if (server.contains("cwd") &&
+                        !server.at("cwd").is_string())
+                    {
+                        return fail("MCP server cwd must be a string");
+                    }
+                    if (server.contains("env")) {
+                        if (!server.at("env").is_object() ||
+                            server.at("env").size() > 100)
+                        {
+                            return fail(
+                                "MCP server env must be an object of at most "
+                                "100 entries");
+                        }
+                        for (const auto &[envKey, envValue] :
+                             server.at("env").items())
+                        {
+                            if (!envValue.is_string() || envKey.empty() ||
+                                envValue.get_ref<const std::string &>().size() >
+                                    8192)
+                            {
+                                return fail(
+                                    "MCP server env values must be strings");
+                            }
+                        }
+                    }
+                }
+                else {
+                    const auto url = server.value("url", std::string{});
+                    if (url.empty() || url.size() > 2048 ||
+                        (!url.starts_with("http://") &&
+                         !url.starts_with("https://")))
+                    {
+                        return fail("HTTP MCP server needs an http(s) url");
+                    }
+                    if (server.contains("headers")) {
+                        if (!server.at("headers").is_object() ||
+                            server.at("headers").size() > 100)
+                        {
+                            return fail(
+                                "MCP server headers must be an object of at "
+                                "most 100 entries");
+                        }
+                        for (const auto &[headerKey, headerValue] :
+                             server.at("headers").items())
+                        {
+                            if (!headerValue.is_string() ||
+                                headerKey.empty() ||
+                                headerValue
+                                        .get_ref<const std::string &>()
+                                        .size() > 8192)
+                            {
+                                return fail(
+                                    "MCP server header values must be strings");
+                            }
+                        }
+                    }
+                }
             }
         }
         else {

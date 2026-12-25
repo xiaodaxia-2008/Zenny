@@ -62,9 +62,9 @@ nav.settings.llm,AI 配置,AI & LLM
 nav.settings.regex,正则替换,Regex Rules
 nav.settings.about,关于,About
 
-chat.title,智能设置助手,Smart Assistant
+chat.title,智能助手,Smart Assistant
 chat.clear,新建对话,New Chat
-chat.placeholder,"输入消息（最多 100 字），Enter 发送","Type a message (max 100 chars), Enter to send"
+chat.placeholder,"输入消息，Enter 发送","Type a message, Enter to send"
 chat.send,发送,Send
 chat.sending,发送中...,Sending...
 chat.thinking,正在思考...,Thinking...
@@ -76,17 +76,14 @@ chat.model.no_key,"模型: {0} (未填写 API Key)","Model: {0} (API Key missing
 chat.model.active,"模型: {0}","Model: {0}"
 chat.error.no_config,未配置有效的 LLM Endpoint 或模型，请先在设置中配置。,LLM Endpoint or model is not configured. Please configure it in Settings.
 chat.error.request,"请求失败: {0}","Request failed: {0}"
-chat.welcome,"**Zenny 智能助手** — 你可以让我帮你：
-- 查看或修改软件设置（如添加热词、修改快捷键、切换识别/润色模式、配置替换规则）
-- 检索或总结最近的语音识别历史（如归纳常用术语、推荐热词）
-- 了解 Zenny 功能用法与本地 OpenAI 兼容接口（`http://127.0.0.1:8767/v1`）
+chat.shell_approval.title,允许执行 Shell 命令吗？,Run this shell command?
+chat.shell_approval.allow,允许,Allow
+chat.shell_approval.deny,拒绝,Deny
+chat.welcome,"**Zenny 助手** 🤖 有什么可以帮你的？
 
-提示：仅支持 Zenny 相关问题，每次输入不超过 100 字","**Zenny Assistant** — You can ask me to:
-- View or update settings (add hotwords, change hotkeys, switch modes, configure replacement rules)
-- Search or summarize recent voice recognition history
-- Explain Zenny features and the local OpenAI-compatible API (`http://127.0.0.1:8767/v1`)
+你可以直接提问，或让我使用当前挂载的工具（Zenny 设置、Shell 命令、MCP 工具）来完成任务。","**Zenny Assistant** 🤖 How can I help you?
 
-Note: Only Zenny-related questions are supported (max 100 characters per message)."
+Ask anything, or let me use the tools currently mounted (Zenny settings, shell commands, MCP tools) to get things done."
 
 history.title,历史记录,History
 history.search_placeholder,搜索历史...,Search history...
@@ -172,6 +169,12 @@ settings.llm.prompt_reset,恢复默认提示词,Restore Default Prompts
 settings.llm.prompts_reset,已恢复默认提示词，点击保存以应用,Default prompts restored; click Save to apply
 settings.llm.history_rounds,复用的历史轮数,Reused History Rounds
 settings.llm.history_rounds_invalid,历史轮数必须是 0 到 100 的整数,History rounds must be an integer between 0 and 100
+settings.llm.assistant_zenny_tools,挂载 Zenny 设置工具（get_app_state / search_history / update_config）,Mount Zenny settings tools (get_app_state / search_history / update_config)
+settings.llm.assistant_shell_tool,挂载 Shell 命令工具（run_shell）,Mount shell command tool (run_shell)
+settings.llm.assistant_shell_confirm,执行 Shell 命令前需确认,Confirm before running shell commands
+settings.llm.mcp_servers,MCP 服务器配置（JSON 数组）,MCP Servers (JSON array)
+settings.llm.mcp_servers_hint,"示例: [{""name"":""fs"",""transport"":""stdio"",""command"":""npx"",""args"":[""-y"",""@modelcontextprotocol/server-filesystem"",""C:/Users""]}]；HTTP 服务器使用 ""transport"":""http"" 和 ""url""。",Example: [{""name"":""fs"",""transport"":""stdio"",""command"":""npx"",""args"":[""-y"",""@modelcontextprotocol/server-filesystem"",""C:/Users""]}]; HTTP servers use ""transport"":""http"" with ""url"".
+settings.llm.mcp_servers_invalid,MCP 配置必须是合法的 JSON 数组,MCP servers must be a valid JSON array
 settings.llm.token_stats,"Token 累计统计：请求 {0} 次 | 输入 {1} | 输出 {2} | 总计 {3}（缓存 {4}）","Token Usage: {0} reqs | Input {1} | Output {2} | Total {3} (Cached {4})"
 settings.llm.token_reset,重置统计,Reset Stats
 

@@ -342,7 +342,11 @@ nlohmann::json ConfigStore::state() const
                             "llmProviderId",
                             "llmSystemPrompt",
                             "llmUserPrompt",
-                            "llmHistoryRounds"})
+                            "llmHistoryRounds",
+                            "assistantZennyTools",
+                            "assistantShellTool",
+                            "assistantShellApproval",
+                            "mcpServers"})
     {
         if (settings.contains(key)) {
             result[key] = settings.at(key);

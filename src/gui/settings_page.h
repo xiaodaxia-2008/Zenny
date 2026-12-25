@@ -140,6 +140,10 @@ private:
     Rid m_llmSystemPromptEditor = R_INVALID_ID;
     Rid m_llmUserPromptEditor = R_INVALID_ID;
     Rid m_llmHistoryRoundsInput = R_INVALID_ID;
+    Rid m_assistantZennyToolsCheck = R_INVALID_ID;
+    Rid m_assistantShellToolCheck = R_INVALID_ID;
+    Rid m_assistantShellConfirmCheck = R_INVALID_ID;
+    Rid m_mcpServersEditor = R_INVALID_ID;
     Rid m_tokenStatsLabel = R_INVALID_ID;
 
     // Speech (ASR / TTS)

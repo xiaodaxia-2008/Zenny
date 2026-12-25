@@ -2631,9 +2631,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                         {},
                                         provider.value("managedLocalService",
                                                        false)};
+                                    const auto chatOptions =
+                                        zenny::core::chatOptionsFromSettings(
+                                            settings);
                                     zenny::core::CprHttpClient client;
                                     auto reply = zenny::core::chat(
-                                        client, llm, messages, &api);
+                                        client, llm, messages, &api, {},
+                                        chatOptions);
                                     if (!reply) {
                                         throw std::runtime_error(reply.error());
                                     }

@@ -5,6 +5,8 @@
 #include "../core/http_client.h"
 #include "../core/recognition_history.h"
 
+#include <chrono>
+#include <cstdint>
 #include <utility>
 
 namespace zenny::gui
@@ -312,6 +314,89 @@ void ChatPage::setBusy(bool busy)
     Rbutton_set_text(m_sendButton, Rtr(busy ? "chat.sending" : "chat.send"));
 }
 
+void ChatPage::shellApprovalButtonEntry(Rid button, void *userData)
+{
+    const int result =
+        static_cast<int>(reinterpret_cast<std::intptr_t>(userData));
+    Rdialog_close(button, result);
+}
+
+void ChatPage::shellApprovalTaskEntry(void *data)
+{
+    std::unique_ptr<ShellApprovalTask> task(
+        static_cast<ShellApprovalTask *>(data));
+    bool approved = false;
+    if (task && task->window != R_INVALID_ID) {
+        Rid content = Rwidget_create(R_WIDGET_BORDER);
+        Rborder_set_padding(content, 18.0f, 16.0f, 18.0f, 16.0f);
+        Rborder_set_corner_radius(content, 10.0f, 10.0f, 10.0f, 10.0f);
+        Rborder_set_material(content, R_MATERIAL_SOLID);
+        float wr = 0.0f;
+        float wg = 0.0f;
+        float wb = 0.0f;
+        float wa = 1.0f;
+        Rtheme_get_color(R_COLOR_WINDOW, &wr, &wg, &wb, &wa);
+        Rborder_set_background(content, wr, wg, wb, 1.0f);
+        float br = 0.5f;
+        float bg = 0.5f;
+        float bb = 0.5f;
+        float ba = 1.0f;
+        Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+        Rborder_set_outline(content, 1.0f, br, bg, bb, 0.7f);
+
+        Rid box = Rwidget_create(R_WIDGET_VBOX);
+        Rpanel_set_spacing(box, 10.0f);
+        Rid title = Rlabel_create(Rtr("chat.shell_approval.title"));
+        Rlabel_set_text_size(title, 15.0f);
+        Rwidget_add_child(box, title);
+        Rid commandLabel = Rlabel_create(task->command.c_str());
+        Rlabel_set_wrap(commandLabel, R_TRUE);
+        Rlabel_set_selectable(commandLabel, R_TRUE);
+        Rwidget_set_max_size(commandLabel, 520.0f, -1.0f);
+        Rwidget_add_child(box, commandLabel);
+
+        Rid row = Rwidget_create(R_WIDGET_HBOX);
+        Rpanel_set_spacing(row, 8.0f);
+        Rid denyButton = Rbutton_create(Rtr("chat.shell_approval.deny"));
+        Rbutton_set_clicked_callback(
+            denyButton, &ChatPage::shellApprovalButtonEntry,
+            reinterpret_cast<void *>(static_cast<std::intptr_t>(2)));
+        Rwidget_add_child(row, denyButton);
+        Rid allowButton = Rbutton_create(Rtr("chat.shell_approval.allow"));
+        Rbutton_set_style(allowButton, R_BUTTON_PRIMARY);
+        Rbutton_set_clicked_callback(
+            allowButton, &ChatPage::shellApprovalButtonEntry,
+            reinterpret_cast<void *>(static_cast<std::intptr_t>(1)));
+        Rwidget_add_child(row, allowButton);
+        Rwidget_add_child(box, row);
+        Rwidget_add_child(content, box);
+        approved = Rdialog_run(task->window, content) == 1;
+    }
+    if (task) {
+        {
+            std::lock_guard lock(task->state->mutex);
+            task->state->approved = approved;
+            task->state->done = true;
+        }
+        task->state->cv.notify_all();
+    }
+}
+
+bool ChatPage::approveShellCommand(const std::string &command)
+{
+    auto state = std::make_shared<ShellApprovalState>();
+    auto *task =
+        new ShellApprovalTask{Rwidget_get_window(m_root), command, state};
+    Rtask_post(&ChatPage::shellApprovalTaskEntry, task);
+    std::unique_lock lock(state->mutex);
+    if (!state->cv.wait_for(lock, std::chrono::minutes(5),
+                             [&] { return state->done; }))
+    {
+        return false;
+    }
+    return state->approved;
+}
+
 void ChatPage::submitCurrentInput()
 {
     if (m_busy) {
@@ -401,10 +486,18 @@ void ChatPage::submitCurrentInput()
 
     setBusy(true);
     auto historyCopy = m_history;
+    core::ChatOptions chatOptions;
+    if (m_configStore) {
+        chatOptions = core::chatOptionsFromSettings(m_configStore->state());
+    }
+    chatOptions.approveShellCommand = [this](const std::string &command) {
+        return approveShellCommand(command);
+    };
 
     m_worker = std::jthread([this, requestConfig,
-                             history =
-                                 std::move(historyCopy)](std::stop_token) {
+                             history = std::move(historyCopy),
+                             chatOptions = std::move(chatOptions)](
+                                std::stop_token) {
         core::CprHttpClient http;
         auto result = core::chat(
             http, requestConfig, history, m_api.get(),
@@ -444,7 +537,8 @@ void ChatPage::submitCurrentInput()
                 }
                 m_progressDirty = true;
                 Rwake_up();
-            });
+            },
+            chatOptions);
 
         PendingReply reply;
         if (result) {

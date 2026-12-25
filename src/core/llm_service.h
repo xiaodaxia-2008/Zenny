@@ -4,6 +4,7 @@
 #include <deque>
 #include <expected>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -106,12 +107,48 @@ struct ChatProgressEvent
     bool ok = true;
 };
 
+struct McpServerConfig
+{
+    std::string name;
+    // "stdio", "http" (Streamable HTTP) or "sse" (legacy HTTP+SSE).
+    std::string transport = "stdio";
+    bool enabled = true;
+    // stdio transport
+    std::string command;
+    std::vector<std::string> args;
+    std::map<std::string, std::string> env;
+    std::string cwd;
+    // http / sse transports
+    std::string url;
+    std::map<std::string, std::string> headers;
+};
+
+struct ChatOptions
+{
+    bool zennyTools = true;
+    bool shellTool = false;
+    bool requireShellApproval = true;
+    // Called before running a shell command when requireShellApproval is true.
+    // Returning false rejects the command without executing it.
+    std::function<bool(const std::string &command)> approveShellCommand;
+    std::vector<McpServerConfig> mcpServers;
+};
+
 using ChatProgressCallback = std::function<void(const ChatProgressEvent &)>;
 
 std::expected<ChatResult, std::string>
 chat(HttpClient &http, const LlmConfig &config,
      const std::vector<ChatMessage> &messages,
-     const ApplicationApi *api = nullptr, ChatProgressCallback onProgress = {});
+     const ApplicationApi *api = nullptr, ChatProgressCallback onProgress = {},
+     const ChatOptions &chatOptions = {});
+
+// Reads the assistant tool configuration (Zenny tools, shell tool, MCP
+// servers) from a settings JSON object.
+ChatOptions chatOptionsFromSettings(const nlohmann::json &settings);
+
+// Parses the mcpServers configuration array into server descriptors.
+std::vector<McpServerConfig>
+parseMcpServers(const nlohmann::json &servers);
 
 std::expected<LlmOutput, std::string>
 polishText(HttpClient &http, const LlmConfig &config, const std::string &text,

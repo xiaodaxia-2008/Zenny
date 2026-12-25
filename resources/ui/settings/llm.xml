@@ -35,6 +35,12 @@
       <SettingRow Label="@settings.llm.history_rounds">
         <TextInput Name="llmHistoryRoundsInput" Placeholder="20 (0-100)" Slot.Fill="1"/>
       </SettingRow>
+      <CheckBox Name="assistantZennyToolsCheck" Text="@settings.llm.assistant_zenny_tools" Style="Switch"/>
+      <CheckBox Name="assistantShellToolCheck" Text="@settings.llm.assistant_shell_tool" Style="Switch"/>
+      <CheckBox Name="assistantShellConfirmCheck" Text="@settings.llm.assistant_shell_confirm" Style="Switch"/>
+      <Label Text="@settings.llm.mcp_servers" TextSize="13"/>
+      <TextEditor Name="mcpServersEditor" Wrap="true" MinHeight="90" Slot.Fill="1"/>
+      <Label Text="@settings.llm.mcp_servers_hint" TextSize="11"/>
       <HBox Spacing="12">
         <Label Name="tokenStatsLabel" Text="" TextSize="12" Slot.VAlign="Center" Slot.Fill="1"/>
         <Button Text="@settings.llm.token_reset" Style="Flat" OnClicked="settings.reset_token_stats"/>

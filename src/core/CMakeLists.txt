@@ -163,6 +163,7 @@ if(ZENNY_CORE_PLATFORM)
         ${ZENNY_CORE_PLATFORM}/core_file_replace.cpp
         ${ZENNY_CORE_PLATFORM}/socket_cloexec.cpp
         ${ZENNY_CORE_PLATFORM}/selection_revision.cpp
+        ${ZENNY_CORE_PLATFORM}/shell_tool.cpp
         ${ZENNY_CORE_PLATFORM}/headless_hotkey.cpp
         ${ZENNY_CORE_PLATFORM}/system_tray.cpp
         ${ZENNY_CORE_PLATFORM}/voice_overlay.cpp

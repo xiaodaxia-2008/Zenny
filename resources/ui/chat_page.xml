@@ -23,7 +23,7 @@
         </HBox>
       </Border>
       <HBox Spacing="10" Slot.Padding="20,14,20,14">
-        <TextInput Name="chatInput" Placeholder="@chat.placeholder" MaxLength="100" Slot.Fill="1" OnCommitted="chat.send"/>
+        <TextInput Name="chatInput" Placeholder="@chat.placeholder" Slot.Fill="1" OnCommitted="chat.send"/>
         <Button Name="sendButton" Text="@chat.send" Style="Primary" OnClicked="chat.send"/>
       </HBox>
     </VBox>

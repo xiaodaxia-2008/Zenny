@@ -13,6 +13,10 @@ add_executable(ZennyPolishHistoryTest polish_history_test.cpp)
 target_link_libraries(ZennyPolishHistoryTest PRIVATE zenny_core)
 add_test(NAME ZennyPolishHistory COMMAND ZennyPolishHistoryTest)
 
+add_executable(ZennyAssistantToolsTest assistant_tools_test.cpp)
+target_link_libraries(ZennyAssistantToolsTest PRIVATE zenny_core)
+add_test(NAME ZennyAssistantTools COMMAND ZennyAssistantToolsTest)
+
 find_program(ZENNY_UV_EXECUTABLE uv)
 set(ZENNY_ASR_TEST_MODELS_DIR "" CACHE PATH "Optional directory containing Paraformer and FunASR Nano models for integration tests")
 set(ZENNY_TTS_TEST_MODELS_DIR "" CACHE PATH "Optional directory containing MeloTTS models for integration tests")

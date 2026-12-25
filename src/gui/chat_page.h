@@ -6,6 +6,7 @@
 
 #include <Raven.h>
 
+#include <condition_variable>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -60,6 +61,23 @@ private:
                              bool isError = false,
                              const std::string &outline = {});
     void setBusy(bool busy);
+
+    struct ShellApprovalState
+    {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+        bool approved = false;
+    };
+    struct ShellApprovalTask
+    {
+        Rid window = R_INVALID_ID;
+        std::string command;
+        std::shared_ptr<ShellApprovalState> state;
+    };
+    static void shellApprovalTaskEntry(void *data);
+    static void shellApprovalButtonEntry(Rid button, void *userData);
+    bool approveShellCommand(const std::string &command);
 
     std::shared_ptr<core::ConfigStore> m_configStore;
     std::filesystem::path m_historyPath;

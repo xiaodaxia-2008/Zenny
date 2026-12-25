@@ -2,8 +2,10 @@
 #include "app_data_dir.h"
 #include "config_store.h"
 #include "file_replace.h"
+#include "shell_tool.h"
 #include "subtitle_text.h"
 #define AGENT_SDK_ENABLE_MULTIMODAL
+#define AGENT_SDK_ENABLE_MCP
 #define AGENT_SDK_CORE_ONLY
 #include <httplib.h>
 #undef ERROR
@@ -11,12 +13,14 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <random>
+#include <set>
 #include <spdlog/spdlog.h>
 #include <stdexcept>
 #include <string>
@@ -313,17 +317,6 @@ void replaceAll(std::string &str, const std::string &from,
     }
 }
 
-std::size_t utf8Length(std::string_view text)
-{
-    std::size_t count = 0;
-    for (unsigned char c : text) {
-        if ((c & 0xC0) != 0x80) {
-            ++count;
-        }
-    }
-    return count;
-}
-
 // The context is a terminology reference only. Keep it short and deduplicated
 // so unrelated screen content is not mistaken for text to process, but never
 // drop terms just because the recogniser misheard them: fixing those terms is
@@ -420,6 +413,14 @@ std::string summarizeToolArgs(const std::string &toolName,
         }
         return keys;
     }
+    if (toolName == "run_shell") {
+        const auto command = args.value("command", std::string{});
+        if (!command.empty()) {
+            return command.size() > 120 ? command.substr(0, 120) + "..."
+                                         : command;
+        }
+        return {};
+    }
     return {};
 }
 
@@ -434,6 +435,16 @@ std::string summarizeToolResult(const std::string &toolName,
     }
     if (toolName == "search_history" && result.contains("count")) {
         return std::to_string(result.value("count", 0)) + " 条";
+    }
+    if (toolName == "run_shell") {
+        if (result.value("timedOut", false)) {
+            return "timeout";
+        }
+        if (result.contains("exitCode") &&
+            result.at("exitCode").is_number_integer())
+        {
+            return "exit " + std::to_string(result.at("exitCode").get<int>());
+        }
     }
     return {};
 }
@@ -469,10 +480,80 @@ std::map<std::string, std::string> providerHeaders(const std::string &endpoint)
 }
 } // namespace
 
+std::vector<McpServerConfig>
+parseMcpServers(const nlohmann::json &servers)
+{
+    std::vector<McpServerConfig> result;
+    if (!servers.is_array()) {
+        return result;
+    }
+    for (const auto &item : servers) {
+        if (!item.is_object()) {
+            continue;
+        }
+        McpServerConfig server;
+        server.name = item.value("name", std::string{});
+        server.transport = item.value("transport", std::string{"stdio"});
+        if (server.transport == "streamable_http" ||
+            server.transport == "streamable-http")
+        {
+            server.transport = "http";
+        }
+        else if (server.transport == "legacy_sse" ||
+                 server.transport == "legacy-sse")
+        {
+            server.transport = "sse";
+        }
+        server.enabled = item.value("enabled", true);
+        server.command = item.value("command", std::string{});
+        if (item.contains("args") && item.at("args").is_array()) {
+            for (const auto &arg : item.at("args")) {
+                if (arg.is_string()) {
+                    server.args.push_back(arg.get<std::string>());
+                }
+            }
+        }
+        if (item.contains("env") && item.at("env").is_object()) {
+            for (const auto &[key, value] : item.at("env").items()) {
+                if (value.is_string()) {
+                    server.env[key] = value.get<std::string>();
+                }
+            }
+        }
+        server.cwd = item.value("cwd", std::string{});
+        server.url = item.value("url", std::string{});
+        if (item.contains("headers") && item.at("headers").is_object()) {
+            for (const auto &[key, value] : item.at("headers").items()) {
+                if (value.is_string()) {
+                    server.headers[key] = value.get<std::string>();
+                }
+            }
+        }
+        result.push_back(std::move(server));
+    }
+    return result;
+}
+
+ChatOptions chatOptionsFromSettings(const nlohmann::json &settings)
+{
+    ChatOptions options;
+    if (!settings.is_object()) {
+        return options;
+    }
+    options.zennyTools = settings.value("assistantZennyTools", true);
+    options.shellTool = settings.value("assistantShellTool", false);
+    options.requireShellApproval =
+        settings.value("assistantShellApproval", std::string{"ask"}) !=
+        "always";
+    options.mcpServers = parseMcpServers(
+        settings.value("mcpServers", nlohmann::json::array()));
+    return options;
+}
+
 std::expected<ChatResult, std::string>
 chat(HttpClient &http, const LlmConfig &config,
      const std::vector<ChatMessage> &messages, const ApplicationApi *api,
-     ChatProgressCallback onProgress)
+     ChatProgressCallback onProgress, const ChatOptions &chatOptions)
 {
     if (config.endpoint.empty() || config.model.empty()) {
         return std::unexpected("LLM endpoint or model is not configured");
@@ -501,10 +582,6 @@ chat(HttpClient &http, const LlmConfig &config,
             (total += message.content.size()) > 200000)
         {
             return std::unexpected("invalid chat message");
-        }
-        if (message.role == "user" && utf8Length(message.content) > 100) {
-            return std::unexpected(
-                "user message must not exceed 100 characters");
         }
         if (&message != &messages.back()) {
             nlohmann::json entry = {{"role", message.role},
@@ -536,53 +613,25 @@ chat(HttpClient &http, const LlmConfig &config,
                 {"enable_thinking", false}};
         }
         std::string systemPrompt = config.systemPrompt;
+        if (systemPrompt.empty()) {
+            systemPrompt = "You are a helpful assistant.";
+        }
         std::vector<std::shared_ptr<agent_sdk::Tool>> tools;
+        std::set<std::string> toolNames;
+        const auto addTool = [&](std::shared_ptr<agent_sdk::Tool> tool) {
+            if (!tool) {
+                return;
+            }
+            const auto name = tool->getName();
+            if (!toolNames.insert(name).second) {
+                spdlog::warn("[chat] Duplicate tool name '{}' ignored", name);
+                return;
+            }
+            tools.push_back(std::move(tool));
+        };
         bool configUpdated = false;
-        if (api) {
-            std::string initialState;
-            if (const auto state =
-                    api->execute("get_app_state", nlohmann::json::object()))
-            {
-                initialState = state->data.dump();
-            }
-            if (systemPrompt.empty()) {
-                systemPrompt =
-                    "You are Zenny's built-in assistant. Your scope is "
-                    "strictly "
-                    "limited to Zenny itself: answering questions about "
-                    "Zenny's features, usage, and local APIs, inspecting or "
-                    "modifying Zenny's settings, and searching or reviewing "
-                    "the user's voice recognition history. Explicitly refuse "
-                    "any request or question unrelated to Zenny (such as "
-                    "general knowledge, unrelated coding, writing, or chat), "
-                    "and briefly remind the user that you can only help with "
-                    "Zenny settings, usage, APIs, and transcription history. "
-                    "Use get_app_state to read current settings, "
-                    "search_history to inspect or search past voice "
-                    "transcriptions (for example, to summarize frequent "
-                    "context terms or suggest hotwords), and update_config to "
-                    "apply requested changes (such as adding hotwords or "
-                    "regexReplacements). Never claim settings were changed "
-                    "unless update_config succeeded. "
-                    "Zenny also exposes a local HTTP service (default "
-                    "http://127.0.0.1:8767, OpenAI-compatible base URL "
-                    "http://127.0.0.1:8767/v1; clients requiring an API key "
-                    "can use any non-empty placeholder such as 'zenny'): "
-                    "GET /v1/models (current ASR model), "
-                    "POST /v1/audio/transcriptions (OpenAI-compatible STT, "
-                    "multipart/form-data with 'file', optional "
-                    "'response_format' json|text|verbose_json, optional "
-                    "'language'), "
-                    "POST /v1/audio/speech (OpenAI-compatible TTS, "
-                    "application/json with 'input', optional 'voice', "
-                    "'response_format' pcm|wav|mp3, 'speed' 0.25-4.0), "
-                    "POST /v1/ocr or /v1/images/ocr (OCR), and native "
-                    "endpoints under /api/* (discoverable via GET /api/tools).";
-            }
-            if (!initialState.empty()) {
-                systemPrompt += " Current state: " + initialState;
-            }
-            tools.push_back(agent_sdk::makeTool(
+        if (api && chatOptions.zennyTools) {
+            addTool(agent_sdk::makeTool(
                 "get_app_state",
                 "Read Zenny's current settings and application state.",
                 agent_sdk::make_schema({}, {}),
@@ -602,7 +651,7 @@ chat(HttpClient &http, const LlmConfig &config,
                   {"limit",
                    {{"type", "integer"}, {"minimum", 1}, {"maximum", 200}}}}},
                 {"additionalProperties", false}};
-            tools.push_back(agent_sdk::makeTool(
+            addTool(agent_sdk::makeTool(
                 "search_history",
                 "Search or browse Zenny's voice recognition history (newest "
                 "first). Omit or pass an empty query to list recent entries.",
@@ -658,7 +707,7 @@ chat(HttpClient &http, const LlmConfig &config,
                       {"required", {"pattern", "replacement"}},
                       {"additionalProperties", false}}}}}}},
                 {"additionalProperties", false}};
-            tools.push_back(agent_sdk::makeTool(
+            addTool(agent_sdk::makeTool(
                 "update_config",
                 "Update one or more Zenny settings. Only change settings "
                 "explicitly requested by the user.",
@@ -674,6 +723,173 @@ chat(HttpClient &http, const LlmConfig &config,
                             {"message", res->message},
                             {"state", res->data}};
                 }));
+        }
+        if (chatOptions.shellTool) {
+            const nlohmann::json shellSchema = {
+                {"type", "object"},
+                {"properties",
+                 {{"command",
+                   {{"type", "string"},
+                    {"description", "Shell command to execute."}}},
+                  {"cwd",
+                   {{"type", "string"},
+                    {"description",
+                     "Working directory (defaults to the user home "
+                     "directory)."}}},
+                  {"timeoutMs",
+                   {{"type", "integer"},
+                    {"minimum", 1000},
+                    {"maximum", 120000},
+                    {"description",
+                     "Timeout in milliseconds (default 30000)."}}}}},
+                {"required", {"command"}},
+                {"additionalProperties", false}};
+            addTool(agent_sdk::makeTool(
+                "run_shell",
+                "Execute a shell command on the local machine and return its "
+                "exit code, stdout and stderr. Commands are non-interactive "
+                "and time out after the configured timeout (default 30 "
+                "seconds). On Windows commands run in PowerShell; on Linux "
+                "and macOS they run in /bin/sh.",
+                shellSchema,
+                [chatOptions](const nlohmann::json &args) -> nlohmann::json {
+                    const std::string command =
+                        args.is_object() && args.contains("command") &&
+                                args.at("command").is_string()
+                            ? args.at("command").get<std::string>()
+                            : std::string{};
+                    if (command.empty()) {
+                        return {{"ok", false},
+                                {"error", "command is required"}};
+                    }
+                    if (command.size() > 32000) {
+                        return {{"ok", false},
+                                {"error", "command is too long"}};
+                    }
+                    if (chatOptions.requireShellApproval) {
+                        if (!chatOptions.approveShellCommand) {
+                            return {
+                                {"ok", false},
+                                {"error", "shell command requires approval"}};
+                        }
+                        if (!chatOptions.approveShellCommand(command)) {
+                            return {{"ok", false},
+                                    {"error",
+                                     "shell command was rejected by the user"}};
+                        }
+                    }
+                    ShellCommandOptions shellOptions;
+                    if (args.is_object() && args.contains("cwd") &&
+                        args.at("cwd").is_string())
+                    {
+                        shellOptions.workingDirectory =
+                            args.at("cwd").get<std::string>();
+                    }
+                    if (shellOptions.workingDirectory.empty()) {
+                        const char *home = std::getenv("USERPROFILE");
+                        if (!home || !*home) {
+                            home = std::getenv("HOME");
+                        }
+                        if (home && *home) {
+                            shellOptions.workingDirectory = home;
+                        }
+                    }
+                    std::error_code ec;
+                    if (!shellOptions.workingDirectory.empty() &&
+                        !std::filesystem::is_directory(
+                            shellOptions.workingDirectory, ec))
+                    {
+                        return {
+                            {"ok", false},
+                            {"error",
+                             "working directory does not exist: " +
+                                 shellOptions.workingDirectory.string()}};
+                    }
+                    if (args.is_object() && args.contains("timeoutMs") &&
+                        args.at("timeoutMs").is_number_integer())
+                    {
+                        shellOptions.timeoutMs = std::clamp(
+                            args.at("timeoutMs").get<int>(), 1000, 120000);
+                    }
+                    const auto outcome =
+                        runShellCommand(command, shellOptions);
+                    if (!outcome.launched) {
+                        return {{"ok", false},
+                                {"error", outcome.error.empty()
+                                              ? std::string("failed to start "
+                                                            "shell")
+                                              : outcome.error}};
+                    }
+                    return {{"ok", true},
+                            {"exitCode", outcome.exitCode},
+                            {"stdout", outcome.stdoutText},
+                            {"stderr", outcome.stderrText},
+                            {"timedOut", outcome.timedOut},
+                            {"truncated", outcome.truncated}};
+                }));
+        }
+        std::vector<std::shared_ptr<agent_sdk::mcp::McpClient>> mcpClients;
+        for (const auto &server : chatOptions.mcpServers) {
+            if (!server.enabled) {
+                continue;
+            }
+            try {
+                std::shared_ptr<agent_sdk::mcp::McpClient> client;
+                if (server.transport == "stdio") {
+                    if (server.command.empty()) {
+                        spdlog::warn("[mcp] Server '{}' has no command",
+                                     server.name);
+                        continue;
+                    }
+                    agent_sdk::mcp::StdioMcpOptions mcpOptions;
+                    mcpOptions.command = server.command;
+                    mcpOptions.args = server.args;
+                    mcpOptions.env = server.env;
+                    mcpOptions.working_directory = server.cwd;
+                    client =
+                        agent_sdk::mcp::McpClient::stdio(std::move(mcpOptions));
+                }
+                else if (server.transport == "http") {
+                    if (server.url.empty()) {
+                        spdlog::warn("[mcp] Server '{}' has no url",
+                                     server.name);
+                        continue;
+                    }
+                    agent_sdk::mcp::StreamableHttpMcpOptions mcpOptions;
+                    mcpOptions.endpoint_url = server.url;
+                    mcpOptions.headers = server.headers;
+                    client = agent_sdk::mcp::McpClient::streamable_http(
+                        std::move(mcpOptions));
+                }
+                else if (server.transport == "sse") {
+                    if (server.url.empty()) {
+                        spdlog::warn("[mcp] Server '{}' has no url",
+                                     server.name);
+                        continue;
+                    }
+                    agent_sdk::mcp::LegacySseMcpOptions mcpOptions;
+                    mcpOptions.sse_url = server.url;
+                    mcpOptions.headers = server.headers;
+                    client = agent_sdk::mcp::McpClient::legacy_sse(
+                        std::move(mcpOptions));
+                }
+                else {
+                    spdlog::warn("[mcp] Server '{}' has unknown transport '{}'",
+                                 server.name, server.transport);
+                    continue;
+                }
+                const auto mounted = client->as_tools();
+                spdlog::info("[mcp] Server '{}' mounted {} tool(s)",
+                             server.name, mounted.size());
+                for (const auto &tool : mounted) {
+                    addTool(tool);
+                }
+                mcpClients.push_back(std::move(client));
+            }
+            catch (const std::exception &error) {
+                spdlog::warn("[mcp] Failed to load server '{}': {}",
+                             server.name, error.what());
+            }
         }
         agent_sdk::Agent agent(agent_sdk::LlmProvider::OPENAI_COMPATIBLE,
                                config.model, systemPrompt, std::move(tools),

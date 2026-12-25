@@ -369,6 +369,13 @@ void SettingsPage::buildUi()
     m_llmSystemPromptEditor = Rwidget_find(m_root, "llmSystemPromptEditor");
     m_llmUserPromptEditor = Rwidget_find(m_root, "llmUserPromptEditor");
     m_llmHistoryRoundsInput = Rwidget_find(m_root, "llmHistoryRoundsInput");
+    m_assistantZennyToolsCheck =
+        Rwidget_find(m_root, "assistantZennyToolsCheck");
+    m_assistantShellToolCheck =
+        Rwidget_find(m_root, "assistantShellToolCheck");
+    m_assistantShellConfirmCheck =
+        Rwidget_find(m_root, "assistantShellConfirmCheck");
+    m_mcpServersEditor = Rwidget_find(m_root, "mcpServersEditor");
     m_tokenStatsLabel = Rwidget_find(m_root, "tokenStatsLabel");
     m_mutedLabels.push_back(m_tokenStatsLabel);
 
@@ -653,6 +660,31 @@ void SettingsPage::loadFromStore()
             m_llmHistoryRoundsInput,
             std::to_string(settings.value("llmHistoryRounds", 20)).c_str());
     }
+    if (m_assistantZennyToolsCheck != R_INVALID_ID) {
+        Rcheckbox_set_checked(m_assistantZennyToolsCheck,
+                               settings.value("assistantZennyTools", true)
+                                   ? R_TRUE
+                                   : R_FALSE);
+    }
+    if (m_assistantShellToolCheck != R_INVALID_ID) {
+        Rcheckbox_set_checked(m_assistantShellToolCheck,
+                               settings.value("assistantShellTool", false)
+                                   ? R_TRUE
+                                   : R_FALSE);
+    }
+    if (m_assistantShellConfirmCheck != R_INVALID_ID) {
+        Rcheckbox_set_checked(
+            m_assistantShellConfirmCheck,
+            settings.value("assistantShellApproval", std::string{"ask"}) !=
+                    "always"
+                ? R_TRUE
+                : R_FALSE);
+    }
+    if (m_mcpServersEditor != R_INVALID_ID) {
+        const auto mcpServers =
+            settings.value("mcpServers", nlohmann::json::array());
+        Rtext_editor_set_text(m_mcpServersEditor, mcpServers.dump(2).c_str());
+    }
     updateTokenStatsLabel();
 
     // Populate ASR models
@@ -904,7 +936,42 @@ void SettingsPage::saveSettings()
                                   Rtext_editor_get_text(m_llmUserPromptEditor)
                               ? Rtext_editor_get_text(m_llmUserPromptEditor)
                               : ""},
+        {"assistantZennyTools",
+         m_assistantZennyToolsCheck != R_INVALID_ID &&
+                 Rcheckbox_is_checked(m_assistantZennyToolsCheck) == R_TRUE},
+        {"assistantShellTool",
+         m_assistantShellToolCheck != R_INVALID_ID &&
+                 Rcheckbox_is_checked(m_assistantShellToolCheck) == R_TRUE},
+        {"assistantShellApproval",
+         m_assistantShellConfirmCheck != R_INVALID_ID &&
+                 Rcheckbox_is_checked(m_assistantShellConfirmCheck) == R_TRUE
+             ? "ask"
+             : "always"},
     };
+
+    if (m_mcpServersEditor != R_INVALID_ID) {
+        const char *rawMcp = Rtext_editor_get_text(m_mcpServersEditor);
+        const std::string mcpText = rawMcp ? rawMcp : "";
+        if (mcpText.find_first_not_of(" \t\r\n") == std::string::npos) {
+            patch["mcpServers"] = nlohmann::json::array();
+        }
+        else {
+            try {
+                auto parsed = nlohmann::json::parse(mcpText);
+                if (!parsed.is_array()) {
+                    Rlabel_set_text(m_statusLabel,
+                                     Rtr("settings.llm.mcp_servers_invalid"));
+                    return;
+                }
+                patch["mcpServers"] = std::move(parsed);
+            }
+            catch (const std::exception &) {
+                Rlabel_set_text(m_statusLabel,
+                                 Rtr("settings.llm.mcp_servers_invalid"));
+                return;
+            }
+        }
+    }
 
     const char *rawPasteDelay = m_pasteDelayInput != R_INVALID_ID
                                     ? Rtext_input_get_text(m_pasteDelayInput)

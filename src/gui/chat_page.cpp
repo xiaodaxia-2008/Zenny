@@ -279,6 +279,7 @@ void ChatPage::appendMessageBubble(const std::string &role,
         Rid outlineLabel = Rlabel_create(outline.c_str());
         Rlabel_set_text_size(outlineLabel, 12.0f);
         Rlabel_set_wrap(outlineLabel, R_TRUE);
+        Rlabel_set_selectable(outlineLabel, R_TRUE);
         styleMutedLabel(outlineLabel);
         Rwidget_add_child(contentBox, outlineLabel);
         Rslot_set_halign(outlineLabel, R_HALIGN_FILL);
@@ -289,6 +290,7 @@ void ChatPage::appendMessageBubble(const std::string &role,
 
     Rid bodyLabel = Rlabel_create(text.c_str());
     Rlabel_set_wrap(bodyLabel, R_TRUE);
+    Rlabel_set_selectable(bodyLabel, R_TRUE);
     if (!isUser && !isError) {
         Rlabel_set_markdown(bodyLabel, R_TRUE);
     }

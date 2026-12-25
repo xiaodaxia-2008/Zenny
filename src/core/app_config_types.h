@@ -101,6 +101,7 @@ struct AppSettings
     bool assistantZennyTools = true;
     bool assistantShellTool = false;
     std::string assistantShellApproval = "ask";
+    std::string assistantReasoningEffort = "default";
     std::string activeMode = "asr_llm_ocr";
     std::string triggerHotkey = "Ctrl+Alt+Space";
     std::string revisionHotkey;

@@ -3,6 +3,7 @@
 #include "../core/application_api.h"
 #include "../core/config_store.h"
 #include "../core/llm_service.h"
+#include "../core/service_runtime.h"
 
 #include <Raven.h>
 
@@ -24,7 +25,8 @@ public:
     ChatPage(std::shared_ptr<core::ConfigStore> configStore,
              std::filesystem::path historyPath,
              std::function<void()> onConfigUpdated = {},
-             Rid window = R_INVALID_ID);
+             Rid window = R_INVALID_ID,
+             std::shared_ptr<core::ServiceChatVoiceContext> voiceContext = {});
     ~ChatPage();
 
     ChatPage(const ChatPage &) = delete;
@@ -60,7 +62,8 @@ private:
     void clearConversation();
     void appendMessageBubble(const std::string &role, const std::string &text,
                              bool isError = false,
-                             const std::string &outline = {});
+                             const std::string &outline = {},
+                             int toolCount = 0);
     void setBusy(bool busy);
 
     struct ShellApprovalState
@@ -68,7 +71,8 @@ private:
         std::mutex mutex;
         std::condition_variable cv;
         bool done = false;
-        bool approved = false;
+        // 0 = rejected, 1 = allowed once, 2 = allowed for this turn.
+        int decision = 0;
     };
     struct ShellApprovalTask
     {
@@ -78,12 +82,27 @@ private:
     };
     static void shellApprovalTaskEntry(void *data);
     static void shellApprovalButtonEntry(Rid button, void *userData);
-    bool approveShellCommand(const std::string &command);
+    int approveShellCommand(const std::string &command);
+
+    struct VoiceTaskResult
+    {
+        ChatPage *page = nullptr;
+        bool starting = false;
+        bool ok = false;
+        std::string text;
+    };
+    static void voiceTaskEntry(void *data);
+    void toggleVoiceInput();
+    void updateVoiceButton();
+    void updateContextIndicator();
+    void populateReasoningCombo();
+    void onReasoningEffortChanged(int index);
 
     std::shared_ptr<core::ConfigStore> m_configStore;
     std::filesystem::path m_historyPath;
     std::function<void()> m_onConfigUpdated;
     std::unique_ptr<core::ApplicationApi> m_api;
+    std::shared_ptr<core::ServiceChatVoiceContext> m_voiceContext;
 
     Rid m_window = R_INVALID_ID;
     Rid m_root = R_INVALID_ID;
@@ -97,6 +116,9 @@ private:
     Rid m_thinkingOutlineLabel = R_INVALID_ID;
     Rid m_input = R_INVALID_ID;
     Rid m_sendButton = R_INVALID_ID;
+    Rid m_voiceButton = R_INVALID_ID;
+    Rid m_reasoningCombo = R_INVALID_ID;
+    Rid m_contextLabel = R_INVALID_ID;
     Rid m_attachmentBar = R_INVALID_ID;
     Rid m_attachmentLabel = R_INVALID_ID;
     Rid m_attachmentRemoveBtn = R_INVALID_ID;
@@ -104,9 +126,13 @@ private:
     std::string m_pendingImageBase64;
     std::vector<core::ChatMessage> m_history;
     bool m_busy = false;
+    bool m_voiceRecording = false;
+    bool m_voiceBusy = false;
+    std::thread m_voiceWorker;
 
     std::mutex m_replyMutex;
     std::vector<std::string> m_progressSteps;
+    int m_progressToolCount = 0;
     bool m_progressDirty = false;
     std::optional<PendingReply> m_pendingReply;
     std::jthread m_worker;

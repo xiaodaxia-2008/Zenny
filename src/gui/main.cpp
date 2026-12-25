@@ -377,6 +377,8 @@ int main()
 
     auto subtitleContext =
         std::make_shared<zenny::core::ServiceSubtitleContext>();
+    auto chatVoiceContext =
+        std::make_shared<zenny::core::ServiceChatVoiceContext>();
     std::vector<std::unique_ptr<zenny::gui::RecordingEditor>> recordingEditors;
     std::unique_ptr<zenny::gui::ToolsPage> toolsPage;
     std::unique_ptr<zenny::gui::SettingsPage> settingsPage;
@@ -386,7 +388,7 @@ int main()
             if (settingsPage) {
                 settingsPage->loadFromStore();
             }
-        }, window);
+        }, window, chatVoiceContext);
     auto historyPage = std::make_unique<zenny::gui::HistoryPage>(historyPath);
     logPage = std::make_unique<zenny::gui::LogPage>(logCapture);
     settingsPage = std::make_unique<zenny::gui::SettingsPage>(
@@ -551,6 +553,7 @@ int main()
         Rwake_up();
     };
     serviceOptions.subtitleContext = subtitleContext;
+    serviceOptions.chatVoiceContext = chatVoiceContext;
     serviceOptions.onRecordingFinished = [&](std::filesystem::path path) {
         bool chinese = false;
         {

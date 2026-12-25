@@ -542,6 +542,8 @@ ChatOptions chatOptionsFromSettings(const nlohmann::json &settings)
     }
     options.zennyTools = settings.value("assistantZennyTools", true);
     options.shellTool = settings.value("assistantShellTool", false);
+    options.reasoningEffort =
+        settings.value("assistantReasoningEffort", std::string{"default"});
     options.requireShellApproval =
         settings.value("assistantShellApproval", std::string{"ask"}) !=
         "always";
@@ -611,6 +613,12 @@ chat(HttpClient &http, const LlmConfig &config,
         if (config.managedLocalService) {
             options.extra_body["chat_template_kwargs"] = {
                 {"enable_thinking", false}};
+        }
+        if (!chatOptions.reasoningEffort.empty() &&
+            chatOptions.reasoningEffort != "default")
+        {
+            options.extra_body["reasoning_effort"] =
+                chatOptions.reasoningEffort;
         }
         std::string systemPrompt = config.systemPrompt;
         if (systemPrompt.empty()) {

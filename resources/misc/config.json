@@ -14,6 +14,7 @@
     "assistantZennyTools": true,
     "assistantShellTool": false,
     "assistantShellApproval": "ask",
+    "assistantReasoningEffort": "default",
     "mcpServers": [],
     "activeMode": "asr_only",
     "triggerHotkey": "Ctrl+Alt+Space",

@@ -20,6 +20,8 @@ int main()
     auto defaults = chatOptionsFromSettings(nlohmann::json::object());
     require(defaults.zennyTools, "Zenny tools should be enabled by default");
     require(!defaults.shellTool, "Shell tool should be disabled by default");
+    require(defaults.reasoningEffort == "default",
+            "Reasoning effort should default to default");
     require(defaults.requireShellApproval,
             "Shell commands should require approval by default");
     require(defaults.mcpServers.empty(), "MCP servers should be empty by default");
@@ -29,6 +31,7 @@ int main()
         {"assistantZennyTools", false},
         {"assistantShellTool", true},
         {"assistantShellApproval", "always"},
+        {"assistantReasoningEffort", "high"},
         {"mcpServers",
          nlohmann::json::array(
              {{{"name", "filesystem"},
@@ -49,6 +52,8 @@ int main()
     require(options.shellTool, "Shell tool should follow the setting");
     require(!options.requireShellApproval,
             "Approval should be disabled when set to always");
+    require(options.reasoningEffort == "high",
+            "Reasoning effort should follow the setting");
     require(options.mcpServers.size() == 3, "Three MCP servers expected");
     require(options.mcpServers[0].transport == "stdio",
             "stdio transport expected");
@@ -75,6 +80,12 @@ int main()
     require(
         validateConfigPatch({{"assistantShellApproval", "ask"}}).has_value(),
         "assistantShellApproval ask should be valid");
+    require(validateConfigPatch({{"assistantReasoningEffort", "high"}})
+                .has_value(),
+            "assistantReasoningEffort high should be valid");
+    require(!validateConfigPatch({{"assistantReasoningEffort", "extreme"}})
+                 .has_value(),
+            "unknown reasoning effort should be rejected");
     require(
         validateConfigPatch(settings).has_value(),
         "full assistant settings should be valid");

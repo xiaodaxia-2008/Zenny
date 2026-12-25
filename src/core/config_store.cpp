@@ -346,6 +346,7 @@ nlohmann::json ConfigStore::state() const
                             "assistantZennyTools",
                             "assistantShellTool",
                             "assistantShellApproval",
+                            "assistantReasoningEffort",
                             "mcpServers"})
     {
         if (settings.contains(key)) {

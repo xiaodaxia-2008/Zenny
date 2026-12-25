@@ -7,8 +7,13 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <format>
+#include <memory>
 #include <utility>
 
 namespace zenny::gui
@@ -16,6 +21,13 @@ namespace zenny::gui
 namespace
 {
 constexpr float kBubbleCornerRadius = 10.0f;
+constexpr std::size_t kContextCapacityBytes = 200000;
+
+constexpr std::array<const char *, 4> kReasoningIds = {
+    "default", "low", "medium", "high"};
+constexpr std::array<const char *, 4> kReasoningLabelKeys = {
+    "chat.reasoning.default", "chat.reasoning.low", "chat.reasoning.medium",
+    "chat.reasoning.high"};
 
 std::string joinOutlineLines(const std::vector<std::string> &steps)
 {
@@ -30,12 +42,14 @@ std::string joinOutlineLines(const std::vector<std::string> &steps)
 }
 } // namespace
 
-ChatPage::ChatPage(std::shared_ptr<core::ConfigStore> configStore,
-                   std::filesystem::path historyPath,
-                   std::function<void()> onConfigUpdated, Rid window)
+ChatPage::ChatPage(
+    std::shared_ptr<core::ConfigStore> configStore,
+    std::filesystem::path historyPath, std::function<void()> onConfigUpdated,
+    Rid window, std::shared_ptr<core::ServiceChatVoiceContext> voiceContext)
     : m_configStore(std::move(configStore)),
       m_historyPath(std::move(historyPath)),
-      m_onConfigUpdated(std::move(onConfigUpdated)), m_window(window)
+      m_onConfigUpdated(std::move(onConfigUpdated)),
+      m_voiceContext(std::move(voiceContext)), m_window(window)
 {
     m_api = std::make_unique<core::ApplicationApi>(
         [store = m_configStore] {
@@ -95,6 +109,8 @@ ChatPage::ChatPage(std::shared_ptr<core::ConfigStore> configStore,
     buildUi();
     refreshModelStatus();
     showWelcomeHint();
+    updateContextIndicator();
+    updateVoiceButton();
 }
 
 void ChatPage::showWelcomeHint()
@@ -108,6 +124,9 @@ void ChatPage::refreshLocale()
     if (!m_busy) {
         Rbutton_set_text(m_sendButton, Rtr("chat.send"));
     }
+    populateReasoningCombo();
+    updateVoiceButton();
+    updateContextIndicator();
     if (m_history.empty()) {
         while (Rwidget_get_child_count(m_messagesBox) > 0) {
             Rwidget_destroy(Rwidget_get_child(m_messagesBox, 0));
@@ -121,9 +140,13 @@ ChatPage::~ChatPage()
     Raction_unbind("chat.clear");
     Raction_unbind("chat.send");
     Raction_unbind("chat.remove_attachment");
+    Raction_unbind("chat.voice");
     if (m_worker.joinable()) {
         m_worker.request_stop();
         m_worker.join();
+    }
+    if (m_voiceWorker.joinable()) {
+        m_voiceWorker.join();
     }
 }
 
@@ -150,16 +173,30 @@ void ChatPage::buildUi()
     m_messagesBox = Rwidget_find(m_root, "messagesBox");
     m_input = Rwidget_find(m_root, "chatInput");
     m_sendButton = Rwidget_find(m_root, "sendButton");
+    m_voiceButton = Rwidget_find(m_root, "voiceInputBtn");
+    m_reasoningCombo = Rwidget_find(m_root, "reasoningEffortCombo");
+    m_contextLabel = Rwidget_find(m_root, "contextIndicatorLabel");
     m_attachmentBar = Rwidget_find(m_root, "attachmentBar");
     m_attachmentLabel = Rwidget_find(m_root, "attachmentLabel");
     m_attachmentRemoveBtn = Rwidget_find(m_root, "attachmentRemoveBtn");
     if (m_attachmentBar != R_INVALID_ID) {
         Rwidget_set_visibility(m_attachmentBar, R_COLLAPSED);
     }
+    populateReasoningCombo();
+    if (m_reasoningCombo != R_INVALID_ID) {
+        Rcombo_box_set_changed_callback(
+            m_reasoningCombo,
+            [](Rid, int index, void *userData) {
+                static_cast<ChatPage *>(userData)->onReasoningEffortChanged(
+                    index);
+            },
+            this);
+    }
 
     styleThemeCard(m_headerBorder);
     styleThemeCard(m_contentBorder);
     styleMutedLabel(m_modelLabel);
+    styleMutedLabel(m_contextLabel);
 
     Raction_bind(
         "chat.clear",
@@ -177,6 +214,12 @@ void ChatPage::buildUi()
         "chat.remove_attachment",
         [](Rid, const char *, void *userData) {
             static_cast<ChatPage *>(userData)->removeAttachment();
+        },
+        this);
+    Raction_bind(
+        "chat.voice",
+        [](Rid, const char *, void *userData) {
+            static_cast<ChatPage *>(userData)->toggleVoiceInput();
         },
         this);
 }
@@ -219,6 +262,191 @@ void ChatPage::updateAttachmentBar()
     }
 }
 
+void ChatPage::populateReasoningCombo()
+{
+    if (m_reasoningCombo == R_INVALID_ID) {
+        return;
+    }
+    const int previous = std::clamp(
+        Rcombo_box_get_selected(m_reasoningCombo), 0,
+        static_cast<int>(kReasoningLabelKeys.size()) - 1);
+    Rcombo_box_clear_items(m_reasoningCombo);
+    for (const char *key : kReasoningLabelKeys) {
+        Rcombo_box_add_item(m_reasoningCombo, Rtr(key));
+    }
+    int selected = previous;
+    if (m_configStore) {
+        const auto current =
+            m_configStore->state().value("assistantReasoningEffort",
+                                          std::string{"default"});
+        for (std::size_t i = 0; i < kReasoningIds.size(); ++i) {
+            if (current == kReasoningIds[i]) {
+                selected = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    Rcombo_box_set_selected(m_reasoningCombo, selected);
+}
+
+void ChatPage::onReasoningEffortChanged(int index)
+{
+    if (!m_configStore || index < 0 ||
+        index >= static_cast<int>(kReasoningIds.size()))
+    {
+        return;
+    }
+    std::string error;
+    if (!m_configStore->applyPatch(
+            {{"assistantReasoningEffort",
+              kReasoningIds[static_cast<std::size_t>(index)]}},
+            error))
+    {
+        spdlog::warn("[chat] Failed to save reasoning effort: {}", error);
+    }
+}
+
+void ChatPage::updateContextIndicator()
+{
+    if (m_contextLabel == R_INVALID_ID) {
+        return;
+    }
+    std::size_t bytes = 0;
+    for (const auto &message : m_history) {
+        bytes += message.content.size();
+    }
+    const int percent = static_cast<int>(
+        std::min<std::size_t>(100,
+                              (bytes * 100 + kContextCapacityBytes / 2) /
+                                  kContextCapacityBytes));
+    const std::string percentStr = std::to_string(percent);
+    const char *percentArg = percentStr.c_str();
+    Rlabel_set_text(m_contextLabel,
+                     Rtr_format("chat.context_indicator", &percentArg, 1));
+    const std::string tip =
+        std::format("{} / {} bytes", bytes, kContextCapacityBytes);
+    Rwidget_set_tooltip(m_contextLabel, tip.c_str());
+}
+
+void ChatPage::updateVoiceButton()
+{
+    if (m_voiceButton == R_INVALID_ID) {
+        return;
+    }
+    if (m_voiceBusy) {
+        Rbutton_set_text(m_voiceButton, Rtr("chat.voice_busy"));
+        Rwidget_set_tooltip(m_voiceButton, Rtr("chat.voice_tip"));
+        Rwidget_set_enabled(m_voiceButton, R_FALSE);
+        return;
+    }
+    Rbutton_set_text(m_voiceButton,
+                      Rtr(m_voiceRecording ? "chat.voice_recording"
+                                            : "chat.voice"));
+    Rwidget_set_tooltip(m_voiceButton,
+                         Rtr(m_voiceRecording ? "chat.voice_recording_tip"
+                                               : "chat.voice_tip"));
+    Rwidget_set_enabled(m_voiceButton, R_TRUE);
+}
+
+void ChatPage::voiceTaskEntry(void *data)
+{
+    std::unique_ptr<VoiceTaskResult> result(
+        static_cast<VoiceTaskResult *>(data));
+    if (!result || !result->page) {
+        return;
+    }
+    auto *page = result->page;
+    page->m_voiceBusy = false;
+    if (result->starting) {
+        if (result->ok) {
+            page->m_voiceRecording = true;
+        }
+        else {
+            page->m_voiceRecording = false;
+            const char *errorArg = result->text.c_str();
+            page->appendMessageBubble(
+                "system", Rtr_format("chat.voice_failed", &errorArg, 1), true);
+        }
+    }
+    else {
+        page->m_voiceRecording = false;
+        if (result->ok) {
+            if (!result->text.empty() && page->m_input != R_INVALID_ID) {
+                const char *existing = Rtext_input_get_text(page->m_input);
+                std::string combined = existing ? existing : "";
+                if (!combined.empty()) {
+                    combined += " ";
+                }
+                combined += result->text;
+                Rtext_input_set_text(page->m_input, combined.c_str());
+                Rwidget_focus(page->m_input);
+            }
+        }
+        else {
+            const char *errorArg = result->text.c_str();
+            page->appendMessageBubble(
+                "system", Rtr_format("chat.voice_failed", &errorArg, 1), true);
+        }
+    }
+    page->updateVoiceButton();
+}
+
+void ChatPage::toggleVoiceInput()
+{
+    if (m_voiceBusy || !m_voiceContext) {
+        return;
+    }
+    auto context = m_voiceContext;
+    const bool starting = !m_voiceRecording;
+    {
+        std::lock_guard lock(context->mutex);
+        if (starting ? !context->start : !context->stop) {
+            return;
+        }
+    }
+    if (m_voiceWorker.joinable()) {
+        m_voiceWorker.join();
+    }
+    m_voiceBusy = true;
+    updateVoiceButton();
+    m_voiceWorker = std::thread([this, context, starting]() {
+        VoiceTaskResult outcome;
+        outcome.page = this;
+        outcome.starting = starting;
+        if (starting) {
+            std::function<std::expected<void, std::string>()> fn;
+            {
+                std::lock_guard lock(context->mutex);
+                fn = context->start;
+            }
+            auto started = fn ? fn()
+                               : std::expected<void, std::string>(
+                                     std::unexpected("voice input "
+                                                      "unavailable"));
+            outcome.ok = started.has_value();
+            if (!started) {
+                outcome.text = started.error();
+            }
+        }
+        else {
+            std::function<std::expected<std::string, std::string>()> fn;
+            {
+                std::lock_guard lock(context->mutex);
+                fn = context->stop;
+            }
+            auto stopped = fn
+                                ? fn()
+                                : std::expected<std::string, std::string>(
+                                      std::unexpected("voice input "
+                                                       "unavailable"));
+            outcome.ok = stopped.has_value();
+            outcome.text = stopped ? *stopped : stopped.error();
+        }
+        auto *result = new VoiceTaskResult(std::move(outcome));
+        Rtask_post(&ChatPage::voiceTaskEntry, result);
+    });
+}
+
 core::LlmConfig ChatPage::loadLlmConfig() const
 {
     if (!m_configStore) {
@@ -246,7 +474,7 @@ void ChatPage::refreshModelStatus()
 
 void ChatPage::appendMessageBubble(const std::string &role,
                                    const std::string &text, bool isError,
-                                   const std::string &outline)
+                                   const std::string &outline, int toolCount)
 {
     Rid card = Rwidget_create(R_WIDGET_BORDER);
     Rborder_set_padding(card, 14.0f, 10.0f, 14.0f, 10.0f);
@@ -280,13 +508,35 @@ void ChatPage::appendMessageBubble(const std::string &role,
     Rwidget_add_child(contentBox, roleLabel);
 
     if (!outline.empty()) {
+        int count = toolCount;
+        if (count <= 0) {
+            count = 1;
+            for (const char c : outline) {
+                if (c == '\n') {
+                    ++count;
+                }
+            }
+        }
+        const std::string countStr = std::to_string(count);
+        const char *countArg = countStr.c_str();
+        const std::string title = Rtr_format("chat.tool_calls", &countArg, 1);
+
+        Rid expander = Rwidget_create(R_WIDGET_EXPANDER);
+        Rexpander_set_title(expander, title.c_str());
+        Rexpander_set_expanded(expander, R_FALSE);
+
+        Rid detailsBorder = Rwidget_create(R_WIDGET_BORDER);
+        Rborder_set_padding(detailsBorder, 12.0f, 4.0f, 12.0f, 8.0f);
         Rid outlineLabel = Rlabel_create(outline.c_str());
         Rlabel_set_text_size(outlineLabel, 12.0f);
         Rlabel_set_wrap(outlineLabel, R_TRUE);
         Rlabel_set_selectable(outlineLabel, R_TRUE);
         styleMutedLabel(outlineLabel);
-        Rwidget_add_child(contentBox, outlineLabel);
         Rslot_set_halign(outlineLabel, R_HALIGN_FILL);
+        Rwidget_add_child(detailsBorder, outlineLabel);
+        Rwidget_add_child(expander, detailsBorder);
+        Rwidget_add_child(contentBox, expander);
+        Rslot_set_halign(expander, R_HALIGN_FILL);
 
         Rid sep = Rwidget_create(R_WIDGET_SEPARATOR);
         Rwidget_add_child(contentBox, sep);
@@ -327,7 +577,7 @@ void ChatPage::shellApprovalTaskEntry(void *data)
 {
     std::unique_ptr<ShellApprovalTask> task(
         static_cast<ShellApprovalTask *>(data));
-    bool approved = false;
+    int decision = 0;
     if (task && task->window != R_INVALID_ID) {
         Rid content = Rwidget_create(R_WIDGET_BORDER);
         Rborder_set_padding(content, 18.0f, 16.0f, 18.0f, 16.0f);
@@ -356,38 +606,51 @@ void ChatPage::shellApprovalTaskEntry(void *data)
         Rlabel_set_selectable(commandLabel, R_TRUE);
         Rwidget_set_max_size(commandLabel, 520.0f, -1.0f);
         Rwidget_add_child(box, commandLabel);
+        Rid hint = Rlabel_create(Rtr("chat.shell_approval.allow_turn_hint"));
+        Rlabel_set_text_size(hint, 12.0f);
+        Rlabel_set_wrap(hint, R_TRUE);
+        styleMutedLabel(hint);
+        Rwidget_set_max_size(hint, 520.0f, -1.0f);
+        Rwidget_add_child(box, hint);
 
         Rid row = Rwidget_create(R_WIDGET_HBOX);
         Rpanel_set_spacing(row, 8.0f);
         Rid denyButton = Rbutton_create(Rtr("chat.shell_approval.deny"));
         Rbutton_set_clicked_callback(
             denyButton, &ChatPage::shellApprovalButtonEntry,
-            reinterpret_cast<void *>(static_cast<std::intptr_t>(2)));
+            reinterpret_cast<void *>(static_cast<std::intptr_t>(0)));
         Rwidget_add_child(row, denyButton);
-        Rid allowButton = Rbutton_create(Rtr("chat.shell_approval.allow"));
-        Rbutton_set_style(allowButton, R_BUTTON_PRIMARY);
+        Rid allowOnceButton =
+            Rbutton_create(Rtr("chat.shell_approval.allow"));
         Rbutton_set_clicked_callback(
-            allowButton, &ChatPage::shellApprovalButtonEntry,
+            allowOnceButton, &ChatPage::shellApprovalButtonEntry,
             reinterpret_cast<void *>(static_cast<std::intptr_t>(1)));
-        Rwidget_add_child(row, allowButton);
+        Rwidget_add_child(row, allowOnceButton);
+        Rid allowTurnButton =
+            Rbutton_create(Rtr("chat.shell_approval.allow_turn"));
+        Rbutton_set_style(allowTurnButton, R_BUTTON_PRIMARY);
+        Rbutton_set_clicked_callback(
+            allowTurnButton, &ChatPage::shellApprovalButtonEntry,
+            reinterpret_cast<void *>(static_cast<std::intptr_t>(2)));
+        Rwidget_add_child(row, allowTurnButton);
         Rwidget_add_child(box, row);
         Rwidget_add_child(content, box);
         const int dialogResult = Rdialog_run(task->window, content);
         spdlog::info("[chat] Shell approval dialog closed with result {}",
                      dialogResult);
-        approved = dialogResult == 1;
+        decision = dialogResult > 0 ? dialogResult : 0;
     }
     if (task) {
         {
             std::lock_guard lock(task->state->mutex);
-            task->state->approved = approved;
+            task->state->decision = decision;
             task->state->done = true;
         }
         task->state->cv.notify_all();
     }
 }
 
-bool ChatPage::approveShellCommand(const std::string &command)
+int ChatPage::approveShellCommand(const std::string &command)
 {
     auto state = std::make_shared<ShellApprovalState>();
     const Rid window =
@@ -401,9 +664,9 @@ bool ChatPage::approveShellCommand(const std::string &command)
                              [&] { return state->done; }))
     {
         spdlog::warn("[chat] Shell approval dialog timed out");
-        return false;
+        return 0;
     }
-    return state->approved;
+    return state->decision;
 }
 
 void ChatPage::submitCurrentInput()
@@ -436,6 +699,7 @@ void ChatPage::submitCurrentInput()
         userMessage.imagesBase64.push_back(std::move(image));
     }
     m_history.push_back(std::move(userMessage));
+    updateContextIndicator();
 
     const auto config = loadLlmConfig();
     bool hasImages = false;
@@ -499,9 +763,19 @@ void ChatPage::submitCurrentInput()
     if (m_configStore) {
         chatOptions = core::chatOptionsFromSettings(m_configStore->state());
     }
-    chatOptions.approveShellCommand = [this](const std::string &command) {
-        return approveShellCommand(command);
-    };
+    auto shellTurnApproval = std::make_shared<std::atomic_bool>(false);
+    chatOptions.approveShellCommand =
+        [this, shellTurnApproval](const std::string &command) {
+            if (shellTurnApproval->load()) {
+                return true;
+            }
+            const int decision = approveShellCommand(command);
+            if (decision == 2) {
+                shellTurnApproval->store(true);
+                return true;
+            }
+            return decision == 1;
+        };
 
     m_worker = std::jthread([this, requestConfig,
                              history = std::move(historyCopy),
@@ -513,6 +787,7 @@ void ChatPage::submitCurrentInput()
             [this](const core::ChatProgressEvent &ev) {
                 std::lock_guard lock(m_replyMutex);
                 if (ev.kind == core::ChatProgressEvent::Kind::ToolCall) {
+                    ++m_progressToolCount;
                     std::string line = "• ⏳ " + ev.toolName;
                     if (!ev.detail.empty()) {
                         line += " (" + ev.detail + ")";
@@ -574,6 +849,7 @@ void ChatPage::pollPendingReplies()
     bool updateLiveOutline = false;
     std::optional<PendingReply> reply;
     std::string finalOutline;
+    int finalToolCount = 0;
     {
         std::lock_guard lock(m_replyMutex);
         if (m_progressDirty) {
@@ -585,7 +861,9 @@ void ChatPage::pollPendingReplies()
             reply = std::move(m_pendingReply);
             m_pendingReply.reset();
             finalOutline = joinOutlineLines(m_progressSteps);
+            finalToolCount = m_progressToolCount;
             m_progressSteps.clear();
+            m_progressToolCount = 0;
         }
     }
 
@@ -606,7 +884,9 @@ void ChatPage::pollPendingReplies()
 
     if (reply->ok) {
         m_history.push_back(core::ChatMessage{"assistant", reply->text});
-        appendMessageBubble("assistant", reply->text, false, finalOutline);
+        updateContextIndicator();
+        appendMessageBubble("assistant", reply->text, false, finalOutline,
+                             finalToolCount);
         if (reply->configUpdated) {
             refreshModelStatus();
             if (m_onConfigUpdated) {
@@ -617,7 +897,7 @@ void ChatPage::pollPendingReplies()
     else {
         const char *err = reply->error.c_str();
         appendMessageBubble("system", Rtr_format("chat.error.request", &err, 1),
-                            true, finalOutline);
+                            true, finalOutline, finalToolCount);
     }
 
     setBusy(false);
@@ -632,6 +912,7 @@ void ChatPage::clearConversation()
     m_pendingImageBase64.clear();
     updateAttachmentBar();
     m_history.clear();
+    updateContextIndicator();
     if (m_thinkingCard != R_INVALID_ID) {
         m_thinkingCard = R_INVALID_ID;
         m_thinkingOutlineLabel = R_INVALID_ID;

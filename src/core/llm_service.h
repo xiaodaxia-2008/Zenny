@@ -127,6 +127,7 @@ struct ChatOptions
 {
     bool zennyTools = true;
     bool shellTool = false;
+    std::string reasoningEffort = "default";
     bool requireShellApproval = true;
     // Called before running a shell command when requireShellApproval is true.
     // Returning false rejects the command without executing it.

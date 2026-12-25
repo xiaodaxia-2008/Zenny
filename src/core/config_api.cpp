@@ -75,6 +75,7 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     assign("assistantZennyTools", settings.assistantZennyTools);
     assign("assistantShellTool", settings.assistantShellTool);
     assign("assistantShellApproval", settings.assistantShellApproval);
+    assign("assistantReasoningEffort", settings.assistantReasoningEffort);
     assign("preferAccessibilityOverOcr", settings.preferAccessibilityOverOcr);
     assign("ocrEnglishWordsOnly", settings.ocrEnglishWordsOnly);
     assign("ttsProvider", settings.ttsProvider);
@@ -278,6 +279,15 @@ validateConfigPatch(const nlohmann::json &patch)
         else if (key == "assistantShellApproval") {
             if (!value.is_string() || (value != "ask" && value != "always")) {
                 return fail("assistantShellApproval must be ask or always");
+            }
+        }
+        else if (key == "assistantReasoningEffort") {
+            if (!value.is_string() ||
+                (value != "default" && value != "low" &&
+                 value != "medium" && value != "high"))
+            {
+                return fail("assistantReasoningEffort must be default, low, "
+                            "medium, or high");
             }
         }
         else if (key == "mcpServers") {

@@ -1084,6 +1084,25 @@ int zenny::core::runService(const ServiceOptions &options,
                 return lastError;
             }
         };
+        if (options.chatVoiceContext) {
+            std::lock_guard lock(options.chatVoiceContext->mutex);
+            options.chatVoiceContext->start =
+                [&]() -> std::expected<void, std::string> {
+                return startRecording();
+            };
+            options.chatVoiceContext->stop =
+                [&]() -> std::expected<std::string, std::string> {
+                if (!recording.recording()) {
+                    return std::unexpected("not recording");
+                }
+                const std::string error = finishRecording();
+                if (!error.empty()) {
+                    return std::unexpected(error);
+                }
+                std::lock_guard resultLock(resultMutex);
+                return lastText;
+            };
+        }
         auto hotkey = zenny::core::createDesktopHotkey();
         std::mutex streamedTextMutex;
         std::string streamedText;

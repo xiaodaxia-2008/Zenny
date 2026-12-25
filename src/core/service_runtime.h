@@ -60,6 +60,13 @@ struct ServiceSubtitleContext
         generate;
 };
 
+struct ServiceChatVoiceContext
+{
+    std::mutex mutex;
+    std::function<std::expected<void, std::string>()> start;
+    std::function<std::expected<std::string, std::string>()> stop;
+};
+
 struct ServiceOptions
 {
     std::filesystem::path root = std::filesystem::current_path();
@@ -120,6 +127,8 @@ struct ServiceOptions
     std::function<void(std::filesystem::path)> onRecordingFinished;
     // Shared context used by the GUI editor to request subtitle transcription.
     std::shared_ptr<ServiceSubtitleContext> subtitleContext;
+    // Shared context used by the GUI chat page for voice input.
+    std::shared_ptr<ServiceChatVoiceContext> chatVoiceContext;
 };
 
 int runService(const ServiceOptions &options,

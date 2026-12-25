@@ -270,6 +270,51 @@ std::string toGeminiNonStreamUrl(const std::string &url)
     }
     return out;
 }
+
+void stripUnsupportedGeminiSchemaFields(nlohmann::json &node)
+{
+    if (node.is_object()) {
+        node.erase("additionalProperties");
+        node.erase("$schema");
+        for (auto &[key, value] : node.items()) {
+            (void)key;
+            stripUnsupportedGeminiSchemaFields(value);
+        }
+    }
+    else if (node.is_array()) {
+        for (auto &item : node) {
+            stripUnsupportedGeminiSchemaFields(item);
+        }
+    }
+}
+
+std::string sanitizeGeminiRequestBody(const std::string &body)
+{
+    try {
+        auto doc = nlohmann::json::parse(body);
+        if (auto it = doc.find("tools"); it != doc.end() && it->is_array()) {
+            for (auto &tool : *it) {
+                if (!tool.is_object()) {
+                    continue;
+                }
+                if (auto dit = tool.find("function_declarations");
+                    dit != tool.end() && dit->is_array())
+                {
+                    for (auto &decl : *dit) {
+                        if (decl.is_object() && decl.contains("parameters")) {
+                            stripUnsupportedGeminiSchemaFields(
+                                decl["parameters"]);
+                        }
+                    }
+                }
+            }
+        }
+        return doc.dump();
+    }
+    catch (...) {
+        return body;
+    }
+}
 } // namespace
 
 class AgentTransport final : public agent_sdk::HttpTransport
@@ -283,7 +328,9 @@ public:
     agent_sdk::HttpResponse send(const agent_sdk::HttpRequest &request,
                                  const agent_sdk::HttpOptions &options) override
     {
-        HttpRequest outgoing{request.url, request.headers, request.body,
+        const std::string body =
+            m_isGemini ? sanitizeGeminiRequestBody(request.body) : request.body;
+        HttpRequest outgoing{request.url, request.headers, body,
                              options.read_timeout};
         auto response = m_client.post(outgoing);
         logLlmExchangeAndAccumulate("chat", outgoing.body,

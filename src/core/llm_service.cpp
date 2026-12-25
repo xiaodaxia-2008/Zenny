@@ -129,25 +129,48 @@ void logLlmExchangeAndAccumulate(std::string_view tag,
                  formatJsonForLog(responseBody));
     try {
         const auto doc = nlohmann::json::parse(responseBody);
+        std::uint64_t cacheHit = 0;
+        std::uint64_t prompt = 0;
+        std::uint64_t completion = 0;
+        std::uint64_t total = 0;
+        bool hasUsage = false;
         if (const auto it = doc.find("usage");
             it != doc.end() && it->is_object())
         {
-            const auto cacheHit = static_cast<std::uint64_t>(
+            hasUsage = true;
+            cacheHit = static_cast<std::uint64_t>(
                 it->value("prompt_cache_hit_tokens", 0.0));
             const auto cacheMiss = static_cast<std::uint64_t>(
                 it->value("prompt_cache_miss_tokens", 0.0));
-            std::uint64_t prompt =
+            prompt =
                 static_cast<std::uint64_t>(it->value("prompt_tokens", 0.0));
             if (prompt == 0 && (cacheHit > 0 || cacheMiss > 0)) {
                 prompt = cacheHit + cacheMiss;
             }
-            const auto completion =
+            completion =
                 static_cast<std::uint64_t>(it->value("completion_tokens", 0.0));
-            std::uint64_t total =
-                static_cast<std::uint64_t>(it->value("total_tokens", 0.0));
+            total = static_cast<std::uint64_t>(it->value("total_tokens", 0.0));
             if (total == 0) {
                 total = prompt + completion;
             }
+        }
+        else if (const auto mit = doc.find("usageMetadata");
+                 mit != doc.end() && mit->is_object())
+        {
+            hasUsage = true;
+            prompt =
+                static_cast<std::uint64_t>(mit->value("promptTokenCount", 0.0));
+            completion = static_cast<std::uint64_t>(
+                mit->value("candidatesTokenCount", 0.0));
+            cacheHit = static_cast<std::uint64_t>(
+                mit->value("cachedContentTokenCount", 0.0));
+            total =
+                static_cast<std::uint64_t>(mit->value("totalTokenCount", 0.0));
+            if (total == 0) {
+                total = prompt + completion;
+            }
+        }
+        if (hasUsage) {
             LlmTokenStats snapshot;
             {
                 std::lock_guard lock(g_llmStatsMutex);
@@ -173,10 +196,87 @@ void logLlmExchangeAndAccumulate(std::string_view tag,
     }
 }
 
+namespace
+{
+bool isGeminiApiFormat(const LlmConfig &config)
+{
+    if (config.apiFormat == "gemini") {
+        return true;
+    }
+    if (config.apiFormat == "openai") {
+        return false;
+    }
+    return config.endpoint.find("generativelanguage.googleapis.com") !=
+           std::string::npos;
+}
+
+std::string geminiBaseUrl(const std::string &endpoint)
+{
+    std::string url = endpoint;
+    if (const auto q = url.find('?'); q != std::string::npos) {
+        url.erase(q);
+    }
+    while (!url.empty() && url.back() == '/') {
+        url.pop_back();
+    }
+    if (const auto pos = url.find("/openai/"); pos != std::string::npos) {
+        url.erase(pos);
+    }
+    else if (url.ends_with("/openai")) {
+        url.erase(url.size() - 7);
+    }
+    if (const auto pos = url.find("/models/"); pos != std::string::npos) {
+        url.erase(pos);
+    }
+    while (!url.empty() && url.back() == '/') {
+        url.pop_back();
+    }
+    return url;
+}
+
+std::string toGeminiNonStreamUrl(const std::string &url)
+{
+    std::string out = url;
+    if (const auto pos = out.find(":streamGenerateContent");
+        pos != std::string::npos)
+    {
+        out.replace(pos, std::strlen(":streamGenerateContent"),
+                    ":generateContent");
+    }
+    if (const auto q = out.find('?'); q != std::string::npos) {
+        const std::string query = out.substr(q + 1);
+        out.erase(q);
+        std::string filtered;
+        std::size_t start = 0;
+        while (start <= query.size()) {
+            const auto amp = query.find('&', start);
+            const auto part = amp == std::string::npos
+                                  ? query.substr(start)
+                                  : query.substr(start, amp - start);
+            if (!part.empty() && !part.starts_with("alt=")) {
+                if (!filtered.empty()) {
+                    filtered.push_back('&');
+                }
+                filtered += part;
+            }
+            if (amp == std::string::npos) {
+                break;
+            }
+            start = amp + 1;
+        }
+        if (!filtered.empty()) {
+            out += "?" + filtered;
+        }
+    }
+    return out;
+}
+} // namespace
+
 class AgentTransport final : public agent_sdk::HttpTransport
 {
 public:
-    explicit AgentTransport(HttpClient &client) : m_client(client)
+    explicit AgentTransport(HttpClient &client, bool isGemini = false)
+        : m_client(client), m_isGemini(isGemini)
     {
     }
 
@@ -203,6 +303,15 @@ public:
                 agent_sdk::HttpResponse &result) override
     {
         auto buffered = request;
+        if (m_isGemini) {
+            buffered.url = toGeminiNonStreamUrl(buffered.url);
+            result = send(buffered, options);
+            if (!result.ok()) {
+                return false;
+            }
+            const auto events = "data: " + result.body + "\n\ndata: [DONE]\n\n";
+            return consume(events.data(), events.size());
+        }
         try {
             auto body = nlohmann::json::parse(buffered.body);
             body["stream"] = false;
@@ -250,6 +359,7 @@ public:
 
 private:
     HttpClient &m_client;
+    bool m_isGemini = false;
 };
 
 void trimWhitespace(std::string &text)
@@ -605,15 +715,17 @@ chat(HttpClient &http, const LlmConfig &config,
         return std::unexpected("last chat message must be from the user");
     }
     try {
+        const bool useGemini = isGeminiApiFormat(config);
         agent_sdk::AgentOptions options;
-        options.base_url = config.endpoint;
+        options.base_url =
+            useGemini ? geminiBaseUrl(config.endpoint) : config.endpoint;
         options.extra_headers = providerHeaders(config.endpoint);
         options.http.read_timeout = std::chrono::seconds(60);
-        if (config.managedLocalService) {
+        if (!useGemini && config.managedLocalService) {
             options.extra_body["chat_template_kwargs"] = {
                 {"enable_thinking", false}};
         }
-        if (!chatOptions.reasoningEffort.empty() &&
+        if (!useGemini && !chatOptions.reasoningEffort.empty() &&
             chatOptions.reasoningEffort != "default")
         {
             options.extra_body["reasoning_effort"] =
@@ -896,10 +1008,11 @@ chat(HttpClient &http, const LlmConfig &config,
                              server.name, error.what());
             }
         }
-        agent_sdk::Agent agent(agent_sdk::LlmProvider::OPENAI_COMPATIBLE,
-                               config.model, systemPrompt, std::move(tools),
-                               options, config.apiKey,
-                               std::make_unique<AgentTransport>(http));
+        agent_sdk::Agent agent(
+            useGemini ? agent_sdk::LlmProvider::GEMINI
+                      : agent_sdk::LlmProvider::OPENAI_COMPATIBLE,
+            config.model, systemPrompt, std::move(tools), options,
+            config.apiKey, std::make_unique<AgentTransport>(http, useGemini));
         agent.setHistory("request", history);
         const auto &lastMessage = messages.back();
         std::vector<agent_sdk::ContentPart> lastParts;
@@ -1154,6 +1267,14 @@ LlmConfig loadLlmConfigFromDocument(const nlohmann::json &document)
         config.endpoint = provider.value("endpoint", std::string{});
         config.model = provider.value("currentModel", std::string{});
         config.apiKey = provider.value("apiKey", std::string{});
+        config.apiFormat = provider.value("apiFormat", std::string{});
+        if (config.apiFormat.empty()) {
+            config.apiFormat =
+                config.endpoint.find("generativelanguage.googleapis.com") !=
+                        std::string::npos
+                    ? "gemini"
+                    : "openai";
+        }
         config.managedLocalService =
             provider.value("managedLocalService", false);
     }

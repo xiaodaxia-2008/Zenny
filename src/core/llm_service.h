@@ -23,6 +23,7 @@ struct LlmConfig
     std::string systemPrompt;
     std::string userPrompt;
     bool managedLocalService = false;
+    std::string apiFormat;
 };
 
 struct LlmUsage

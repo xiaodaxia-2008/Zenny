@@ -15,6 +15,7 @@ struct LlmProviderUpdate
     std::string endpoint;
     std::string model;
     std::optional<std::string> apiKey;
+    std::optional<std::string> apiFormat;
 };
 
 struct AsrProviderUpdate

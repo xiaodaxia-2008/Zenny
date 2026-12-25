@@ -157,6 +157,7 @@
     "llama.cpp": {
       "id": "llama.cpp",
       "name": "llama.cpp",
+      "apiFormat": "openai",
       "endpoint": "http://127.0.0.1:8765/v1/chat/completions",
       "currentModel": "Qwen3.5-2B-Q4_K_M",
       "models": {
@@ -179,6 +180,7 @@
     "deepseek": {
       "id": "deepseek",
       "name": "DeepSeek",
+      "apiFormat": "openai",
       "endpoint": "https://api.deepseek.com/v1/chat/completions",
       "currentModel": "deepseek-v4-flash",
       "models": {
@@ -205,6 +207,7 @@
     "openai": {
       "id": "openai",
       "name": "OpenAI",
+      "apiFormat": "openai",
       "endpoint": "https://api.openai.com/v1/chat/completions",
       "currentModel": "gpt-4o-mini",
       "models": {
@@ -216,6 +219,7 @@
     "openrouter": {
       "id": "openrouter",
       "name": "OpenRouter",
+      "apiFormat": "openai",
       "endpoint": "https://openrouter.ai/api/v1/chat/completions",
       "currentModel": "openai/gpt-4o-mini",
       "models": {
@@ -227,6 +231,7 @@
     "gemini": {
       "id": "gemini",
       "name": "Google Gemini",
+      "apiFormat": "gemini",
       "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
       "currentModel": "gemini-2.0-flash",
       "models": {
@@ -237,6 +242,7 @@
     "qwen": {
       "id": "qwen",
       "name": "Alibaba Cloud Qwen",
+      "apiFormat": "openai",
       "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
       "currentModel": "qwen-plus",
       "models": {
@@ -248,6 +254,7 @@
     "moonshot": {
       "id": "moonshot",
       "name": "Moonshot AI",
+      "apiFormat": "openai",
       "endpoint": "https://api.moonshot.cn/v1/chat/completions",
       "currentModel": "moonshot-v1-8k",
       "models": {
@@ -258,6 +265,7 @@
     "siliconflow": {
       "id": "siliconflow",
       "name": "SiliconFlow",
+      "apiFormat": "openai",
       "endpoint": "https://api.siliconflow.cn/v1/chat/completions",
       "currentModel": "deepseek-ai/DeepSeek-V3",
       "models": {
@@ -268,6 +276,7 @@
     "groq": {
       "id": "groq",
       "name": "Groq",
+      "apiFormat": "openai",
       "endpoint": "https://api.groq.com/openai/v1/chat/completions",
       "currentModel": "llama-3.3-70b-versatile",
       "models": {
@@ -278,6 +287,7 @@
     "ollama": {
       "id": "ollama",
       "name": "Ollama (Local)",
+      "apiFormat": "openai",
       "endpoint": "http://127.0.0.1:11434/v1/chat/completions",
       "currentModel": "",
       "models": {}
@@ -285,6 +295,7 @@
     "opencode-go": {
       "id": "opencode-go",
       "name": "OpenCode Go",
+      "apiFormat": "openai",
       "endpoint": "https://opencode.ai/inference/go/openai/v1/chat/completions",
       "currentModel": "",
       "models": {}
@@ -292,6 +303,7 @@
     "opencode-zen": {
       "id": "opencode-zen",
       "name": "OpenCode Zen",
+      "apiFormat": "openai",
       "endpoint": "https://opencode.ai/inference/openai/v1/chat/completions",
       "currentModel": "",
       "models": {}
@@ -299,6 +311,7 @@
     "custom": {
       "id": "custom",
       "name": "Custom",
+      "apiFormat": "openai",
       "endpoint": "",
       "apiKey": "",
       "currentModel": "",

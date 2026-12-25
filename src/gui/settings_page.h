@@ -44,6 +44,7 @@ public:
 private:
     void buildUi();
     void populateModeCombo();
+    void populateApiFormatCombo();
     void populateLanguageCombo();
     void populateCaptureCombos();
     void populateTtsProviderCombo();
@@ -147,6 +148,7 @@ private:
 
     // LLM settings
     Rid m_providerCombo = R_INVALID_ID;
+    Rid m_apiFormatCombo = R_INVALID_ID;
     Rid m_modelCombo = R_INVALID_ID;
     Rid m_fetchModelsBtn = R_INVALID_ID;
     Rid m_endpointInput = R_INVALID_ID;

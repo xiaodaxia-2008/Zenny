@@ -367,6 +367,8 @@ void SettingsPage::buildUi()
             static_cast<SettingsPage *>(userData)->onProviderSelected(index);
         },
         this);
+    m_apiFormatCombo = Rwidget_find(m_root, "apiFormatCombo");
+    populateApiFormatCombo();
     m_modelCombo = Rwidget_find(m_root, "modelCombo");
     m_fetchModelsBtn = Rwidget_find(m_root, "fetchModelsBtn");
     m_endpointInput = Rwidget_find(m_root, "endpointInput");
@@ -908,8 +910,21 @@ void SettingsPage::onProviderSelected(int index)
         }
     }
     Rcombo_box_set_text(m_modelCombo, currentModel.c_str());
-    Rtext_input_set_text(m_endpointInput,
-                         provider.value("endpoint", std::string{}).c_str());
+    const std::string endpoint = provider.value("endpoint", std::string{});
+    std::string apiFormat = provider.value("apiFormat", std::string{});
+    if (apiFormat.empty()) {
+        apiFormat = endpoint.find("generativelanguage.googleapis.com") !=
+                            std::string::npos
+                        ? "gemini"
+                        : "openai";
+    }
+    if (m_apiFormatCombo != R_INVALID_ID) {
+        Rcombo_box_set_selected(m_apiFormatCombo,
+                                apiFormat == "gemini" ? 1 : 0);
+        Rwidget_set_enabled(m_apiFormatCombo,
+                            id == "custom" ? R_TRUE : R_FALSE);
+    }
+    Rtext_input_set_text(m_endpointInput, endpoint.c_str());
     Rtext_input_set_text(m_apiKeyInput,
                          provider.value("apiKey", std::string{}).c_str());
 }
@@ -1715,9 +1730,17 @@ void SettingsPage::saveSettings()
     const std::string apiKey = Rtext_input_get_text(m_apiKeyInput)
                                    ? Rtext_input_get_text(m_apiKeyInput)
                                    : "";
+    std::optional<std::string> apiFormat;
+    if (m_apiFormatCombo != R_INVALID_ID && providerIdx >= 0 &&
+        providerIdx < static_cast<int>(m_providerIds.size()) &&
+        m_providerIds[static_cast<size_t>(providerIdx)] == "custom")
+    {
+        apiFormat = Rcombo_box_get_selected(m_apiFormatCombo) == 1 ? "gemini"
+                                                                   : "openai";
+    }
     if (!endpoint.empty() && !model.empty()) {
         if (auto res = m_configStore->updateLlmProvider(
-                core::LlmProviderUpdate{endpoint, model, apiKey});
+                core::LlmProviderUpdate{endpoint, model, apiKey, apiFormat});
             !res)
         {
             const char *err = res.error().c_str();
@@ -1808,6 +1831,20 @@ void SettingsPage::saveSettings()
     }
 }
 
+void SettingsPage::populateApiFormatCombo()
+{
+    if (m_apiFormatCombo == R_INVALID_ID) {
+        return;
+    }
+    const int selected = std::max(0, Rcombo_box_get_selected(m_apiFormatCombo));
+    Rcombo_box_clear_items(m_apiFormatCombo);
+    Rcombo_box_add_item(m_apiFormatCombo,
+                        Rtr("settings.llm.api_format.openai"));
+    Rcombo_box_add_item(m_apiFormatCombo,
+                        Rtr("settings.llm.api_format.gemini"));
+    Rcombo_box_set_selected(m_apiFormatCombo, std::clamp(selected, 0, 1));
+}
+
 void SettingsPage::populateModeCombo()
 {
     if (m_modeCombo == R_INVALID_ID) {
@@ -1870,6 +1907,7 @@ void SettingsPage::onLanguageSelected(int index)
 
 void SettingsPage::refreshLocale()
 {
+    populateApiFormatCombo();
     populateModeCombo();
     populateLanguageCombo();
     populateCaptureCombos();

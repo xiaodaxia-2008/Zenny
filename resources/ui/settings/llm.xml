@@ -13,6 +13,9 @@
       <SettingRow Label="@settings.llm.provider">
         <ComboBox Name="providerCombo" Slot.Fill="1"/>
       </SettingRow>
+      <SettingRow Label="@settings.llm.api_format">
+        <ComboBox Name="apiFormatCombo" Slot.Fill="1"/>
+      </SettingRow>
       <SettingRow Label="@settings.llm.endpoint">
         <TextInput Name="endpointInput" Placeholder="https://api.deepseek.com/v1/chat/completions" Slot.Fill="1"/>
       </SettingRow>

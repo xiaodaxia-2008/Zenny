@@ -181,6 +181,9 @@ settings.regex.invalid_line,正则规则格式错误：每行必须包含 =>,Inv
 
 settings.llm.section,AI / LLM 服务配置,AI / LLM Configuration
 settings.llm.provider,服务商,Provider
+settings.llm.api_format,API 格式,API Format
+settings.llm.api_format.openai,OpenAI 兼容 (Chat Completions),OpenAI-Compatible (Chat Completions)
+settings.llm.api_format.gemini,Google Gemini 原生 (generateContent),Google Gemini Native (generateContent)
 settings.llm.model,模型名称,Model Name
 settings.llm.model_ph,例如: deepseek-chat,e.g. deepseek-chat
 settings.llm.fetch_models,获取模型,Fetch Models

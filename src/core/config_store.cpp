@@ -165,6 +165,13 @@ ConfigStore::updateLlmProvider(const LlmProviderUpdate &update)
         if (update.apiKey) {
             provider["apiKey"] = *update.apiKey;
         }
+        if (update.apiFormat) {
+            if (*update.apiFormat != "openai" && *update.apiFormat != "gemini")
+            {
+                return std::unexpected("invalid LLM API format");
+            }
+            provider["apiFormat"] = *update.apiFormat;
+        }
         std::string error;
         if (!saveLocked(document, error)) {
             return std::unexpected(error);

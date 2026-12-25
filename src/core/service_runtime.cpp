@@ -1611,8 +1611,19 @@ int zenny::core::runService(const ServiceOptions &options,
                             settings.value("useClipboard", false),
                             settings.value("copyToClipboard", false),
                             settings.value("restoreClipboard", true)};
+                        std::string selectedText;
+                        std::string revisedText;
                         auto revised = zenny::core::reviseActiveSelection(
-                            reviseSelection, outputOptions);
+                            [&](std::string_view text)
+                                -> std::expected<std::string, std::string> {
+                                selectedText.assign(text);
+                                auto result = reviseSelection(text);
+                                if (result) {
+                                    revisedText = *result;
+                                }
+                                return result;
+                            },
+                            outputOptions);
                         if (!revised) {
                             spdlog::error("[revision] Revision failed: {}",
                                           revised.error());
@@ -1623,6 +1634,11 @@ int zenny::core::runService(const ServiceOptions &options,
                         }
                         else {
                             spdlog::info("[revision] Selected text revised");
+                            if (!revisedText.empty() &&
+                                revisedText != selectedText)
+                            {
+                                saveHistory(revisedText);
+                            }
                             showOverlay("✨",
                                         overlayText("Selected text revised"),
                                         false);

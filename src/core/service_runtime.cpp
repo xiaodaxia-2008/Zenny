@@ -2737,6 +2737,7 @@ int zenny::core::runService(const ServiceOptions &options,
                                         throw std::runtime_error(
                                             polished.error());
                                     }
+                                    saveHistory(polished->text);
                                     result = {{"success", true},
                                               {"text", polished->text},
                                               {"context", context}};

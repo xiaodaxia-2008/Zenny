@@ -1,4 +1,4 @@
-<Window Title="Zenny" Width="1040" Height="700" CustomHeader="true" Transparent="true" ClearColor="#00000000">
+<Window Title="Zenny" Width="1040" Height="700" CustomHeader="true">
   <Border Name="windowSurface" Padding="0" CornerRadius="0" Clip="true">
     <VBox Spacing="0">
       <Border Name="headerBorder" Padding="0,0,0,0" CornerRadius="0">

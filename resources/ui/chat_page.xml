@@ -35,7 +35,7 @@
             <Spacer Slot.Fill="1"/>
             <Custom Name="contextIndicator" Width="24" Height="24" Slot.VAlign="Center"/>
             <Button Name="voiceInputBtn" Tooltip="@chat.voice_tip" Style="Flat" Width="32" Height="32" OnClicked="chat.voice">
-              <Image Name="voiceInputIcon" Width="17" Height="17" TintText="true"/>
+              <Image Name="voiceInputIcon" Width="18" Height="18" TintText="true"/>
             </Button>
             <Button Name="sendButton" Tooltip="@chat.send" Style="Primary" Width="38" Height="32" OnClicked="chat.send">
               <Image Name="sendButtonIcon" Width="20" Height="20" TintText="true"/>

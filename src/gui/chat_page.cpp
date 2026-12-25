@@ -1747,9 +1747,13 @@ void ChatPage::styleChatInput()
         }
     }
     if (m_voiceButton != R_INVALID_ID) {
+        Rwidget_set_metric(m_voiceButton, R_METRIC_PADDING_X, 7.0f);
+        Rwidget_set_metric(m_voiceButton, R_METRIC_PADDING_Y, 7.0f);
         Rwidget_set_metric(m_voiceButton, R_METRIC_CORNER_RADIUS, 16.0f);
     }
     if (m_sendButton != R_INVALID_ID) {
+        Rwidget_set_metric(m_sendButton, R_METRIC_PADDING_X, 9.0f);
+        Rwidget_set_metric(m_sendButton, R_METRIC_PADDING_Y, 6.0f);
         Rwidget_set_metric(m_sendButton, R_METRIC_CORNER_RADIUS, 10.0f);
     }
 }

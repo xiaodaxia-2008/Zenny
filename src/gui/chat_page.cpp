@@ -920,11 +920,20 @@ void ChatPage::styleChatInput()
         Rwidget_set_metric(m_input, R_METRIC_BORDER_WIDTH, 0.0f);
         Rwidget_set_metric(m_input, R_METRIC_CORNER_RADIUS, 0.0f);
     }
-    if (m_modelCombo != R_INVALID_ID) {
-        Rwidget_set_metric(m_modelCombo, R_METRIC_CORNER_RADIUS, 16.0f);
-    }
-    if (m_reasoningCombo != R_INVALID_ID) {
-        Rwidget_set_metric(m_reasoningCombo, R_METRIC_CORNER_RADIUS, 16.0f);
+    float tr = 0.2f;
+    float tg = 0.2f;
+    float tb = 0.2f;
+    float ta = 1.0f;
+    Rtheme_get_color(R_COLOR_TEXT, &tr, &tg, &tb, &ta);
+    for (Rid combo : {m_modelCombo, m_reasoningCombo}) {
+        if (combo == R_INVALID_ID) {
+            continue;
+        }
+        Rwidget_set_metric(combo, R_METRIC_CORNER_RADIUS, 16.0f);
+        // Hide the accent badge behind the macOS pop-up chevrons so the
+        // composer pills match the calm input card style.
+        Rwidget_set_color(combo, R_COLOR_ACCENT, 0.0f, 0.0f, 0.0f, 0.0f);
+        Rwidget_set_color(combo, R_COLOR_ACCENT_TEXT, tr, tg, tb, ta * 0.6f);
     }
     if (m_voiceButton != R_INVALID_ID) {
         Rwidget_set_metric(m_voiceButton, R_METRIC_CORNER_RADIUS, 18.0f);

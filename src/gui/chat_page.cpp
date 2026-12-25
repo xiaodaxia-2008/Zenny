@@ -23,7 +23,10 @@ namespace zenny::gui
 namespace
 {
 constexpr float kBubbleCornerRadius = 10.0f;
+constexpr float kTabCornerRadius = 8.0f;
+constexpr float kHistoryPopupWidth = 340.0f;
 constexpr std::size_t kContextCapacityBytes = 200000;
+constexpr std::size_t kMaxTabLabelCodepoints = 14;
 
 constexpr std::array<const char *, 4> kReasoningIds = {"default", "low",
                                                        "medium", "high"};
@@ -45,6 +48,69 @@ Rid createSvgTexture(const char *svg)
     return Rtexture_create_from_svg(svg, std::strlen(svg), 0.0f);
 }
 
+Rid makeIconButton(const char *iconName, const char *tooltip, float iconSize,
+                   float buttonSize)
+{
+    Rid btn = Rwidget_create(R_WIDGET_BUTTON);
+    Rbutton_set_style(btn, R_BUTTON_FLAT);
+    Rwidget_set_tooltip(btn, tooltip);
+    Rwidget_set_size(btn, buttonSize, buttonSize);
+    const float pad = std::max(0.0f, (buttonSize - iconSize) * 0.5f);
+    Rwidget_set_metric(btn, R_METRIC_PADDING_X, pad);
+    Rwidget_set_metric(btn, R_METRIC_PADDING_Y, pad);
+    Rwidget_set_metric(btn, R_METRIC_CORNER_RADIUS, 6.0f);
+    Rid img = Rwidget_create(R_WIDGET_IMAGE);
+    Rimage_set_texture(img, Ricon_get(iconName));
+    Rimage_set_tint_text(img, R_TRUE);
+    Rwidget_set_size(img, iconSize, iconSize);
+    Rwidget_add_child(btn, img);
+    return btn;
+}
+
+std::string truncateUtf8(const std::string &text, std::size_t maxCodepoints)
+{
+    std::size_t count = 0;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const auto byte = static_cast<unsigned char>(text[pos]);
+        std::size_t len = 1;
+        if ((byte & 0xE0) == 0xC0) {
+            len = 2;
+        }
+        else if ((byte & 0xF0) == 0xE0) {
+            len = 3;
+        }
+        else if ((byte & 0xF8) == 0xF0) {
+            len = 4;
+        }
+        if (pos + len > text.size()) {
+            break;
+        }
+        if (count >= maxCodepoints) {
+            return text.substr(0, pos) + "…";
+        }
+        pos += len;
+        ++count;
+    }
+    return text;
+}
+
+std::string formatUnixLocalTime(std::int64_t seconds)
+{
+    if (seconds <= 0) {
+        return {};
+    }
+    try {
+        const auto tp = std::chrono::sys_seconds{std::chrono::seconds{seconds}};
+        const auto local =
+            std::chrono::zoned_time{std::chrono::current_zone(), tp};
+        return std::format("{:%m-%d %H:%M}", local);
+    }
+    catch (...) {
+        return {};
+    }
+}
+
 std::string joinOutlineLines(const std::vector<std::string> &steps)
 {
     std::string out;
@@ -56,6 +122,35 @@ std::string joinOutlineLines(const std::vector<std::string> &steps)
     }
     return out;
 }
+
+void clearChildren(Rid widget)
+{
+    if (widget == R_INVALID_ID) {
+        return;
+    }
+    while (Rwidget_get_child_count(widget) > 0) {
+        Rwidget_destroy(Rwidget_get_child(widget, 0));
+    }
+}
+
+std::string firstUserMessagePreview(const core::ChatSessionRecord &record)
+{
+    for (const auto &msg : record.messages) {
+        if (msg.role == "user" && !msg.content.empty()) {
+            std::string singleLine;
+            for (const char ch : msg.content) {
+                if (ch == '\r' || ch == '\n') {
+                    singleLine.push_back(' ');
+                }
+                else {
+                    singleLine.push_back(ch);
+                }
+            }
+            return truncateUtf8(singleLine, 24);
+        }
+    }
+    return {};
+}
 } // namespace
 
 ChatPage::ChatPage(std::shared_ptr<core::ConfigStore> configStore,
@@ -64,8 +159,10 @@ ChatPage::ChatPage(std::shared_ptr<core::ConfigStore> configStore,
                    std::shared_ptr<core::ServiceChatVoiceContext> voiceContext)
     : m_configStore(std::move(configStore)),
       m_historyPath(std::move(historyPath)),
+      m_sessionsPath(m_historyPath.parent_path() / "chat_sessions.json"),
       m_onConfigUpdated(std::move(onConfigUpdated)),
-      m_voiceContext(std::move(voiceContext)), m_window(window)
+      m_voiceContext(std::move(voiceContext)),
+      m_alive(std::make_shared<std::atomic_bool>(true)), m_window(window)
 {
     m_api = std::make_unique<core::ApplicationApi>(
         [store = m_configStore] {
@@ -122,11 +219,678 @@ ChatPage::ChatPage(std::shared_ptr<core::ConfigStore> configStore,
                 {{"entries", std::move(rows)}, {"count", count}}};
         });
 
+    loadSessionsOnStartup();
     buildUi();
     refreshModelStatus();
-    showWelcomeHint();
+    rebuildTabBar();
+    renderActiveTabMessages();
+    updateAttachmentBar();
     updateContextIndicator();
     updateVoiceButton();
+    setBusy(activeTab().busy);
+}
+
+void ChatPage::deferredActionEntry(void *data)
+{
+    std::unique_ptr<DeferredActionTask> task(
+        static_cast<DeferredActionTask *>(data));
+    if (!task || !task->alive || !task->alive->load() || !task->page) {
+        return;
+    }
+    auto *page = task->page;
+    switch (task->kind) {
+    case DeferredActionKind::SwitchTab:
+        page->switchToTab(task->sessionId);
+        break;
+    case DeferredActionKind::CloseTab:
+        page->closeTab(task->sessionId);
+        break;
+    case DeferredActionKind::OpenHistorySession:
+        if (page->m_historyPopup != R_INVALID_ID &&
+            Rpopup_is_open(page->m_historyPopup))
+        {
+            Rpopup_close(page->m_historyPopup, 1);
+        }
+        page->openOrFocusSession(task->sessionId);
+        break;
+    case DeferredActionKind::DeleteHistorySession:
+        page->deleteSavedSession(task->sessionId);
+        break;
+    }
+}
+
+void ChatPage::buttonActionCallback(Rid, void *userData)
+{
+    auto *payload = static_cast<ButtonActionPayload *>(userData);
+    if (!payload || !payload->page) {
+        return;
+    }
+    auto *task = new DeferredActionTask{payload->page, payload->page->m_alive,
+                                        payload->kind, payload->sessionId};
+    Rtask_post(&ChatPage::deferredActionEntry, task);
+}
+
+void ChatPage::loadSessionsOnStartup()
+{
+    auto snapshot = core::loadChatSessions(m_sessionsPath);
+    m_savedSessions = std::move(snapshot.sessions);
+    m_tabs.clear();
+
+    for (const auto &openId : snapshot.openSessionIds) {
+        if (auto *saved = findSavedSession(openId)) {
+            ChatTab tab;
+            tab.id = saved->id;
+            tab.title = saved->title;
+            tab.createdAt = saved->createdAt;
+            tab.updatedAt = saved->updatedAt;
+            tab.titleRequested = !saved->messages.empty();
+            for (const auto &msg : saved->messages) {
+                tab.messages.push_back(RuntimeMessage{msg.role,
+                                                      msg.content,
+                                                      msg.isError,
+                                                      msg.outline,
+                                                      msg.toolCount,
+                                                      {}});
+            }
+            m_tabs.push_back(std::move(tab));
+        }
+    }
+
+    if (m_tabs.empty()) {
+        ChatTab tab;
+        tab.id = core::generateChatSessionId();
+        const auto now = core::currentUnixSeconds();
+        tab.createdAt = now;
+        tab.updatedAt = now;
+        m_tabs.push_back(std::move(tab));
+        m_activeTabIndex = 0;
+        return;
+    }
+
+    m_activeTabIndex = 0;
+    if (!snapshot.activeSessionId.empty()) {
+        for (std::size_t i = 0; i < m_tabs.size(); ++i) {
+            if (m_tabs[i].id == snapshot.activeSessionId) {
+                m_activeTabIndex = i;
+                break;
+            }
+        }
+    }
+}
+
+void ChatPage::syncTabToSavedSessions(const ChatTab &tab)
+{
+    if (tab.messages.empty()) {
+        return;
+    }
+    core::ChatSessionRecord record;
+    record.id = tab.id;
+    record.title = tab.title;
+    record.createdAt = tab.createdAt;
+    record.updatedAt = tab.updatedAt;
+    for (const auto &msg : tab.messages) {
+        record.messages.push_back(core::ChatStoredMessage{
+            msg.role, msg.content, msg.isError, msg.outline, msg.toolCount});
+    }
+    if (auto *existing = findSavedSession(tab.id)) {
+        *existing = std::move(record);
+    }
+    else {
+        m_savedSessions.push_back(std::move(record));
+    }
+}
+
+void ChatPage::saveSessions()
+{
+    for (const auto &tab : m_tabs) {
+        syncTabToSavedSessions(tab);
+    }
+    core::ChatSessionsSnapshot snapshot;
+    snapshot.sessions = m_savedSessions;
+    for (const auto &tab : m_tabs) {
+        if (!tab.messages.empty()) {
+            snapshot.openSessionIds.push_back(tab.id);
+        }
+    }
+    if (m_activeTabIndex < m_tabs.size() &&
+        !m_tabs[m_activeTabIndex].messages.empty())
+    {
+        snapshot.activeSessionId = m_tabs[m_activeTabIndex].id;
+    }
+    std::string error;
+    if (!core::saveChatSessions(m_sessionsPath, snapshot, error)) {
+        spdlog::warn("[chat] Failed to save chat sessions: {}", error);
+    }
+}
+
+ChatPage::ChatTab &ChatPage::activeTab()
+{
+    if (m_tabs.empty()) {
+        ChatTab tab;
+        tab.id = core::generateChatSessionId();
+        const auto now = core::currentUnixSeconds();
+        tab.createdAt = now;
+        tab.updatedAt = now;
+        m_tabs.push_back(std::move(tab));
+        m_activeTabIndex = 0;
+    }
+    if (m_activeTabIndex >= m_tabs.size()) {
+        m_activeTabIndex = m_tabs.size() - 1;
+    }
+    return m_tabs[m_activeTabIndex];
+}
+
+const ChatPage::ChatTab &ChatPage::activeTab() const
+{
+    return m_tabs[std::min(m_activeTabIndex, m_tabs.size() - 1)];
+}
+
+ChatPage::ChatTab *ChatPage::findOpenTab(const std::string &id)
+{
+    for (auto &tab : m_tabs) {
+        if (tab.id == id) {
+            return &tab;
+        }
+    }
+    return nullptr;
+}
+
+core::ChatSessionRecord *ChatPage::findSavedSession(const std::string &id)
+{
+    for (auto &record : m_savedSessions) {
+        if (record.id == id) {
+            return &record;
+        }
+    }
+    return nullptr;
+}
+
+void ChatPage::createNewTab()
+{
+    if (m_input != R_INVALID_ID) {
+        const char *draft = Rtext_editor_get_text(m_input);
+        activeTab().draftText = draft ? draft : "";
+    }
+    ChatTab tab;
+    tab.id = core::generateChatSessionId();
+    const auto now = core::currentUnixSeconds();
+    tab.createdAt = now;
+    tab.updatedAt = now;
+    m_tabs.push_back(std::move(tab));
+    m_activeTabIndex = m_tabs.size() - 1;
+    if (m_input != R_INVALID_ID) {
+        Rtext_editor_set_text(m_input, "");
+    }
+    rebuildTabBar();
+    renderActiveTabMessages();
+    updateAttachmentBar();
+    updateContextIndicator();
+    setBusy(false);
+    saveSessions();
+    if (m_input != R_INVALID_ID) {
+        Rwidget_focus(m_input);
+    }
+}
+
+void ChatPage::switchToTab(const std::string &id)
+{
+    std::size_t target = m_tabs.size();
+    for (std::size_t i = 0; i < m_tabs.size(); ++i) {
+        if (m_tabs[i].id == id) {
+            target = i;
+            break;
+        }
+    }
+    if (target >= m_tabs.size() || target == m_activeTabIndex) {
+        return;
+    }
+    if (m_input != R_INVALID_ID) {
+        const char *draft = Rtext_editor_get_text(m_input);
+        activeTab().draftText = draft ? draft : "";
+    }
+    m_activeTabIndex = target;
+    if (m_input != R_INVALID_ID) {
+        Rtext_editor_set_text(m_input, activeTab().draftText.c_str());
+    }
+    rebuildTabBar();
+    renderActiveTabMessages();
+    updateAttachmentBar();
+    updateContextIndicator();
+    setBusy(activeTab().busy);
+    saveSessions();
+    if (m_input != R_INVALID_ID) {
+        Rwidget_focus(m_input);
+    }
+}
+
+void ChatPage::closeTab(const std::string &id)
+{
+    std::size_t index = m_tabs.size();
+    for (std::size_t i = 0; i < m_tabs.size(); ++i) {
+        if (m_tabs[i].id == id) {
+            index = i;
+            break;
+        }
+    }
+    if (index >= m_tabs.size()) {
+        return;
+    }
+    // Save current draft before closing if active.
+    if (index == m_activeTabIndex && m_input != R_INVALID_ID) {
+        const char *draft = Rtext_editor_get_text(m_input);
+        m_tabs[index].draftText = draft ? draft : "";
+    }
+    // Preserve conversation in saved history before removing the tab.
+    syncTabToSavedSessions(m_tabs[index]);
+
+    m_tabs.erase(m_tabs.begin() + static_cast<std::ptrdiff_t>(index));
+    if (m_tabs.empty()) {
+        ChatTab tab;
+        tab.id = core::generateChatSessionId();
+        const auto now = core::currentUnixSeconds();
+        tab.createdAt = now;
+        tab.updatedAt = now;
+        m_tabs.push_back(std::move(tab));
+        m_activeTabIndex = 0;
+    }
+    else if (index < m_activeTabIndex) {
+        --m_activeTabIndex;
+    }
+    else if (m_activeTabIndex >= m_tabs.size()) {
+        m_activeTabIndex = m_tabs.size() - 1;
+    }
+
+    if (m_input != R_INVALID_ID) {
+        Rtext_editor_set_text(m_input, activeTab().draftText.c_str());
+    }
+    rebuildTabBar();
+    renderActiveTabMessages();
+    updateAttachmentBar();
+    updateContextIndicator();
+    setBusy(activeTab().busy);
+    saveSessions();
+    if (m_input != R_INVALID_ID) {
+        Rwidget_focus(m_input);
+    }
+}
+
+void ChatPage::openOrFocusSession(const std::string &id)
+{
+    if (findOpenTab(id)) {
+        switchToTab(id);
+        return;
+    }
+    const auto *saved = findSavedSession(id);
+    if (!saved) {
+        return;
+    }
+    if (m_input != R_INVALID_ID) {
+        const char *draft = Rtext_editor_get_text(m_input);
+        activeTab().draftText = draft ? draft : "";
+    }
+    ChatTab tab;
+    tab.id = saved->id;
+    tab.title = saved->title;
+    tab.createdAt = saved->createdAt;
+    tab.updatedAt = saved->updatedAt;
+    tab.titleRequested = true;
+    for (const auto &msg : saved->messages) {
+        tab.messages.push_back(RuntimeMessage{msg.role,
+                                              msg.content,
+                                              msg.isError,
+                                              msg.outline,
+                                              msg.toolCount,
+                                              {}});
+    }
+    m_tabs.push_back(std::move(tab));
+    m_activeTabIndex = m_tabs.size() - 1;
+    if (m_input != R_INVALID_ID) {
+        Rtext_editor_set_text(m_input, "");
+    }
+    rebuildTabBar();
+    renderActiveTabMessages();
+    updateAttachmentBar();
+    updateContextIndicator();
+    setBusy(activeTab().busy);
+    saveSessions();
+    if (m_input != R_INVALID_ID) {
+        Rwidget_focus(m_input);
+    }
+}
+
+void ChatPage::deleteSavedSession(const std::string &id)
+{
+    m_savedSessions.erase(
+        std::remove_if(m_savedSessions.begin(), m_savedSessions.end(),
+                       [&](const core::ChatSessionRecord &record) {
+                           return record.id == id;
+                       }),
+        m_savedSessions.end());
+
+    // If open in a tab, remove it cleanly without re-adding to saved history.
+    for (std::size_t i = 0; i < m_tabs.size(); ++i) {
+        if (m_tabs[i].id == id) {
+            m_tabs.erase(m_tabs.begin() + static_cast<std::ptrdiff_t>(i));
+            if (m_tabs.empty()) {
+                ChatTab tab;
+                tab.id = core::generateChatSessionId();
+                const auto now = core::currentUnixSeconds();
+                tab.createdAt = now;
+                tab.updatedAt = now;
+                m_tabs.push_back(std::move(tab));
+                m_activeTabIndex = 0;
+            }
+            else if (i < m_activeTabIndex) {
+                --m_activeTabIndex;
+            }
+            else if (m_activeTabIndex >= m_tabs.size()) {
+                m_activeTabIndex = m_tabs.size() - 1;
+            }
+            if (m_input != R_INVALID_ID) {
+                Rtext_editor_set_text(m_input, activeTab().draftText.c_str());
+            }
+            rebuildTabBar();
+            renderActiveTabMessages();
+            updateAttachmentBar();
+            updateContextIndicator();
+            setBusy(activeTab().busy);
+            break;
+        }
+    }
+
+    saveSessions();
+    if (m_historyPopup != R_INVALID_ID && Rpopup_is_open(m_historyPopup)) {
+        rebuildHistoryPopup();
+    }
+}
+
+void ChatPage::rebuildTabBar()
+{
+    if (m_tabsBox == R_INVALID_ID) {
+        return;
+    }
+    clearChildren(m_tabsBox);
+    m_tabActionPayloads.clear();
+
+    float ir = 1.0f, ig = 1.0f, ib = 1.0f, ia = 1.0f;
+    Rtheme_get_color(R_COLOR_INPUT, &ir, &ig, &ib, &ia);
+    float br = 0.5f, bg = 0.5f, bb = 0.5f, ba = 1.0f;
+    Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+
+    for (std::size_t i = 0; i < m_tabs.size(); ++i) {
+        const auto &tab = m_tabs[i];
+        const bool isActive = (i == m_activeTabIndex);
+
+        Rid pill = Rwidget_create(R_WIDGET_BORDER);
+        Rborder_set_padding(pill, 6.0f, 2.0f, 4.0f, 2.0f);
+        Rborder_set_corner_radius(pill, kTabCornerRadius, kTabCornerRadius,
+                                  kTabCornerRadius, kTabCornerRadius);
+        Rborder_set_material(pill, R_MATERIAL_SOLID);
+        if (isActive) {
+            Rborder_set_background(pill, ir, ig, ib, 0.96f);
+            Rborder_set_outline(pill, 1.0f, br, bg, bb, ba * 0.75f);
+        }
+        else {
+            Rborder_set_background(pill, 0.0f, 0.0f, 0.0f, 0.0f);
+            Rborder_set_outline(pill, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        }
+
+        Rid row = Rwidget_create(R_WIDGET_HBOX);
+        Rpanel_set_spacing(row, 2.0f);
+
+        const std::string fullTitle =
+            tab.title.empty() ? std::string(Rtr("chat.title")) : tab.title;
+        const std::string displayTitle =
+            truncateUtf8(fullTitle, kMaxTabLabelCodepoints);
+
+        Rid titleBtn = Rbutton_create(displayTitle.c_str());
+        Rbutton_set_style(titleBtn, R_BUTTON_FLAT);
+        Rwidget_set_metric(titleBtn, R_METRIC_PADDING_X, 6.0f);
+        Rwidget_set_metric(titleBtn, R_METRIC_PADDING_Y, 2.0f);
+        Rwidget_set_metric(titleBtn, R_METRIC_CORNER_RADIUS, 6.0f);
+        Rwidget_set_tooltip(titleBtn, fullTitle.c_str());
+        if (!isActive) {
+            float tr = 0.5f, tg = 0.5f, tb = 0.5f, ta = 1.0f;
+            Rtheme_get_color(R_COLOR_TEXT, &tr, &tg, &tb, &ta);
+            Rwidget_set_color(titleBtn, R_COLOR_TEXT, tr, tg, tb, ta * 0.65f);
+        }
+        auto switchPayload = std::make_unique<ButtonActionPayload>(
+            ButtonActionPayload{this, DeferredActionKind::SwitchTab, tab.id});
+        Rbutton_set_clicked_callback(titleBtn, &ChatPage::buttonActionCallback,
+                                     switchPayload.get());
+        m_tabActionPayloads.push_back(std::move(switchPayload));
+        Rwidget_add_child(row, titleBtn);
+
+        Rid closeBtn =
+            makeIconButton("close", Rtr("chat.tab_close"), 12.0f, 22.0f);
+        auto closePayload = std::make_unique<ButtonActionPayload>(
+            ButtonActionPayload{this, DeferredActionKind::CloseTab, tab.id});
+        Rbutton_set_clicked_callback(closeBtn, &ChatPage::buttonActionCallback,
+                                     closePayload.get());
+        m_tabActionPayloads.push_back(std::move(closePayload));
+        Rslot_set_valign(closeBtn, R_VALIGN_CENTER);
+        Rwidget_add_child(row, closeBtn);
+
+        Rwidget_add_child(pill, row);
+        Rslot_set_valign(pill, R_VALIGN_CENTER);
+        Rwidget_add_child(m_tabsBox, pill);
+    }
+}
+
+void ChatPage::renderActiveTabMessages()
+{
+    m_thinkingCard = R_INVALID_ID;
+    m_thinkingOutlineLabel = R_INVALID_ID;
+    clearChildren(m_messagesBox);
+    const auto &tab = activeTab();
+    if (tab.messages.empty()) {
+        showWelcomeHint();
+    }
+    else {
+        for (const auto &msg : tab.messages) {
+            appendMessageBubble(msg.role, msg.content, msg.isError, msg.outline,
+                                msg.toolCount);
+        }
+    }
+    if (tab.busy) {
+        std::string outline;
+        {
+            std::lock_guard lock(m_replyMutex);
+            if (const auto it = m_liveProgress.find(tab.id);
+                it != m_liveProgress.end())
+            {
+                outline = joinOutlineLines(it->second.steps);
+            }
+        }
+        appendThinkingCard(outline);
+    }
+    if (m_scrollBox != R_INVALID_ID) {
+        Rscroll_box_scroll_to_end(m_scrollBox);
+    }
+}
+
+void ChatPage::styleHistoryPopup()
+{
+    if (m_historyPopup == R_INVALID_ID) {
+        return;
+    }
+    float pr = 1.0f, pg = 1.0f, pb = 1.0f, pa = 1.0f;
+    Rtheme_get_color(R_COLOR_PANEL, &pr, &pg, &pb, &pa);
+    float br = 0.5f, bg = 0.5f, bb = 0.5f, ba = 1.0f;
+    Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+    Rborder_set_material(m_historyPopup, R_MATERIAL_SOLID);
+    Rborder_set_background(m_historyPopup, pr, pg, pb, 0.98f);
+    Rborder_set_outline(m_historyPopup, 1.0f, br, bg, bb, ba * 0.85f);
+    Rborder_set_corner_radius(m_historyPopup, 12.0f, 12.0f, 12.0f, 12.0f);
+    Rborder_set_shadow(m_historyPopup, 20.0f, 0.0f, 8.0f);
+}
+
+void ChatPage::rebuildHistoryPopup()
+{
+    if (m_historyPopup == R_INVALID_ID) {
+        m_historyPopup = Rwidget_create(R_WIDGET_BORDER);
+        Rborder_set_padding(m_historyPopup, 12.0f, 12.0f, 12.0f, 12.0f);
+        Rwidget_set_size(m_historyPopup, kHistoryPopupWidth, 380.0f);
+
+        Rid box = Rwidget_create(R_WIDGET_VBOX);
+        Rpanel_set_spacing(box, 8.0f);
+
+        m_historyPopupTitle = Rlabel_create(Rtr("chat.history_title"));
+        Rlabel_set_text_size(m_historyPopupTitle, 14.0f);
+        Rwidget_add_child(box, m_historyPopupTitle);
+
+        Rid sep = Rwidget_create(R_WIDGET_SEPARATOR);
+        Rwidget_add_child(box, sep);
+
+        Rid scroll = Rwidget_create(R_WIDGET_SCROLL_BOX);
+        m_historyPopupList = Rwidget_create(R_WIDGET_VBOX);
+        Rpanel_set_spacing(m_historyPopupList, 6.0f);
+        Rwidget_add_child(scroll, m_historyPopupList);
+        Rslot_set_fill(scroll, 1.0f);
+        Rwidget_add_child(box, scroll);
+
+        Rwidget_add_child(m_historyPopup, box);
+    }
+
+    styleHistoryPopup();
+    if (m_historyPopupTitle != R_INVALID_ID) {
+        Rlabel_set_text(m_historyPopupTitle, Rtr("chat.history_title"));
+    }
+
+    clearChildren(m_historyPopupList);
+    m_historyActionPayloads.clear();
+
+    // Sync active tab changes before showing history list.
+    for (const auto &tab : m_tabs) {
+        syncTabToSavedSessions(tab);
+    }
+
+    std::vector<const core::ChatSessionRecord *> sorted;
+    sorted.reserve(m_savedSessions.size());
+    for (const auto &record : m_savedSessions) {
+        if (!record.messages.empty()) {
+            sorted.push_back(&record);
+        }
+    }
+    std::sort(
+        sorted.begin(), sorted.end(),
+        [](const core::ChatSessionRecord *a, const core::ChatSessionRecord *b) {
+            return a->updatedAt > b->updatedAt;
+        });
+
+    if (sorted.empty()) {
+        Rid emptyLabel = Rlabel_create(Rtr("chat.history_empty"));
+        Rlabel_set_text_size(emptyLabel, 13.0f);
+        styleMutedLabel(emptyLabel);
+        Rslot_set_padding(emptyLabel, 4.0f, 16.0f, 4.0f, 16.0f);
+        Rwidget_add_child(m_historyPopupList, emptyLabel);
+        return;
+    }
+
+    float ir = 1.0f, ig = 1.0f, ib = 1.0f, ia = 1.0f;
+    Rtheme_get_color(R_COLOR_INPUT, &ir, &ig, &ib, &ia);
+    float br = 0.5f, bg = 0.5f, bb = 0.5f, ba = 1.0f;
+    Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+
+    for (const auto *record : sorted) {
+        const bool isActive = (record->id == activeTab().id);
+        Rid card = Rwidget_create(R_WIDGET_BORDER);
+        Rborder_set_padding(card, 8.0f, 6.0f, 6.0f, 6.0f);
+        Rborder_set_corner_radius(card, 8.0f, 8.0f, 8.0f, 8.0f);
+        Rborder_set_material(card, R_MATERIAL_SOLID);
+        if (isActive) {
+            float ar = 0.2f, ag = 0.45f, ab = 0.85f, aa = 1.0f;
+            Rtheme_get_color(R_COLOR_ACCENT, &ar, &ag, &ab, &aa);
+            Rborder_set_background(card, ar, ag, ab, 0.14f);
+            Rborder_set_outline(card, 1.0f, ar, ag, ab, 0.45f);
+        }
+        else {
+            Rborder_set_background(card, ir, ig, ib, 0.65f);
+            Rborder_set_outline(card, 1.0f, br, bg, bb, ba * 0.4f);
+        }
+
+        Rid row = Rwidget_create(R_WIDGET_HBOX);
+        Rpanel_set_spacing(row, 4.0f);
+
+        std::string title = record->title;
+        if (title.empty()) {
+            title = firstUserMessagePreview(*record);
+        }
+        if (title.empty()) {
+            title = Rtr("chat.title");
+        }
+        const std::string displayTitle = truncateUtf8(title, 20);
+        const std::string countStr = std::to_string(record->messages.size());
+        const char *countArg = countStr.c_str();
+        std::string meta = Rtr_format("chat.history_messages", &countArg, 1);
+        if (const auto ts = formatUnixLocalTime(record->updatedAt); !ts.empty())
+        {
+            meta = ts + "  ·  " + meta;
+        }
+
+        Rid openBtn = Rwidget_create(R_WIDGET_BUTTON);
+        Rbutton_set_style(openBtn, R_BUTTON_FLAT);
+        Rwidget_set_tooltip(openBtn, title.c_str());
+        Rid infoBox = Rwidget_create(R_WIDGET_VBOX);
+        Rpanel_set_spacing(infoBox, 2.0f);
+        Rid titleLabel = Rlabel_create(displayTitle.c_str());
+        Rlabel_set_text_size(titleLabel, 13.0f);
+        Rwidget_add_child(infoBox, titleLabel);
+        Rid metaLabel = Rlabel_create(meta.c_str());
+        Rlabel_set_text_size(metaLabel, 11.0f);
+        styleMutedLabel(metaLabel);
+        Rwidget_add_child(infoBox, metaLabel);
+        Rslot_set_halign(infoBox, R_HALIGN_LEFT);
+        Rwidget_add_child(openBtn, infoBox);
+
+        auto openPayload =
+            std::make_unique<ButtonActionPayload>(ButtonActionPayload{
+                this, DeferredActionKind::OpenHistorySession, record->id});
+        Rbutton_set_clicked_callback(openBtn, &ChatPage::buttonActionCallback,
+                                     openPayload.get());
+        m_historyActionPayloads.push_back(std::move(openPayload));
+        Rslot_set_fill(openBtn, 1.0f);
+        Rwidget_add_child(row, openBtn);
+
+        Rid delBtn =
+            makeIconButton("delete", Rtr("chat.history_delete"), 14.0f, 28.0f);
+        auto delPayload =
+            std::make_unique<ButtonActionPayload>(ButtonActionPayload{
+                this, DeferredActionKind::DeleteHistorySession, record->id});
+        Rbutton_set_clicked_callback(delBtn, &ChatPage::buttonActionCallback,
+                                     delPayload.get());
+        m_historyActionPayloads.push_back(std::move(delPayload));
+        Rslot_set_valign(delBtn, R_VALIGN_CENTER);
+        Rwidget_add_child(row, delBtn);
+
+        Rwidget_add_child(card, row);
+        Rslot_set_halign(card, R_HALIGN_FILL);
+        Rwidget_add_child(m_historyPopupList, card);
+    }
+}
+
+void ChatPage::showHistoryPopup()
+{
+    if (m_historyPopup != R_INVALID_ID && Rpopup_is_open(m_historyPopup)) {
+        Rpopup_close(m_historyPopup, 0);
+        return;
+    }
+    rebuildHistoryPopup();
+    const Rid window =
+        m_window != R_INVALID_ID ? m_window : Rwidget_get_window(m_root);
+    if (window == R_INVALID_ID) {
+        return;
+    }
+    float bx = 0.0f;
+    float by = 0.0f;
+    float bw = 0.0f;
+    float bh = 0.0f;
+    if (m_historyButton != R_INVALID_ID) {
+        Rwidget_get_rect(m_historyButton, &bx, &by, &bw, &bh);
+    }
+    const float popupX = std::max(8.0f, bx + bw - kHistoryPopupWidth);
+    const float popupY = by + bh + 8.0f;
+    Rpopup_open(window, m_historyPopup, popupX, popupY, nullptr, nullptr);
 }
 
 void ChatPage::showWelcomeHint()
@@ -136,38 +900,61 @@ void ChatPage::showWelcomeHint()
 
 void ChatPage::refreshLocale()
 {
-    updateTitleLabel();
+    rebuildTabBar();
     refreshModelStatus();
     if (m_input != R_INVALID_ID) {
         Rtext_editor_set_placeholder(m_input, Rtr("chat.placeholder"));
     }
+    if (m_clearButton != R_INVALID_ID) {
+        Rwidget_set_tooltip(m_clearButton, Rtr("chat.clear"));
+    }
+    if (m_historyButton != R_INVALID_ID) {
+        Rwidget_set_tooltip(m_historyButton, Rtr("chat.history_tip"));
+    }
     populateReasoningCombo();
     updateVoiceButton();
     updateContextIndicator();
-    if (m_history.empty()) {
-        while (Rwidget_get_child_count(m_messagesBox) > 0) {
-            Rwidget_destroy(Rwidget_get_child(m_messagesBox, 0));
-        }
-        showWelcomeHint();
+    if (activeTab().messages.empty()) {
+        renderActiveTabMessages();
+    }
+    if (m_historyPopup != R_INVALID_ID && Rpopup_is_open(m_historyPopup)) {
+        rebuildHistoryPopup();
     }
 }
 
 ChatPage::~ChatPage()
 {
+    if (m_alive) {
+        m_alive->store(false);
+    }
     Raction_unbind("chat.clear");
+    Raction_unbind("chat.history");
     Raction_unbind("chat.send");
     Raction_unbind("chat.remove_attachment");
     Raction_unbind("chat.voice");
-    if (m_worker.joinable()) {
-        m_worker.request_stop();
-        m_worker.join();
+    for (auto &[id, worker] : m_workers) {
+        (void)id;
+        if (worker.joinable()) {
+            worker.request_stop();
+            worker.join();
+        }
     }
-    if (m_titleWorker.joinable()) {
-        m_titleWorker.request_stop();
-        m_titleWorker.join();
+    for (auto &[id, worker] : m_titleWorkers) {
+        (void)id;
+        if (worker.joinable()) {
+            worker.request_stop();
+            worker.join();
+        }
     }
     if (m_voiceWorker.joinable()) {
         m_voiceWorker.join();
+    }
+    if (m_historyPopup != R_INVALID_ID) {
+        if (Rpopup_is_open(m_historyPopup)) {
+            Rpopup_close(m_historyPopup, 0);
+        }
+        Rwidget_destroy(m_historyPopup);
+        m_historyPopup = R_INVALID_ID;
     }
     for (Rid *texture :
          {&m_micTexture, &m_stopTexture, &m_sendTexture, &m_busyTexture})
@@ -184,8 +971,10 @@ void ChatPage::refreshTheme()
     styleThemeCard(m_headerBorder);
     styleThemeCard(m_contentBorder);
     styleChatInput();
-    updateTitleLabel();
+    rebuildTabBar();
+    styleHistoryPopup();
     updateContextIndicator();
+    renderActiveTabMessages();
 }
 
 void ChatPage::buildUi()
@@ -197,10 +986,12 @@ void ChatPage::buildUi()
     }
 
     m_headerBorder = Rwidget_find(m_root, "chatHeaderBorder");
-    m_titleLabel = Rwidget_find(m_root, "chatTitleLabel");
+    m_tabsScroll = Rwidget_find(m_root, "tabsScroll");
+    m_tabsBox = Rwidget_find(m_root, "tabsBox");
     m_contentBorder = Rwidget_find(m_root, "chatContentBorder");
     m_inputBorder = Rwidget_find(m_root, "chatInputBorder");
     m_clearButton = Rwidget_find(m_root, "clearButton");
+    m_historyButton = Rwidget_find(m_root, "historyButton");
     m_scrollBox = Rwidget_find(m_root, "chatScroll");
     m_messagesBox = Rwidget_find(m_root, "messagesBox");
     m_input = Rwidget_find(m_root, "chatInput");
@@ -262,12 +1053,17 @@ void ChatPage::buildUi()
     styleThemeCard(m_headerBorder);
     styleThemeCard(m_contentBorder);
     styleChatInput();
-    updateTitleLabel();
 
     Raction_bind(
         "chat.clear",
         [](Rid, const char *, void *userData) {
-            static_cast<ChatPage *>(userData)->clearConversation();
+            static_cast<ChatPage *>(userData)->createNewTab();
+        },
+        this);
+    Raction_bind(
+        "chat.history",
+        [](Rid, const char *, void *userData) {
+            static_cast<ChatPage *>(userData)->showHistoryPopup();
         },
         this);
     Raction_bind(
@@ -295,7 +1091,7 @@ void ChatPage::attachScreenshot(std::string base64Png)
     if (base64Png.empty()) {
         return;
     }
-    m_pendingImageBase64 = std::move(base64Png);
+    activeTab().pendingImageBase64 = std::move(base64Png);
     updateAttachmentBar();
     if (m_input != R_INVALID_ID) {
         Rwidget_focus(m_input);
@@ -304,7 +1100,7 @@ void ChatPage::attachScreenshot(std::string base64Png)
 
 void ChatPage::removeAttachment()
 {
-    m_pendingImageBase64.clear();
+    activeTab().pendingImageBase64.clear();
     updateAttachmentBar();
     if (m_input != R_INVALID_ID) {
         Rwidget_focus(m_input);
@@ -316,7 +1112,7 @@ void ChatPage::updateAttachmentBar()
     if (m_attachmentBar == R_INVALID_ID) {
         return;
     }
-    if (m_pendingImageBase64.empty()) {
+    if (activeTab().pendingImageBase64.empty()) {
         Rwidget_set_visibility(m_attachmentBar, R_COLLAPSED);
     }
     else {
@@ -546,8 +1342,12 @@ void ChatPage::onReasoningEffortChanged(int index)
 void ChatPage::updateContextIndicator()
 {
     std::size_t bytes = 0;
-    for (const auto &message : m_history) {
-        bytes += message.content.size();
+    for (const auto &message : activeTab().messages) {
+        if (!message.isError &&
+            (message.role == "user" || message.role == "assistant"))
+        {
+            bytes += message.content.size();
+        }
     }
     const int percent = static_cast<int>(
         std::min<std::size_t>(100, (bytes * 100 + kContextCapacityBytes / 2) /
@@ -686,8 +1486,7 @@ void ChatPage::toggleVoiceInput()
             }
             auto started = fn ? fn()
                               : std::expected<void, std::string>(
-                                    std::unexpected("voice input "
-                                                    "unavailable"));
+                                    std::unexpected("voice input unavailable"));
             outcome.ok = started.has_value();
             if (!started) {
                 outcome.text = started.error();
@@ -701,8 +1500,7 @@ void ChatPage::toggleVoiceInput()
             }
             auto stopped = fn ? fn()
                               : std::expected<std::string, std::string>(
-                                    std::unexpected("voice input "
-                                                    "unavailable"));
+                                    std::unexpected("voice input unavailable"));
             outcome.ok = stopped.has_value();
             outcome.text = stopped ? *stopped : stopped.error();
         }
@@ -751,13 +1549,6 @@ void ChatPage::appendMessageBubble(const std::string &role,
 
     Rid contentBox = Rwidget_create(R_WIDGET_VBOX);
     Rpanel_set_spacing(contentBox, 4.0f);
-
-    Rid roleLabel = Rlabel_create(
-        Rtr(isUser ? "chat.role.user"
-                   : (isError ? "chat.role.system" : "chat.role.assistant")));
-    Rlabel_set_text_size(roleLabel, 11.0f);
-    styleMutedLabel(roleLabel);
-    Rwidget_add_child(contentBox, roleLabel);
 
     if (!outline.empty()) {
         int count = toolCount;
@@ -810,36 +1601,51 @@ void ChatPage::appendMessageBubble(const std::string &role,
     Rscroll_box_scroll_to_end(m_scrollBox);
 }
 
-void ChatPage::updateTitleLabel()
+void ChatPage::appendThinkingCard(const std::string &outline)
 {
-    if (m_titleLabel == R_INVALID_ID) {
-        return;
-    }
-    if (m_conversationTitle.empty()) {
-        Rlabel_set_text(m_titleLabel, Rtr("chat.title"));
-    }
-    else {
-        Rlabel_set_text(m_titleLabel, m_conversationTitle.c_str());
-    }
+    m_thinkingCard = Rwidget_create(R_WIDGET_BORDER);
+    Rborder_set_padding(m_thinkingCard, 14.0f, 10.0f, 14.0f, 10.0f);
+    Rborder_set_corner_radius(m_thinkingCard, kBubbleCornerRadius,
+                              kBubbleCornerRadius, kBubbleCornerRadius,
+                              kBubbleCornerRadius);
+    styleThemeCard(m_thinkingCard);
+    Rid thinkingBox = Rwidget_create(R_WIDGET_VBOX);
+    Rpanel_set_spacing(thinkingBox, 4.0f);
+    Rid thinkingLabel = Rlabel_create(Rtr("chat.thinking"));
+    styleMutedLabel(thinkingLabel);
+    Rwidget_add_child(thinkingBox, thinkingLabel);
+    m_thinkingOutlineLabel = Rlabel_create(outline.c_str());
+    Rlabel_set_text_size(m_thinkingOutlineLabel, 12.0f);
+    Rlabel_set_wrap(m_thinkingOutlineLabel, R_TRUE);
+    styleMutedLabel(m_thinkingOutlineLabel);
+    Rwidget_add_child(thinkingBox, m_thinkingOutlineLabel);
+    Rslot_set_halign(m_thinkingOutlineLabel, R_HALIGN_FILL);
+    Rwidget_add_child(m_thinkingCard, thinkingBox);
+    Rwidget_add_child(m_messagesBox, m_thinkingCard);
+    Rslot_set_halign(m_thinkingCard, R_HALIGN_FILL);
 }
 
-void ChatPage::requestConversationTitle(const core::LlmConfig &config,
+void ChatPage::requestConversationTitle(const std::string &tabId,
+                                        const core::LlmConfig &config,
                                         const std::string &userText,
                                         const std::string &assistantReply)
 {
-    if (m_titleRequested || userText.empty() || config.endpoint.empty() ||
-        config.model.empty())
+    auto *tab = findOpenTab(tabId);
+    if (!tab || tab->titleRequested || userText.empty() ||
+        config.endpoint.empty() || config.model.empty())
     {
         return;
     }
-    m_titleRequested = true;
-    const std::uint64_t conversationId = m_conversationId;
-    if (m_titleWorker.joinable()) {
-        m_titleWorker.request_stop();
-        m_titleWorker.join();
+    tab->titleRequested = true;
+    if (auto it = m_titleWorkers.find(tabId); it != m_titleWorkers.end()) {
+        if (it->second.joinable()) {
+            it->second.request_stop();
+            it->second.join();
+        }
+        m_titleWorkers.erase(it);
     }
-    m_titleWorker = std::jthread([this, config, userText, assistantReply,
-                                  conversationId](std::stop_token) {
+    m_titleWorkers[tabId] = std::jthread([this, tabId, config, userText,
+                                          assistantReply](std::stop_token) {
         core::CprHttpClient http;
         auto result =
             core::generateChatTitle(http, config, userText, assistantReply);
@@ -850,7 +1656,7 @@ void ChatPage::requestConversationTitle(const core::LlmConfig &config,
         }
         {
             std::lock_guard lock(m_replyMutex);
-            m_pendingTitle = PendingTitle{conversationId, std::move(*result)};
+            m_pendingTitles.push_back(PendingTitle{tabId, std::move(*result)});
         }
         Rwake_up();
     });
@@ -858,9 +1664,7 @@ void ChatPage::requestConversationTitle(const core::LlmConfig &config,
 
 void ChatPage::setBusy(bool busy)
 {
-    m_busy = busy;
     Rwidget_set_enabled(m_sendButton, busy ? R_FALSE : R_TRUE);
-    Rwidget_set_enabled(m_clearButton, busy ? R_FALSE : R_TRUE);
     if (m_sendIcon != R_INVALID_ID) {
         const Rid texture = (busy && m_busyTexture != R_INVALID_ID)
                                 ? m_busyTexture
@@ -934,6 +1738,13 @@ void ChatPage::styleChatInput()
         // composer pills match the calm input card style.
         Rwidget_set_color(combo, R_COLOR_ACCENT, 0.0f, 0.0f, 0.0f, 0.0f);
         Rwidget_set_color(combo, R_COLOR_ACCENT_TEXT, tr, tg, tb, ta * 0.6f);
+    }
+    for (Rid btn : {m_clearButton, m_historyButton}) {
+        if (btn != R_INVALID_ID) {
+            Rwidget_set_metric(btn, R_METRIC_PADDING_X, 8.0f);
+            Rwidget_set_metric(btn, R_METRIC_PADDING_Y, 8.0f);
+            Rwidget_set_metric(btn, R_METRIC_CORNER_RADIUS, 8.0f);
+        }
     }
     if (m_voiceButton != R_INVALID_ID) {
         Rwidget_set_metric(m_voiceButton, R_METRIC_CORNER_RADIUS, 18.0f);
@@ -1047,14 +1858,16 @@ int ChatPage::approveShellCommand(const std::string &command)
 
 void ChatPage::submitCurrentInput()
 {
-    if (m_busy) {
+    auto &tab = activeTab();
+    if (tab.busy) {
         return;
     }
+    const std::string tabId = tab.id;
 
     const char *raw = Rtext_editor_get_text(m_input);
     std::string text = raw ? raw : "";
-    std::string image = std::move(m_pendingImageBase64);
-    m_pendingImageBase64.clear();
+    std::string image = std::move(tab.pendingImageBase64);
+    tab.pendingImageBase64.clear();
     updateAttachmentBar();
     const auto firstNonSpace = text.find_first_not_of(" \t\r\n");
     if (firstNonSpace == std::string::npos) {
@@ -1069,21 +1882,34 @@ void ChatPage::submitCurrentInput()
     }
 
     Rtext_editor_set_text(m_input, "");
+    tab.draftText.clear();
+    if (tab.messages.empty()) {
+        clearChildren(m_messagesBox);
+    }
     appendMessageBubble("user", text);
-    core::ChatMessage userMessage{"user", text};
+    RuntimeMessage userMessage{"user", text, false, {}, 0, {}};
     if (!image.empty()) {
         userMessage.imagesBase64.push_back(std::move(image));
     }
-    m_history.push_back(std::move(userMessage));
+    tab.messages.push_back(std::move(userMessage));
+    tab.updatedAt = core::currentUnixSeconds();
+    saveSessions();
     updateContextIndicator();
 
     const auto config = loadLlmConfig();
     bool hasImages = false;
-    for (const auto &message : m_history) {
+    std::vector<core::ChatMessage> historyCopy;
+    for (const auto &message : tab.messages) {
+        if (message.isError ||
+            (message.role != "user" && message.role != "assistant"))
+        {
+            continue;
+        }
         if (!message.imagesBase64.empty()) {
             hasImages = true;
-            break;
         }
+        historyCopy.push_back(core::ChatMessage{message.role, message.content,
+                                                message.imagesBase64});
     }
     core::LlmConfig chatConfig = config;
     if (hasImages && chatConfig.systemPrompt.empty()) {
@@ -1096,45 +1922,30 @@ void ChatPage::submitCurrentInput()
     }
     const core::LlmConfig &requestConfig = chatConfig;
     if (config.endpoint.empty() || config.model.empty()) {
-        appendMessageBubble("system", Rtr("chat.error.no_config"), true);
+        const std::string err = Rtr("chat.error.no_config");
+        tab.messages.push_back(RuntimeMessage{"system", err, true, {}, 0, {}});
+        appendMessageBubble("system", err, true);
+        saveSessions();
         return;
     }
 
-    if (m_worker.joinable()) {
-        m_worker.join();
+    if (auto it = m_workers.find(tabId); it != m_workers.end()) {
+        if (it->second.joinable()) {
+            it->second.join();
+        }
+        m_workers.erase(it);
     }
 
     {
         std::lock_guard lock(m_replyMutex);
-        m_progressSteps.clear();
-        m_progressDirty = false;
+        m_liveProgress[tabId] = {};
     }
 
-    // Show thinking indicator + live tool-call outline
-    m_thinkingCard = Rwidget_create(R_WIDGET_BORDER);
-    Rborder_set_padding(m_thinkingCard, 14.0f, 10.0f, 14.0f, 10.0f);
-    Rborder_set_corner_radius(m_thinkingCard, kBubbleCornerRadius,
-                              kBubbleCornerRadius, kBubbleCornerRadius,
-                              kBubbleCornerRadius);
-    styleThemeCard(m_thinkingCard);
-    Rid thinkingBox = Rwidget_create(R_WIDGET_VBOX);
-    Rpanel_set_spacing(thinkingBox, 4.0f);
-    Rid thinkingLabel = Rlabel_create(Rtr("chat.thinking"));
-    styleMutedLabel(thinkingLabel);
-    Rwidget_add_child(thinkingBox, thinkingLabel);
-    m_thinkingOutlineLabel = Rlabel_create("");
-    Rlabel_set_text_size(m_thinkingOutlineLabel, 12.0f);
-    Rlabel_set_wrap(m_thinkingOutlineLabel, R_TRUE);
-    styleMutedLabel(m_thinkingOutlineLabel);
-    Rwidget_add_child(thinkingBox, m_thinkingOutlineLabel);
-    Rslot_set_halign(m_thinkingOutlineLabel, R_HALIGN_FILL);
-    Rwidget_add_child(m_thinkingCard, thinkingBox);
-    Rwidget_add_child(m_messagesBox, m_thinkingCard);
-    Rslot_set_halign(m_thinkingCard, R_HALIGN_FILL);
+    appendThinkingCard("");
     Rscroll_box_scroll_to_end(m_scrollBox);
 
+    tab.busy = true;
     setBusy(true);
-    auto historyCopy = m_history;
     core::ChatOptions chatOptions;
     if (m_configStore) {
         chatOptions = core::chatOptionsFromSettings(m_configStore->state());
@@ -1153,29 +1964,30 @@ void ChatPage::submitCurrentInput()
             return decision == 1;
         };
 
-    m_worker =
-        std::jthread([this, requestConfig, history = std::move(historyCopy),
-                      chatOptions = std::move(chatOptions)](std::stop_token) {
+    m_workers[tabId] = std::jthread(
+        [this, tabId, requestConfig, history = std::move(historyCopy),
+         chatOptions = std::move(chatOptions)](std::stop_token) {
             core::CprHttpClient http;
             auto result = core::chat(
                 http, requestConfig, history, m_api.get(),
-                [this](const core::ChatProgressEvent &ev) {
+                [this, tabId](const core::ChatProgressEvent &ev) {
                     std::lock_guard lock(m_replyMutex);
+                    auto &progress = m_liveProgress[tabId];
                     if (ev.kind == core::ChatProgressEvent::Kind::ToolCall) {
-                        ++m_progressToolCount;
+                        ++progress.toolCount;
                         std::string line = "• ⏳ " + ev.toolName;
                         if (!ev.detail.empty()) {
                             line += " (" + ev.detail + ")";
                         }
-                        m_progressSteps.push_back(std::move(line));
+                        progress.steps.push_back(std::move(line));
                     }
                     else {
                         const std::string pendingPrefix = "• ⏳ " + ev.toolName;
                         const std::string donePrefix =
                             std::string(ev.ok ? "• ✓ " : "• ✗ ") + ev.toolName;
                         bool updated = false;
-                        for (auto it = m_progressSteps.rbegin();
-                             it != m_progressSteps.rend(); ++it)
+                        for (auto it = progress.steps.rbegin();
+                             it != progress.steps.rend(); ++it)
                         {
                             if (it->rfind(pendingPrefix, 0) == 0) {
                                 *it = donePrefix +
@@ -1192,15 +2004,16 @@ void ChatPage::submitCurrentInput()
                             if (!ev.detail.empty()) {
                                 line += " → " + ev.detail;
                             }
-                            m_progressSteps.push_back(std::move(line));
+                            progress.steps.push_back(std::move(line));
                         }
                     }
-                    m_progressDirty = true;
+                    progress.dirty = true;
                     Rwake_up();
                 },
                 chatOptions);
 
             PendingReply reply;
+            reply.tabId = tabId;
             if (result) {
                 reply.ok = true;
                 reply.configUpdated = result->configUpdated;
@@ -1213,7 +2026,7 @@ void ChatPage::submitCurrentInput()
 
             {
                 std::lock_guard lock(m_replyMutex);
-                m_pendingReply = std::move(reply);
+                m_pendingReplies.push_back(std::move(reply));
             }
             Rwake_up();
         });
@@ -1221,110 +2034,170 @@ void ChatPage::submitCurrentInput()
 
 void ChatPage::pollPendingReplies()
 {
-    std::string liveOutline;
+    std::string activeLiveOutline;
     bool updateLiveOutline = false;
-    std::optional<PendingReply> reply;
-    std::optional<PendingTitle> pendingTitle;
-    std::string finalOutline;
-    int finalToolCount = 0;
+    std::vector<PendingReply> replies;
+    std::vector<PendingTitle> titles;
+    std::unordered_map<std::string, std::pair<std::string, int>> finalOutlines;
+
+    const std::string currentActiveId = activeTab().id;
     {
         std::lock_guard lock(m_replyMutex);
-        if (m_progressDirty) {
-            liveOutline = joinOutlineLines(m_progressSteps);
-            m_progressDirty = false;
+        if (const auto it = m_liveProgress.find(currentActiveId);
+            it != m_liveProgress.end() && it->second.dirty)
+        {
+            activeLiveOutline = joinOutlineLines(it->second.steps);
+            it->second.dirty = false;
             updateLiveOutline = true;
         }
-        if (m_pendingReply) {
-            reply = std::move(m_pendingReply);
-            m_pendingReply.reset();
-            finalOutline = joinOutlineLines(m_progressSteps);
-            finalToolCount = m_progressToolCount;
-            m_progressSteps.clear();
-            m_progressToolCount = 0;
-        }
-        if (m_pendingTitle) {
-            pendingTitle = std::move(m_pendingTitle);
-            m_pendingTitle.reset();
-        }
-    }
-
-    if (pendingTitle && pendingTitle->conversationId == m_conversationId &&
-        !pendingTitle->title.empty())
-    {
-        m_conversationTitle = std::move(pendingTitle->title);
-        updateTitleLabel();
-    }
-
-    if (updateLiveOutline && !reply && m_thinkingOutlineLabel != R_INVALID_ID) {
-        Rlabel_set_text(m_thinkingOutlineLabel, liveOutline.c_str());
-        Rscroll_box_scroll_to_end(m_scrollBox);
-    }
-
-    if (!reply) {
-        return;
-    }
-
-    if (m_thinkingCard != R_INVALID_ID) {
-        Rwidget_destroy(m_thinkingCard);
-        m_thinkingCard = R_INVALID_ID;
-        m_thinkingOutlineLabel = R_INVALID_ID;
-    }
-
-    if (reply->ok) {
-        m_history.push_back(core::ChatMessage{"assistant", reply->text});
-        updateContextIndicator();
-        appendMessageBubble("assistant", reply->text, false, finalOutline,
-                            finalToolCount);
-        if (reply->configUpdated) {
-            refreshModelStatus();
-            if (m_onConfigUpdated) {
-                m_onConfigUpdated();
-            }
-        }
-        if (!m_titleRequested) {
-            for (const auto &msg : m_history) {
-                if (msg.role == "user") {
-                    requestConversationTitle(loadLlmConfig(), msg.content,
-                                             reply->text);
-                    break;
+        if (!m_pendingReplies.empty()) {
+            replies.swap(m_pendingReplies);
+            for (const auto &reply : replies) {
+                if (auto it = m_liveProgress.find(reply.tabId);
+                    it != m_liveProgress.end())
+                {
+                    finalOutlines.emplace(
+                        reply.tabId,
+                        std::make_pair(joinOutlineLines(it->second.steps),
+                                       it->second.toolCount));
+                    m_liveProgress.erase(it);
                 }
             }
         }
-    }
-    else {
-        const char *err = reply->error.c_str();
-        appendMessageBubble("system", Rtr_format("chat.error.request", &err, 1),
-                            true, finalOutline, finalToolCount);
+        if (!m_pendingTitles.empty()) {
+            titles.swap(m_pendingTitles);
+        }
     }
 
-    setBusy(false);
-    Rwidget_focus(m_input);
-}
+    bool needSave = false;
+    bool needTabBarRebuild = false;
 
-void ChatPage::clearConversation()
-{
-    if (m_busy) {
-        return;
+    for (auto &title : titles) {
+        if (title.title.empty()) {
+            continue;
+        }
+        if (auto *tab = findOpenTab(title.tabId)) {
+            tab->title = title.title;
+            tab->titleRequested = true;
+            needTabBarRebuild = true;
+            needSave = true;
+        }
+        else if (auto *saved = findSavedSession(title.tabId)) {
+            saved->title = title.title;
+            needSave = true;
+        }
     }
-    ++m_conversationId;
-    m_titleRequested = false;
-    m_conversationTitle.clear();
+
+    if (updateLiveOutline && replies.empty() &&
+        m_thinkingOutlineLabel != R_INVALID_ID)
     {
-        std::lock_guard lock(m_replyMutex);
-        m_pendingTitle.reset();
+        Rlabel_set_text(m_thinkingOutlineLabel, activeLiveOutline.c_str());
+        Rscroll_box_scroll_to_end(m_scrollBox);
     }
-    updateTitleLabel();
-    m_pendingImageBase64.clear();
-    updateAttachmentBar();
-    m_history.clear();
-    updateContextIndicator();
-    if (m_thinkingCard != R_INVALID_ID) {
-        m_thinkingCard = R_INVALID_ID;
-        m_thinkingOutlineLabel = R_INVALID_ID;
+
+    bool activeReplyCompleted = false;
+    for (auto &reply : replies) {
+        std::string finalOutline;
+        int finalToolCount = 0;
+        if (const auto it = finalOutlines.find(reply.tabId);
+            it != finalOutlines.end())
+        {
+            finalOutline = it->second.first;
+            finalToolCount = it->second.second;
+        }
+
+        const bool isActive = (reply.tabId == activeTab().id);
+        if (isActive && m_thinkingCard != R_INVALID_ID) {
+            Rwidget_destroy(m_thinkingCard);
+            m_thinkingCard = R_INVALID_ID;
+            m_thinkingOutlineLabel = R_INVALID_ID;
+        }
+
+        auto *tab = findOpenTab(reply.tabId);
+        if (tab) {
+            tab->busy = false;
+            tab->updatedAt = core::currentUnixSeconds();
+            if (reply.ok) {
+                tab->messages.push_back(RuntimeMessage{"assistant",
+                                                       reply.text,
+                                                       false,
+                                                       finalOutline,
+                                                       finalToolCount,
+                                                       {}});
+                if (isActive) {
+                    updateContextIndicator();
+                    appendMessageBubble("assistant", reply.text, false,
+                                        finalOutline, finalToolCount);
+                }
+                if (reply.configUpdated) {
+                    refreshModelStatus();
+                    if (m_onConfigUpdated) {
+                        m_onConfigUpdated();
+                    }
+                }
+                if (!tab->titleRequested) {
+                    for (const auto &msg : tab->messages) {
+                        if (msg.role == "user") {
+                            requestConversationTitle(tab->id, loadLlmConfig(),
+                                                     msg.content, reply.text);
+                            break;
+                        }
+                    }
+                }
+            }
+            else {
+                const char *err = reply.error.c_str();
+                const std::string formatted =
+                    Rtr_format("chat.error.request", &err, 1);
+                tab->messages.push_back(RuntimeMessage{"system",
+                                                       formatted,
+                                                       true,
+                                                       finalOutline,
+                                                       finalToolCount,
+                                                       {}});
+                if (isActive) {
+                    appendMessageBubble("system", formatted, true, finalOutline,
+                                        finalToolCount);
+                }
+            }
+            if (isActive) {
+                activeReplyCompleted = true;
+            }
+            needSave = true;
+        }
+        else if (auto *saved = findSavedSession(reply.tabId)) {
+            saved->updatedAt = core::currentUnixSeconds();
+            if (reply.ok) {
+                saved->messages.push_back(
+                    core::ChatStoredMessage{"assistant", reply.text, false,
+                                            finalOutline, finalToolCount});
+            }
+            else {
+                const char *err = reply.error.c_str();
+                saved->messages.push_back(core::ChatStoredMessage{
+                    "system", Rtr_format("chat.error.request", &err, 1), true,
+                    finalOutline, finalToolCount});
+            }
+            needSave = true;
+        }
     }
-    while (Rwidget_get_child_count(m_messagesBox) > 0) {
-        Rwidget_destroy(Rwidget_get_child(m_messagesBox, 0));
+
+    if (needSave) {
+        saveSessions();
     }
-    showWelcomeHint();
+    if (needTabBarRebuild) {
+        rebuildTabBar();
+    }
+    if (activeReplyCompleted) {
+        setBusy(false);
+        if (m_input != R_INVALID_ID) {
+            Rwidget_focus(m_input);
+        }
+    }
+    if ((needSave || needTabBarRebuild) && m_historyPopup != R_INVALID_ID &&
+        Rpopup_is_open(m_historyPopup))
+    {
+        rebuildHistoryPopup();
+    }
 }
 } // namespace zenny::gui

@@ -1,10 +1,14 @@
 <VBox Spacing="8">
-  <Border Name="chatHeaderBorder" Padding="16,10,16,10" CornerRadius="8">
-    <HBox Spacing="12">
-      <Label Name="chatTitleLabel" Text="@chat.title" TextSize="18" Slot.VAlign="Center"/>
-      <Spacer Slot.Fill="1"/>
-      <Button Name="clearButton" Style="Flat" Tooltip="@chat.clear" OnClicked="chat.clear">
+  <Border Name="chatHeaderBorder" Padding="10,6,10,6" CornerRadius="8">
+    <HBox Spacing="6">
+      <ScrollBox Name="tabsScroll" Orientation="Horizontal" Slot.Fill="1">
+        <HBox Name="tabsBox" Spacing="4" Slot.VAlign="Center"/>
+      </ScrollBox>
+      <Button Name="clearButton" Style="Flat" Tooltip="@chat.clear" Width="32" Height="32" Slot.VAlign="Center" OnClicked="chat.clear">
         <Image Source="raven:add" Width="16" Height="16" TintText="true"/>
+      </Button>
+      <Button Name="historyButton" Style="Flat" Tooltip="@chat.history_tip" Width="32" Height="32" Slot.VAlign="Center" OnClicked="chat.history">
+        <Image Source="raven:clock" Width="16" Height="16" TintText="true"/>
       </Button>
     </HBox>
   </Border>

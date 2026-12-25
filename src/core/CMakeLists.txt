@@ -87,6 +87,7 @@ add_library(zenny_core STATIC
     http_request_parser.cpp
     service_runtime.cpp
     llm_service.cpp
+    chat_session_store.cpp
     ffmpeg_decode.cpp
     ffmpeg_hw.cpp
     video_pipeline.cpp

@@ -64,6 +64,12 @@ nav.settings.about,关于,About
 
 chat.title,智能助手,Smart Assistant
 chat.clear,新建对话,New Chat
+chat.tab_close,关闭标签页,Close Tab
+chat.history_title,对话历史,Chat History
+chat.history_tip,查看对话历史,Chat History
+chat.history_empty,暂无保存的对话历史,No saved conversations yet
+chat.history_delete,删除对话,Delete Conversation
+chat.history_messages,"{0} 条消息","{0} messages"
 chat.placeholder,"输入消息，Enter 发送","Type a message, Enter to send"
 chat.send,发送,Send
 chat.sending,发送中...,Sending...

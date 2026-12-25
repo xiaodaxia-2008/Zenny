@@ -1,13 +1,16 @@
 #pragma once
 
 #include "../core/application_api.h"
+#include "../core/chat_session_store.h"
 #include "../core/config_store.h"
 #include "../core/llm_service.h"
 #include "../core/service_runtime.h"
 
 #include <Raven.h>
 
+#include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -15,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace zenny::gui
@@ -45,8 +49,39 @@ public:
     void attachScreenshot(std::string base64Png);
 
 private:
+    struct RuntimeMessage
+    {
+        std::string role;
+        std::string content;
+        bool isError = false;
+        std::string outline;
+        int toolCount = 0;
+        std::vector<std::string> imagesBase64;
+    };
+
+    struct ChatTab
+    {
+        std::string id;
+        std::string title;
+        std::int64_t createdAt = 0;
+        std::int64_t updatedAt = 0;
+        bool titleRequested = false;
+        bool busy = false;
+        std::string draftText;
+        std::string pendingImageBase64;
+        std::vector<RuntimeMessage> messages;
+    };
+
+    struct TabLiveProgress
+    {
+        std::vector<std::string> steps;
+        int toolCount = 0;
+        bool dirty = false;
+    };
+
     struct PendingReply
     {
+        std::string tabId;
         bool ok = false;
         bool configUpdated = false;
         std::string text;
@@ -55,21 +90,64 @@ private:
 
     struct PendingTitle
     {
-        std::uint64_t conversationId = 0;
+        std::string tabId;
         std::string title;
     };
 
+    enum class DeferredActionKind
+    {
+        SwitchTab,
+        CloseTab,
+        OpenHistorySession,
+        DeleteHistorySession,
+    };
+
+    struct DeferredActionTask
+    {
+        ChatPage *page = nullptr;
+        std::shared_ptr<std::atomic_bool> alive;
+        DeferredActionKind kind = DeferredActionKind::SwitchTab;
+        std::string sessionId;
+    };
+
+    struct ButtonActionPayload
+    {
+        ChatPage *page = nullptr;
+        DeferredActionKind kind = DeferredActionKind::SwitchTab;
+        std::string sessionId;
+    };
+
+    static void deferredActionEntry(void *data);
+    static void buttonActionCallback(Rid button, void *userData);
+
     void buildUi();
+    void loadSessionsOnStartup();
+    void saveSessions();
+    void syncTabToSavedSessions(const ChatTab &tab);
+    ChatTab &activeTab();
+    const ChatTab &activeTab() const;
+    ChatTab *findOpenTab(const std::string &id);
+    core::ChatSessionRecord *findSavedSession(const std::string &id);
+    void createNewTab();
+    void switchToTab(const std::string &id);
+    void closeTab(const std::string &id);
+    void openOrFocusSession(const std::string &id);
+    void deleteSavedSession(const std::string &id);
+    void rebuildTabBar();
+    void renderActiveTabMessages();
+    void showHistoryPopup();
+    void rebuildHistoryPopup();
+    void styleHistoryPopup();
     void showWelcomeHint();
     core::LlmConfig loadLlmConfig() const;
     void submitCurrentInput();
     void removeAttachment();
     void updateAttachmentBar();
-    void clearConversation();
     void appendMessageBubble(const std::string &role, const std::string &text,
                              bool isError = false,
                              const std::string &outline = {},
                              int toolCount = 0);
+    void appendThinkingCard(const std::string &outline);
     void setBusy(bool busy);
     int chatInputEvent(const REvent *event);
     void styleChatInput();
@@ -127,24 +205,31 @@ private:
     void onModelChanged(int index);
     void onReasoningEffortChanged(int index);
     void applyModelSelection(const std::string &model);
-    void updateTitleLabel();
-    void requestConversationTitle(const core::LlmConfig &config,
+    void requestConversationTitle(const std::string &tabId,
+                                  const core::LlmConfig &config,
                                   const std::string &userText,
                                   const std::string &assistantReply);
 
     std::shared_ptr<core::ConfigStore> m_configStore;
     std::filesystem::path m_historyPath;
+    std::filesystem::path m_sessionsPath;
     std::function<void()> m_onConfigUpdated;
     std::unique_ptr<core::ApplicationApi> m_api;
     std::shared_ptr<core::ServiceChatVoiceContext> m_voiceContext;
+    std::shared_ptr<std::atomic_bool> m_alive;
 
     Rid m_window = R_INVALID_ID;
     Rid m_root = R_INVALID_ID;
     Rid m_headerBorder = R_INVALID_ID;
-    Rid m_titleLabel = R_INVALID_ID;
+    Rid m_tabsScroll = R_INVALID_ID;
+    Rid m_tabsBox = R_INVALID_ID;
     Rid m_contentBorder = R_INVALID_ID;
     Rid m_inputBorder = R_INVALID_ID;
     Rid m_clearButton = R_INVALID_ID;
+    Rid m_historyButton = R_INVALID_ID;
+    Rid m_historyPopup = R_INVALID_ID;
+    Rid m_historyPopupTitle = R_INVALID_ID;
+    Rid m_historyPopupList = R_INVALID_ID;
     Rid m_scrollBox = R_INVALID_ID;
     Rid m_messagesBox = R_INVALID_ID;
     Rid m_thinkingCard = R_INVALID_ID;
@@ -166,23 +251,21 @@ private:
     Rid m_attachmentLabel = R_INVALID_ID;
     Rid m_attachmentRemoveBtn = R_INVALID_ID;
 
-    std::string m_pendingImageBase64;
-    std::string m_conversationTitle;
-    std::uint64_t m_conversationId = 0;
-    bool m_titleRequested = false;
-    std::vector<core::ChatMessage> m_history;
-    bool m_busy = false;
+    std::vector<core::ChatSessionRecord> m_savedSessions;
+    std::vector<ChatTab> m_tabs;
+    std::size_t m_activeTabIndex = 0;
+    std::vector<std::unique_ptr<ButtonActionPayload>> m_tabActionPayloads;
+    std::vector<std::unique_ptr<ButtonActionPayload>> m_historyActionPayloads;
+
     bool m_voiceRecording = false;
     bool m_voiceBusy = false;
     std::thread m_voiceWorker;
 
     std::mutex m_replyMutex;
-    std::vector<std::string> m_progressSteps;
-    int m_progressToolCount = 0;
-    bool m_progressDirty = false;
-    std::optional<PendingReply> m_pendingReply;
-    std::optional<PendingTitle> m_pendingTitle;
-    std::jthread m_worker;
-    std::jthread m_titleWorker;
+    std::unordered_map<std::string, TabLiveProgress> m_liveProgress;
+    std::vector<PendingReply> m_pendingReplies;
+    std::vector<PendingTitle> m_pendingTitles;
+    std::unordered_map<std::string, std::jthread> m_workers;
+    std::unordered_map<std::string, std::jthread> m_titleWorkers;
 };
 } // namespace zenny::gui

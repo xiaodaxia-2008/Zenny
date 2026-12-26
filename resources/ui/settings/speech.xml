@@ -7,52 +7,84 @@
   </Widget>
 
   <Border Name="speechCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="1">
-    <VBox Spacing="10" Slot.Fill="1">
-      <Label Text="@settings.speech.section" TextSize="15"/>
+    <VBox Spacing="12" Slot.Fill="1">
+      <HBox Spacing="8">
+        <Label Text="@settings.speech.section" TextSize="15" Slot.Fill="1" Slot.VAlign="Center"/>
+      </HBox>
+      <Border Name="speechTabBar" Padding="3,3,3,3" CornerRadius="14" Slot.HAlign="Left">
+        <HBox Spacing="2">
+          <Button Name="speechTabAsrBtn" Text="@settings.speech.tab_asr" Style="Flat" OnClicked="settings.speech_tab_asr"/>
+          <Button Name="speechTabTtsBtn" Text="@settings.speech.tab_tts" Style="Flat" OnClicked="settings.speech_tab_tts"/>
+          <Button Name="speechTabWakeBtn" Text="@settings.speech.tab_wake" Style="Flat" OnClicked="settings.speech_tab_wake"/>
+        </HBox>
+      </Border>
       <Separator/>
-      <SettingRow Label="@settings.speech.asr_model">
-        <ComboBox Name="asrCombo" Slot.Fill="1"/>
-      </SettingRow>
-      <HBox Name="asrInstallRow" Spacing="12">
-        <Label Text="" Width="165"/>
-        <Label Name="asrInstallStatus" Text="" TextSize="12" Slot.VAlign="Center"/>
-        <Spacer Slot.Fill="1"/>
-        <Button Name="downloadAsrBtn" Style="Flat" Tooltip="@settings.speech.download" OnClicked="settings.download_asr">
-          <Image Source="raven:download" Width="16" Height="16" TintText="true"/>
-        </Button>
-      </HBox>
-      <HBox Name="asrEndpointRow" Spacing="12">
-        <Label Text="@settings.speech.asr_endpoint" Width="165" Slot.VAlign="Center"/>
-        <TextInput Name="asrEndpointInput" Slot.Fill="1" Placeholder="https://generativelanguage.googleapis.com/v1beta/interactions"/>
-      </HBox>
-      <HBox Name="asrApiKeyRow" Spacing="12">
-        <Label Text="@settings.speech.asr_api_key" Width="165" Slot.VAlign="Center"/>
-        <TextInput Name="asrApiKeyInput" Password="true" Slot.Fill="1"/>
-      </HBox>
-      <HBox Name="asrModelRow" Spacing="12">
-        <Label Text="@settings.speech.asr_model_online" Width="165" Slot.VAlign="Center"/>
-        <HBox Spacing="8" Slot.Fill="1">
-          <ComboBox Name="asrModelCombo" Editable="true" Slot.Fill="1"/>
-          <Button Name="fetchAsrModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_asr_models"/>
-        </HBox>
-      </HBox>
-      <Label Text="@settings.speech.hotwords" TextSize="13"/>
-      <TextEditor Name="hotwordsEditor" Wrap="true" MinHeight="100" Slot.Fill="1" Placeholder="@settings.speech.hotwords_ph"/>
-      <SettingRow Label="@settings.speech.tts_provider">
-        <ComboBox Name="ttsProviderCombo" Slot.Fill="1"/>
-      </SettingRow>
-      <SettingRow Label="@settings.speech.tts_voice">
-        <ComboBox Name="ttsEdgeVoiceCombo" Editable="true" Slot.Fill="1"/>
-      </SettingRow>
-      <SettingRow Label="@settings.speech.melo_model">
-        <HBox Spacing="12" Slot.Fill="1">
-          <Label Name="ttsMeloStatus" Text="" TextSize="12" Slot.VAlign="Center"/>
-          <Spacer Slot.Fill="1"/>
-          <Button Name="downloadMeloBtn" Style="Flat" Tooltip="@settings.speech.download" OnClicked="settings.download_melo">
-            <Image Source="raven:download" Width="16" Height="16" TintText="true"/>
-          </Button>
-        </HBox>
-      </SettingRow>
+      <Switcher Name="speechSwitcher" Slot.Fill="1">
+        <VBox Spacing="10">
+          <SettingRow Label="@settings.speech.asr_model">
+            <ComboBox Name="asrCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <HBox Name="asrInstallRow" Spacing="12">
+            <Label Text="" Width="165"/>
+            <Label Name="asrInstallStatus" Text="" TextSize="12" Slot.VAlign="Center"/>
+            <Spacer Slot.Fill="1"/>
+            <Button Name="downloadAsrBtn" Style="Flat" Tooltip="@settings.speech.download" OnClicked="settings.download_asr">
+              <Image Source="raven:download" Width="16" Height="16" TintText="true"/>
+            </Button>
+          </HBox>
+          <HBox Name="asrEndpointRow" Spacing="12">
+            <Label Text="@settings.speech.asr_endpoint" Width="165" Slot.VAlign="Center"/>
+            <TextInput Name="asrEndpointInput" Slot.Fill="1" Placeholder="https://generativelanguage.googleapis.com/v1beta/interactions"/>
+          </HBox>
+          <HBox Name="asrApiKeyRow" Spacing="12">
+            <Label Text="@settings.speech.asr_api_key" Width="165" Slot.VAlign="Center"/>
+            <TextInput Name="asrApiKeyInput" Password="true" Slot.Fill="1"/>
+          </HBox>
+          <HBox Name="asrModelRow" Spacing="12">
+            <Label Text="@settings.speech.asr_model_online" Width="165" Slot.VAlign="Center"/>
+            <HBox Spacing="8" Slot.Fill="1">
+              <ComboBox Name="asrModelCombo" Editable="true" Slot.Fill="1"/>
+              <Button Name="fetchAsrModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_asr_models"/>
+            </HBox>
+          </HBox>
+        </VBox>
+
+        <VBox Spacing="10">
+          <SettingRow Label="@settings.speech.tts_provider">
+            <ComboBox Name="ttsProviderCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.speech.tts_voice">
+            <ComboBox Name="ttsEdgeVoiceCombo" Editable="true" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.speech.melo_model">
+            <HBox Spacing="12" Slot.Fill="1">
+              <Label Name="ttsMeloStatus" Text="" TextSize="12" Slot.VAlign="Center"/>
+              <Spacer Slot.Fill="1"/>
+              <Button Name="downloadMeloBtn" Style="Flat" Tooltip="@settings.speech.download" OnClicked="settings.download_melo">
+                <Image Source="raven:download" Width="16" Height="16" TintText="true"/>
+              </Button>
+            </HBox>
+          </SettingRow>
+        </VBox>
+
+        <VBox Spacing="10">
+          <CheckBox Name="wakeWordEnabledCheck" Text="@settings.keywords.wake_enable" Style="Switch"/>
+          <SettingRow Label="@settings.keywords.wake_lang">
+            <ComboBox Name="wakeLangCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.keywords.wake_word">
+            <TextInput Name="wakeWordInput" Placeholder="开始录音" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.keywords.wake_model">
+            <HBox Spacing="8" Slot.Fill="1">
+              <Label Name="wakeModelStatus" Text="" Slot.Fill="1"/>
+              <Button Name="downloadWakeModelBtn" Style="Flat" Tooltip="@settings.speech.download" OnClicked="settings.download_wake">
+                <Image Source="raven:download" Width="16" Height="16" TintText="true"/>
+              </Button>
+            </HBox>
+          </SettingRow>
+        </VBox>
+      </Switcher>
     </VBox>
   </Border>
 </VBox>

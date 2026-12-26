@@ -1,0 +1,108 @@
+<VBox Spacing="8" Slot.Padding="0,0,0,0">
+  <Widget Name="SettingRow" Label="">
+    <HBox Spacing="12">
+      <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
+      <Children/>
+    </HBox>
+  </Widget>
+
+  <Border Name="desktopCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="1">
+    <VBox Spacing="12" Slot.Fill="1">
+      <HBox Spacing="8">
+        <Label Text="@settings.desktop.section" TextSize="15" Slot.Fill="1" Slot.VAlign="Center"/>
+        <Button Name="resetHotkeysBtn" Text="@settings.mode.hotkeys_reset_button" Style="Flat" Slot.VAlign="Center" OnClicked="settings.reset_hotkeys"/>
+      </HBox>
+      <Border Name="desktopTabBar" Padding="3,3,3,3" CornerRadius="14" Slot.HAlign="Left">
+        <HBox Spacing="2">
+          <Button Name="desktopTabHotkeysBtn" Text="@settings.desktop.tab_hotkeys" Style="Flat" OnClicked="settings.desktop_tab_hotkeys"/>
+          <Button Name="desktopTabInputBtn" Text="@settings.desktop.tab_input" Style="Flat" OnClicked="settings.desktop_tab_input"/>
+          <Button Name="desktopTabPostBtn" Text="@settings.desktop.tab_post" Style="Flat" OnClicked="settings.desktop_tab_post"/>
+        </HBox>
+      </Border>
+      <Separator/>
+      <Switcher Name="desktopSwitcher" Slot.Fill="1">
+        <VBox Spacing="10">
+          <SettingRow Label="@settings.mode.work">
+            <ComboBox Name="modeCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.mode.trigger_hotkey">
+            <HBox Spacing="8" Slot.Fill="1">
+              <TextInput Name="triggerHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.trigger_ph" Slot.Fill="1"/>
+              <Button Name="recordTriggerBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_trigger"/>
+            </HBox>
+          </SettingRow>
+          <SettingRow Label="@settings.mode.revision_hotkey">
+            <HBox Spacing="8" Slot.Fill="1">
+              <TextInput Name="revisionHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.revision_ph" Slot.Fill="1"/>
+              <Button Name="recordRevisionBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_revision"/>
+            </HBox>
+          </SettingRow>
+          <SettingRow Label="@settings.mode.screenshot_hotkey">
+            <HBox Spacing="8" Slot.Fill="1">
+              <TextInput Name="screenshotHotkeyInput" ReadOnly="true" Placeholder="@settings.mode.screenshot_ph" Slot.Fill="1"/>
+              <Button Name="recordScreenshotBtn" Text="@settings.mode.record" Style="Flat" OnClicked="settings.record_screenshot"/>
+            </HBox>
+          </SettingRow>
+        </VBox>
+
+        <VBox Spacing="10">
+          <HBox Spacing="12">
+            <Label Text="@settings.overlay.opacity" Width="165" Slot.VAlign="Center"/>
+            <Slider Name="opacitySlider" Min="0.2" Max="1.0" Step="0.05" Slot.Fill="1"/>
+            <Label Name="opacityValueLabel" Text="80%" Width="48" Slot.VAlign="Center"/>
+          </HBox>
+          <SettingRow Label="@settings.overlay.paste_delay">
+            <TextInput Name="pasteDelayInput" Placeholder="200 (0-5000)" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.capture.screenshot_format">
+            <ComboBox Name="screenshotFormatCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <CheckBox Name="useClipboardCheck" Text="@settings.overlay.use_clipboard" Style="Switch"/>
+          <CheckBox Name="copyClipboardCheck" Text="@settings.overlay.copy_clipboard" Style="Switch"/>
+          <CheckBox Name="restoreClipboardCheck" Text="@settings.overlay.restore_clipboard" Style="Switch"/>
+          <CheckBox Name="preferAccessibilityCheck" Text="@settings.overlay.prefer_accessibility" Style="Switch"/>
+          <CheckBox Name="ocrEnglishOnlyCheck" Text="@settings.overlay.ocr_english_only" Style="Switch"/>
+          <Label Name="captureHintLabel" Text="@settings.capture.hint" TextSize="11" Wrap="true"/>
+        </VBox>
+
+        <VBox Spacing="8" Slot.Fill="1">
+          <CheckBox Name="keywordsEnabledCheck" Text="@settings.keywords.enable" Style="Switch"/>
+          <HBox Spacing="12">
+            <Label Text="@settings.keywords.asr" Width="110" Slot.VAlign="Center"/>
+            <TextInput Name="stopAsrKeywordInput" Placeholder="结束录音" Slot.Fill="1"/>
+            <Label Text="@settings.keywords.llm" Width="110" Slot.VAlign="Center"/>
+            <TextInput Name="stopLlmKeywordInput" Placeholder="结束录音并整理" Slot.Fill="1"/>
+          </HBox>
+          <HBox Spacing="12">
+            <Label Text="@settings.keywords.ocr_llm" Width="110" Slot.VAlign="Center"/>
+            <TextInput Name="stopOcrLlmKeywordInput" Placeholder="结束录音并修复" Slot.Fill="1"/>
+            <Label Text="@settings.keywords.send" Width="110" Slot.VAlign="Center"/>
+            <TextInput Name="sendKeywordInput" Placeholder="发送出去" Slot.Fill="1"/>
+          </HBox>
+          <Separator/>
+          <HBox Spacing="8">
+            <Border Name="promptTabBar" Padding="3,3,3,3" CornerRadius="14">
+              <HBox Spacing="2">
+                <Button Name="promptTabSystemBtn" Text="@settings.llm.system_prompt" Style="Flat" OnClicked="settings.prompt_tab_system"/>
+                <Button Name="promptTabUserBtn" Text="@settings.llm.user_prompt" Style="Flat" OnClicked="settings.prompt_tab_user"/>
+                <Button Name="promptTabHotwordsBtn" Text="@settings.desktop.tab_hotwords" Style="Flat" OnClicked="settings.prompt_tab_hotwords"/>
+                <Button Name="promptTabRegexBtn" Text="@settings.desktop.tab_regex" Style="Flat" OnClicked="settings.prompt_tab_regex"/>
+              </HBox>
+            </Border>
+            <Spacer Slot.Fill="1"/>
+            <Button Name="promptResetBtn" Text="@settings.llm.prompt_reset" Style="Flat" Slot.VAlign="Center" OnClicked="settings.reset_llm_prompts"/>
+          </HBox>
+          <Switcher Name="promptSwitcher" Slot.Fill="1" MinHeight="120">
+            <TextEditor Name="llmSystemPromptEditor" Wrap="true" MinHeight="100"/>
+            <TextEditor Name="llmUserPromptEditor" Wrap="true" MinHeight="100"/>
+            <TextEditor Name="hotwordsEditor" Wrap="true" MinHeight="100" Placeholder="@settings.speech.hotwords_ph"/>
+            <VBox Spacing="6" Slot.Fill="1">
+              <Label Name="regexHintLabel" Text="@settings.regex.hint" TextSize="11" Wrap="true"/>
+              <TextEditor Name="regexEditor" Wrap="true" MinHeight="90" Slot.Fill="1" Placeholder="[Cc]\s*加\s*加 => C++"/>
+            </VBox>
+          </Switcher>
+        </VBox>
+      </Switcher>
+    </VBox>
+  </Border>
+</VBox>

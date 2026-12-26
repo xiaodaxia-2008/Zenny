@@ -152,11 +152,12 @@ struct NavState
     Rid chatButton = R_INVALID_ID;
     Rid historyButton = R_INVALID_ID;
     Rid logButton = R_INVALID_ID;
+    Rid aboutButton = R_INVALID_ID;
     Rid toolsButton = R_INVALID_ID;
     Rid settingsButton = R_INVALID_ID;
     Rid settingsArrow = R_INVALID_ID;
     Rid settingsSubNav = R_INVALID_ID;
-    std::array<Rid, 8> settingsSubButtons{};
+    std::array<Rid, 5> settingsSubButtons{};
     int currentPage = 0;
     int activeSettingsCategory = 0;
     bool settingsExpanded = false;
@@ -199,8 +200,14 @@ struct NavState
                           index == 2 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
         Rbutton_set_style(toolsButton,
                           index == 4 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
-        Rbutton_set_style(settingsButton,
-                          index == 3 ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
+        const bool isAbout = (index == 3 && activeSettingsCategory == 5);
+        Rbutton_set_style(settingsButton, (index == 3 && !isAbout)
+                                              ? R_BUTTON_PRIMARY
+                                              : R_BUTTON_FLAT);
+        if (aboutButton != R_INVALID_ID) {
+            Rbutton_set_style(aboutButton,
+                              isAbout ? R_BUTTON_PRIMARY : R_BUTTON_FLAT);
+        }
         if (index == 1 && historyPage) {
             historyPage->reload();
         }
@@ -216,7 +223,10 @@ struct NavState
 
     void toggleOrOpenSettings()
     {
-        if (currentPage != 3) {
+        if (currentPage != 3 || activeSettingsCategory == 5) {
+            if (activeSettingsCategory == 5) {
+                activeSettingsCategory = 0;
+            }
             settingsExpanded = true;
             selectPage(3);
         }
@@ -229,13 +239,21 @@ struct NavState
     void selectSettingsCategory(int categoryIndex)
     {
         activeSettingsCategory = categoryIndex;
-        settingsExpanded = true;
+        settingsExpanded = (categoryIndex < 5);
         if (currentPage != 3) {
             selectPage(3);
         }
         else {
             if (settingsPage) {
                 settingsPage->selectCategory(categoryIndex);
+            }
+            Rbutton_set_style(settingsButton, categoryIndex < 5
+                                                  ? R_BUTTON_PRIMARY
+                                                  : R_BUTTON_FLAT);
+            if (aboutButton != R_INVALID_ID) {
+                Rbutton_set_style(aboutButton, categoryIndex == 5
+                                                   ? R_BUTTON_PRIMARY
+                                                   : R_BUTTON_FLAT);
             }
             updateSubNavUi();
         }
@@ -374,19 +392,17 @@ int main()
     nav.chatButton = Rwidget_find(window, "navChat");
     nav.historyButton = Rwidget_find(window, "navHistory");
     nav.logButton = Rwidget_find(window, "navLog");
+    nav.aboutButton = Rwidget_find(window, "navAbout");
     nav.toolsButton = Rwidget_find(window, "navTools");
     nav.settingsButton = Rwidget_find(window, "navSettings");
     nav.settingsArrow = Rwidget_find(window, "navSettingsArrow");
     nav.settingsSubNav = Rwidget_find(window, "settingsSubNav");
     nav.settingsSubButtons = {
-        Rwidget_find(window, "navSettingsGeneral"),
-        Rwidget_find(window, "navSettingsCapture"),
-        Rwidget_find(window, "navSettingsHotkeys"),
-        Rwidget_find(window, "navSettingsKeywords"),
-        Rwidget_find(window, "navSettingsSpeech"),
         Rwidget_find(window, "navSettingsAi"),
-        Rwidget_find(window, "navSettingsRegex"),
-        Rwidget_find(window, "navSettingsAbout"),
+        Rwidget_find(window, "navSettingsMcp"),
+        Rwidget_find(window, "navSettingsSpeech"),
+        Rwidget_find(window, "navSettingsDesktop"),
+        Rwidget_find(window, "navSettingsGeneral"),
     };
     nav.switcher = Rwidget_find(window, "mainSwitcher");
 
@@ -567,11 +583,16 @@ int main()
         },
         &nav);
     Raction_bind(
+        "nav.about",
+        [](Rid, const char *, void *userData) {
+            static_cast<NavState *>(userData)->selectSettingsCategory(5);
+        },
+        &nav);
+    Raction_bind(
         "app.quit", [](Rid, const char *, void *) { Rquit(0); }, nullptr);
-    static constexpr std::array<const char *, 8> kSettingsNavActions = {
-        "nav.settings.general",  "nav.settings.capture", "nav.settings.hotkeys",
-        "nav.settings.keywords", "nav.settings.speech",  "nav.settings.llm",
-        "nav.settings.regex",    "nav.settings.about",
+    static constexpr std::array<const char *, 5> kSettingsNavActions = {
+        "nav.settings.llm",     "nav.settings.mcp",     "nav.settings.speech",
+        "nav.settings.desktop", "nav.settings.general",
     };
     for (int i = 0; i < static_cast<int>(kSettingsNavActions.size()); ++i) {
         Raction_bind(

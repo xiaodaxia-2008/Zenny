@@ -267,7 +267,14 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.reset_llm_prompts");
     Raction_unbind("settings.prompt_tab_system");
     Raction_unbind("settings.prompt_tab_user");
-    Raction_unbind("settings.prompt_tab_mcp");
+    Raction_unbind("settings.prompt_tab_hotwords");
+    Raction_unbind("settings.prompt_tab_regex");
+    Raction_unbind("settings.speech_tab_asr");
+    Raction_unbind("settings.speech_tab_tts");
+    Raction_unbind("settings.speech_tab_wake");
+    Raction_unbind("settings.desktop_tab_hotkeys");
+    Raction_unbind("settings.desktop_tab_input");
+    Raction_unbind("settings.desktop_tab_post");
     Raction_unbind("settings.reset_hotkeys");
     Raction_unbind("settings.add_mcp_server");
     Raction_unbind("settings.reset_ui_scale");
@@ -285,11 +292,10 @@ void SettingsPage::buildUi()
     m_mutedLabels.push_back(m_statusLabel);
     m_switcher = Rwidget_find(m_root, "settingsSwitcher");
     if (m_switcher != R_INVALID_ID) {
-        static constexpr std::array<const char *, 8> kSubPages = {
-            "ui/settings/general.xml", "ui/settings/capture.xml",
-            "ui/settings/hotkeys.xml", "ui/settings/keywords.xml",
-            "ui/settings/speech.xml",  "ui/settings/llm.xml",
-            "ui/settings/regex.xml",   "ui/settings/about.xml",
+        static constexpr std::array<const char *, 6> kSubPages = {
+            "ui/settings/llm.xml",     "ui/settings/mcp.xml",
+            "ui/settings/speech.xml",  "ui/settings/desktop_input.xml",
+            "ui/settings/general.xml", "ui/settings/about.xml",
         };
         for (const char *subPath : kSubPages) {
             Rid page = loadXmlWidget(subPath);
@@ -301,13 +307,22 @@ void SettingsPage::buildUi()
     }
 
     for (const char *cardName :
-         {"settingsHeaderBorder", "themeCard", "modeCard", "captureCard",
-          "keywordsCard", "regexCard", "llmCard", "speechCard", "overlayCard",
-          "aboutCard"})
+         {"settingsHeaderBorder", "llmCard", "mcpCard", "speechCard",
+          "desktopCard", "themeCard", "behaviorCard", "aboutCard"})
     {
         if (Rid card = Rwidget_find(m_root, cardName); card != R_INVALID_ID) {
             m_sectionCards.push_back(card);
         }
+    }
+    if (Rid captureHint = Rwidget_find(m_root, "captureHintLabel");
+        captureHint != R_INVALID_ID)
+    {
+        m_mutedLabels.push_back(captureHint);
+    }
+    if (Rid regexHint = Rwidget_find(m_root, "regexHintLabel");
+        regexHint != R_INVALID_ID)
+    {
+        m_mutedLabels.push_back(regexHint);
     }
     selectCategory(0);
 
@@ -378,11 +393,27 @@ void SettingsPage::buildUi()
     m_promptTabBar = Rwidget_find(m_root, "promptTabBar");
     m_promptTabSystemBtn = Rwidget_find(m_root, "promptTabSystemBtn");
     m_promptTabUserBtn = Rwidget_find(m_root, "promptTabUserBtn");
-    m_promptTabMcpBtn = Rwidget_find(m_root, "promptTabMcpBtn");
+    m_promptTabHotwordsBtn = Rwidget_find(m_root, "promptTabHotwordsBtn");
+    m_promptTabRegexBtn = Rwidget_find(m_root, "promptTabRegexBtn");
     m_promptResetBtn = Rwidget_find(m_root, "promptResetBtn");
     m_addMcpServerBtn = Rwidget_find(m_root, "addMcpServerBtn");
     m_promptSwitcher = Rwidget_find(m_root, "promptSwitcher");
     selectPromptTab(0);
+
+    m_speechTabBar = Rwidget_find(m_root, "speechTabBar");
+    m_speechTabAsrBtn = Rwidget_find(m_root, "speechTabAsrBtn");
+    m_speechTabTtsBtn = Rwidget_find(m_root, "speechTabTtsBtn");
+    m_speechTabWakeBtn = Rwidget_find(m_root, "speechTabWakeBtn");
+    m_speechSwitcher = Rwidget_find(m_root, "speechSwitcher");
+    selectSpeechTab(0);
+
+    m_desktopTabBar = Rwidget_find(m_root, "desktopTabBar");
+    m_desktopTabHotkeysBtn = Rwidget_find(m_root, "desktopTabHotkeysBtn");
+    m_desktopTabInputBtn = Rwidget_find(m_root, "desktopTabInputBtn");
+    m_desktopTabPostBtn = Rwidget_find(m_root, "desktopTabPostBtn");
+    m_desktopSwitcher = Rwidget_find(m_root, "desktopSwitcher");
+    m_resetHotkeysBtn = Rwidget_find(m_root, "resetHotkeysBtn");
+    selectDesktopTab(0);
     m_llmHistoryRoundsInput = Rwidget_find(m_root, "llmHistoryRoundsInput");
     m_assistantMaxIterationsInput =
         Rwidget_find(m_root, "assistantMaxIterationsInput");
@@ -538,9 +569,51 @@ void SettingsPage::buildUi()
         },
         this);
     Raction_bind(
-        "settings.prompt_tab_mcp",
+        "settings.prompt_tab_hotwords",
         [](Rid, const char *, void *userData) {
             static_cast<SettingsPage *>(userData)->selectPromptTab(2);
+        },
+        this);
+    Raction_bind(
+        "settings.prompt_tab_regex",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectPromptTab(3);
+        },
+        this);
+    Raction_bind(
+        "settings.speech_tab_asr",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectSpeechTab(0);
+        },
+        this);
+    Raction_bind(
+        "settings.speech_tab_tts",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectSpeechTab(1);
+        },
+        this);
+    Raction_bind(
+        "settings.speech_tab_wake",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectSpeechTab(2);
+        },
+        this);
+    Raction_bind(
+        "settings.desktop_tab_hotkeys",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectDesktopTab(0);
+        },
+        this);
+    Raction_bind(
+        "settings.desktop_tab_input",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectDesktopTab(1);
+        },
+        this);
+    Raction_bind(
+        "settings.desktop_tab_post",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectDesktopTab(2);
         },
         this);
     Raction_bind(
@@ -939,44 +1012,66 @@ void SettingsPage::onProviderSelected(int index)
 
 void SettingsPage::selectPromptTab(int index)
 {
-    m_promptTabIndex = std::clamp(index, 0, 2);
+    m_promptTabIndex = std::clamp(index, 0, 3);
     if (m_promptSwitcher != R_INVALID_ID) {
         Rswitcher_set_index(m_promptSwitcher, m_promptTabIndex);
     }
-    const bool isMcp = (m_promptTabIndex == 2);
+    const bool isPrompt = (m_promptTabIndex == 0 || m_promptTabIndex == 1);
     if (m_promptResetBtn != R_INVALID_ID) {
         Rwidget_set_visibility(m_promptResetBtn,
-                               isMcp ? R_COLLAPSED : R_VISIBLE);
-    }
-    if (m_addMcpServerBtn != R_INVALID_ID) {
-        Rwidget_set_visibility(m_addMcpServerBtn,
-                               isMcp ? R_VISIBLE : R_COLLAPSED);
+                               isPrompt ? R_VISIBLE : R_COLLAPSED);
     }
     stylePromptTabs();
 }
 
-void SettingsPage::stylePromptTabs()
+void SettingsPage::selectSpeechTab(int index)
 {
-    if (m_promptTabBar != R_INVALID_ID) {
+    m_speechTabIndex = std::clamp(index, 0, 2);
+    if (m_speechSwitcher != R_INVALID_ID) {
+        Rswitcher_set_index(m_speechSwitcher, m_speechTabIndex);
+    }
+    styleSpeechTabs();
+}
+
+void SettingsPage::selectDesktopTab(int index)
+{
+    m_desktopTabIndex = std::clamp(index, 0, 2);
+    if (m_desktopSwitcher != R_INVALID_ID) {
+        Rswitcher_set_index(m_desktopSwitcher, m_desktopTabIndex);
+    }
+    if (m_resetHotkeysBtn != R_INVALID_ID) {
+        Rwidget_set_visibility(m_resetHotkeysBtn, m_desktopTabIndex == 0
+                                                      ? R_VISIBLE
+                                                      : R_COLLAPSED);
+    }
+    styleDesktopTabs();
+}
+
+void SettingsPage::styleSegmentedTabBar(Rid bar,
+                                        const std::vector<Rid> &buttons,
+                                        int activeIndex)
+{
+    if (bar != R_INVALID_ID) {
         float tr = 0.5f, tg = 0.5f, tb = 0.5f, ta = 1.0f;
         Rtheme_get_color(R_COLOR_TEXT, &tr, &tg, &tb, &ta);
-        Rborder_set_material(m_promptTabBar, R_MATERIAL_SOLID);
-        Rborder_set_background(m_promptTabBar, tr, tg, tb, 0.08f);
-        Rborder_set_outline(m_promptTabBar, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        Rborder_set_material(bar, R_MATERIAL_SOLID);
+        Rborder_set_background(bar, tr, tg, tb, 0.08f);
+        Rborder_set_outline(bar, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
     }
     float ir = 1.0f, ig = 1.0f, ib = 1.0f, ia = 1.0f;
     Rtheme_get_color(R_COLOR_INPUT, &ir, &ig, &ib, &ia);
     float tr = 0.2f, tg = 0.2f, tb = 0.2f, ta = 1.0f;
     Rtheme_get_color(R_COLOR_TEXT, &tr, &tg, &tb, &ta);
-    const auto styleBtn = [&](Rid btn, bool active) {
+    for (int i = 0; i < static_cast<int>(buttons.size()); ++i) {
+        const Rid btn = buttons[static_cast<std::size_t>(i)];
         if (btn == R_INVALID_ID) {
-            return;
+            continue;
         }
         Rwidget_set_metric(btn, R_METRIC_CORNER_RADIUS, 11.0f);
         Rwidget_set_metric(btn, R_METRIC_PADDING_X, 12.0f);
         Rwidget_set_metric(btn, R_METRIC_PADDING_Y, 4.0f);
         Rwidget_set_metric(btn, R_METRIC_BORDER_WIDTH, 0.0f);
-        if (active) {
+        if (i == activeIndex) {
             Rbutton_set_style(btn, R_BUTTON_DEFAULT);
             Rwidget_set_color(btn, R_COLOR_CONTROL, ir, ig, ib, 0.98f);
             Rwidget_set_color(btn, R_COLOR_CONTROL_HOVERED, ir, ig, ib, 0.98f);
@@ -990,10 +1085,31 @@ void SettingsPage::stylePromptTabs()
             Rwidget_set_color(btn, R_COLOR_CONTROL_HOVERED, tr, tg, tb, 0.06f);
             Rwidget_set_color(btn, R_COLOR_TEXT, tr, tg, tb, ta * 0.7f);
         }
-    };
-    styleBtn(m_promptTabSystemBtn, m_promptTabIndex == 0);
-    styleBtn(m_promptTabUserBtn, m_promptTabIndex == 1);
-    styleBtn(m_promptTabMcpBtn, m_promptTabIndex == 2);
+    }
+}
+
+void SettingsPage::stylePromptTabs()
+{
+    styleSegmentedTabBar(m_promptTabBar,
+                         {m_promptTabSystemBtn, m_promptTabUserBtn,
+                          m_promptTabHotwordsBtn, m_promptTabRegexBtn},
+                         m_promptTabIndex);
+}
+
+void SettingsPage::styleSpeechTabs()
+{
+    styleSegmentedTabBar(
+        m_speechTabBar,
+        {m_speechTabAsrBtn, m_speechTabTtsBtn, m_speechTabWakeBtn},
+        m_speechTabIndex);
+}
+
+void SettingsPage::styleDesktopTabs()
+{
+    styleSegmentedTabBar(
+        m_desktopTabBar,
+        {m_desktopTabHotkeysBtn, m_desktopTabInputBtn, m_desktopTabPostBtn},
+        m_desktopTabIndex);
 }
 
 void SettingsPage::resetLlmPrompts()
@@ -2336,7 +2452,7 @@ void SettingsPage::selectCategory(int categoryIndex)
     if (m_switcher == R_INVALID_ID) {
         return;
     }
-    const int idx = std::clamp(categoryIndex, 0, 7);
+    const int idx = std::clamp(categoryIndex, 0, 5);
     Rswitcher_set_index(m_switcher, idx);
 }
 
@@ -2375,6 +2491,8 @@ void SettingsPage::refreshTheme()
         styleMutedLabel(label);
     }
     stylePromptTabs();
+    styleSpeechTabs();
+    styleDesktopTabs();
 }
 
 void SettingsPage::startHotkeyRecord(Rid input, Rid button)

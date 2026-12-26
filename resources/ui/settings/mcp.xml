@@ -1,0 +1,12 @@
+<VBox Spacing="8" Slot.Padding="0,0,0,0">
+  <Border Name="mcpCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="1">
+    <VBox Spacing="10" Slot.Fill="1">
+      <HBox Spacing="8">
+        <Label Text="@settings.mcp.section" TextSize="15" Slot.Fill="1" Slot.VAlign="Center"/>
+        <Button Name="addMcpServerBtn" Text="@settings.llm.mcp_add" Style="Flat" Slot.VAlign="Center" OnClicked="settings.add_mcp_server"/>
+      </HBox>
+      <Separator/>
+      <TextEditor Name="mcpServersEditor" Wrap="true" MinHeight="200" Slot.Fill="1"/>
+    </VBox>
+  </Border>
+</VBox>

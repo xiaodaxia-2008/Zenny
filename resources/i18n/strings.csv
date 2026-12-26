@@ -1,7 +1,7 @@
 key,zh-CN,en
-app.subtitle,语音与 AI 助手,Voice & AI Assistant
-nav.chat,AI 助手,AI Assistant
-nav.history,历史,History
+app.subtitle,桌面 AI 与语音工作台,Desktop AI & Voice Studio
+nav.chat,对话,Chat
+nav.history,听写记录,Dictation Log
 nav.log,日志,Logs
 nav.tools,工具,Tools
 tools.title,工具,Tools
@@ -53,12 +53,14 @@ editor.progress_subtitles,"识别字幕 {0}%",Subtitles {0}%
 editor.progress_export,"导出中 {0}%",Exporting {0}%
 editor.progress_ai_fix,"AI 修正字幕 {0}%",AI fixing subtitles {0}%
 nav.settings,设置,Settings
-nav.settings.general,常规与外观,General & Theme
+nav.settings.general,通用与外观,General & Theme
+nav.settings.desktop,桌面输入,Desktop Input
 nav.settings.capture,截图与录屏,Capture & Recording
 nav.settings.hotkeys,模式与热键,Mode & Hotkeys
 nav.settings.keywords,控制与唤醒,Keywords & Wake
-nav.settings.speech,语音与热词,Speech & Hotwords
-nav.settings.llm,AI 配置,AI & LLM
+nav.settings.speech,语音引擎,Speech Engine
+nav.settings.llm,模型与 Agent,Models & Agent
+nav.settings.mcp,扩展与 MCP,Extensions & MCP
 nav.settings.regex,正则替换,Regex Rules
 nav.settings.about,关于,About
 
@@ -123,7 +125,7 @@ chat.welcome,"**Zenny 助手** 🤖 有什么可以帮你的？
 
 Ask anything, or let me use the tools currently mounted (Zenny settings, shell commands, MCP tools) to get things done."
 
-history.title,历史记录,History
+history.title,听写记录,Dictation Log
 history.search_placeholder,搜索历史...,Search history...
 history.refresh,刷新,Refresh
 history.clear,清空,Clear
@@ -193,7 +195,18 @@ settings.regex.section,正则替换规则,Regex Replacements
 settings.regex.hint,每行一条规则，格式：正则表达式 => 替换文本,One rule per line: pattern => replacement
 settings.regex.invalid_line,正则规则格式错误：每行必须包含 =>,Invalid regex rule: each line must contain =>
 
-settings.llm.section,AI / LLM 服务配置,AI / LLM Configuration
+settings.llm.section,模型与 Agent 配置,Models & Agent
+settings.mcp.section,扩展与 MCP 服务器,Extensions & MCP Servers
+settings.speech.tab_asr,语音识别 (ASR),Speech Recognition (ASR)
+settings.speech.tab_tts,语音合成 (TTS),Text-to-Speech (TTS)
+settings.speech.tab_wake,唤醒词,Wake Word
+settings.desktop.section,桌面输入与自动化,Desktop Input & Automation
+settings.desktop.tab_hotkeys,快捷键与模式,Hotkeys & Mode
+settings.desktop.tab_input,输入与截图,Input & Capture
+settings.desktop.tab_post,口令与后处理,Keywords & Post-processing
+settings.desktop.tab_hotwords,热词,Hotwords
+settings.desktop.tab_regex,正则替换,Regex Rules
+settings.general.behavior_section,应用行为,Behavior
 settings.llm.provider,服务商,Provider
 settings.llm.api_format,API 格式,API Format
 settings.llm.api_format.openai,OpenAI 兼容 (Chat Completions),OpenAI-Compatible (Chat Completions)

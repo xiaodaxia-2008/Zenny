@@ -74,7 +74,13 @@ private:
     void updateTokenStatsLabel();
     void resetLlmPrompts();
     void selectPromptTab(int index);
+    void selectSpeechTab(int index);
+    void selectDesktopTab(int index);
     void stylePromptTabs();
+    void styleSpeechTabs();
+    void styleDesktopTabs();
+    void styleSegmentedTabBar(Rid bar, const std::vector<Rid> &buttons,
+                              int activeIndex);
     void resetHotkeys();
     void openAddMcpServerDialog();
     void saveSettings();
@@ -158,11 +164,27 @@ private:
     Rid m_promptTabBar = R_INVALID_ID;
     Rid m_promptTabSystemBtn = R_INVALID_ID;
     Rid m_promptTabUserBtn = R_INVALID_ID;
-    Rid m_promptTabMcpBtn = R_INVALID_ID;
+    Rid m_promptTabHotwordsBtn = R_INVALID_ID;
+    Rid m_promptTabRegexBtn = R_INVALID_ID;
     Rid m_promptResetBtn = R_INVALID_ID;
     Rid m_addMcpServerBtn = R_INVALID_ID;
     Rid m_promptSwitcher = R_INVALID_ID;
     int m_promptTabIndex = 0;
+
+    Rid m_speechTabBar = R_INVALID_ID;
+    Rid m_speechTabAsrBtn = R_INVALID_ID;
+    Rid m_speechTabTtsBtn = R_INVALID_ID;
+    Rid m_speechTabWakeBtn = R_INVALID_ID;
+    Rid m_speechSwitcher = R_INVALID_ID;
+    int m_speechTabIndex = 0;
+
+    Rid m_desktopTabBar = R_INVALID_ID;
+    Rid m_desktopTabHotkeysBtn = R_INVALID_ID;
+    Rid m_desktopTabInputBtn = R_INVALID_ID;
+    Rid m_desktopTabPostBtn = R_INVALID_ID;
+    Rid m_desktopSwitcher = R_INVALID_ID;
+    Rid m_resetHotkeysBtn = R_INVALID_ID;
+    int m_desktopTabIndex = 0;
     Rid m_llmHistoryRoundsInput = R_INVALID_ID;
     Rid m_assistantMaxIterationsInput = R_INVALID_ID;
     Rid m_assistantZennyToolsCheck = R_INVALID_ID;

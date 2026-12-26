@@ -6,8 +6,8 @@
     </HBox>
   </Widget>
 
-  <Border Name="llmCard" Padding="18,14,18,14" CornerRadius="10" Slot.Fill="1">
-    <VBox Spacing="8" Slot.Fill="1">
+  <Border Name="llmCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="1">
+    <VBox Spacing="10" Slot.Fill="1">
       <Label Text="@settings.llm.section" TextSize="15"/>
       <Separator/>
       <SettingRow Label="@settings.llm.provider">
@@ -28,32 +28,18 @@
           <Button Name="fetchModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_models"/>
         </HBox>
       </SettingRow>
-      <HBox Spacing="8">
-        <Border Name="promptTabBar" Padding="3,3,3,3" CornerRadius="14">
-          <HBox Spacing="2">
-            <Button Name="promptTabSystemBtn" Text="@settings.llm.system_prompt" Style="Flat" OnClicked="settings.prompt_tab_system"/>
-            <Button Name="promptTabUserBtn" Text="@settings.llm.user_prompt" Style="Flat" OnClicked="settings.prompt_tab_user"/>
-            <Button Name="promptTabMcpBtn" Text="@settings.llm.mcp_servers" Style="Flat" OnClicked="settings.prompt_tab_mcp"/>
-          </HBox>
-        </Border>
-        <Spacer Slot.Fill="1"/>
-        <Button Name="promptResetBtn" Text="@settings.llm.prompt_reset" Style="Flat" Slot.VAlign="Center" OnClicked="settings.reset_llm_prompts"/>
-        <Button Name="addMcpServerBtn" Text="@settings.llm.mcp_add" Style="Flat" Slot.VAlign="Center" OnClicked="settings.add_mcp_server"/>
-      </HBox>
-      <Switcher Name="promptSwitcher" Slot.Fill="1" MinHeight="120">
-        <TextEditor Name="llmSystemPromptEditor" Wrap="true" MinHeight="100"/>
-        <TextEditor Name="llmUserPromptEditor" Wrap="true" MinHeight="100"/>
-        <TextEditor Name="mcpServersEditor" Wrap="true" MinHeight="100"/>
-      </Switcher>
+      <Separator/>
       <HBox Spacing="12">
-        <Label Text="@settings.llm.history_rounds" Width="110" Slot.VAlign="Center"/>
+        <Label Text="@settings.llm.history_rounds" Width="165" Slot.VAlign="Center"/>
         <TextInput Name="llmHistoryRoundsInput" Placeholder="20 (0-100)" Slot.Fill="1"/>
-        <Label Text="@settings.llm.max_iterations" Width="100" Slot.VAlign="Center"/>
+        <Label Text="@settings.llm.max_iterations" Width="110" Slot.VAlign="Center"/>
         <TextInput Name="assistantMaxIterationsInput" Placeholder="50 (1-200)" Slot.Fill="1"/>
       </HBox>
       <CheckBox Name="assistantZennyToolsCheck" Text="@settings.llm.assistant_zenny_tools" Style="Switch"/>
       <CheckBox Name="assistantShellToolCheck" Text="@settings.llm.assistant_shell_tool" Style="Switch"/>
       <CheckBox Name="assistantShellConfirmCheck" Text="@settings.llm.assistant_shell_confirm" Style="Switch"/>
+      <Spacer Slot.Fill="1"/>
+      <Separator/>
       <HBox Spacing="12">
         <Label Name="tokenStatsLabel" Text="" TextSize="12" Slot.VAlign="Center" Slot.Fill="1"/>
         <Button Text="@settings.llm.token_reset" Style="Flat" OnClicked="settings.reset_token_stats"/>

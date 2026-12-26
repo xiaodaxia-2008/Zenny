@@ -383,11 +383,9 @@ int main()
     {
         Rheader_bar_set_background(headerBar, R_FALSE);
     }
-    Rid brandSub = Rwidget_find(window, "brandSub");
     zenny::gui::applyTheme(initialThemeIndex, sidebarBorder, headerBorder,
                            windowSurface);
     zenny::gui::configureMainWindowShape(window);
-    zenny::gui::styleMutedLabel(brandSub);
 
     NavState nav;
     nav.chatButton = Rwidget_find(window, "navChat");
@@ -446,7 +444,6 @@ int main()
                                    windowSurface);
             zenny::gui::configureMainWindowShape(window);
             zenny::gui::saveThemeIndex(themePrefsPath, themeIndex);
-            zenny::gui::styleMutedLabel(brandSub);
             if (chatPage) {
                 chatPage->refreshTheme();
             }

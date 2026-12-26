@@ -7,8 +7,13 @@
     </linearGradient>
   </defs>
   <rect x="8" y="8" width="240" height="240" rx="55" fill="url(#jade)"/>
-  <path d="M128 81c-26-18-55-10-59 12-4 23 13 55 49 87l10-26 10 26c36-32 53-64 49-87-4-22-33-30-59-12Z" fill="#e8f1da"/>
-  <path d="M82 91c13 0 30 7 46 22 16-15 33-22 46-22M128 112v43M91 118l18 19m56-19-18 19" fill="none" stroke="#215c54" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M116 65a17 17 0 0 1 24 0M100 52a39 39 0 0 1 56 0" fill="none" stroke="#a9d4b7" stroke-width="8" stroke-linecap="round"/>
-  <path d="M128 191c-4 6-8 11-8 16a8 8 0 1 0 16 0c0-5-4-10-8-16Z" fill="#a9d4b7"/>
+  <path d="M111 107C92 82 65 61 36 58c2 47 24 78 65 89-18 0-34-5-48-13 11 26 34 40 58 35Zm34 0c19-25 46-46 75-49-2 47-24 78-65 89 18 0 34-5 48-13-11 26-34 40-58 35Z" fill="#e8f1da"/>
+  <path d="M56 79c22 10 43 33 56 53m88-53c-22 10-43 33-56 53" fill="none" stroke="#497d6e" stroke-width="7" stroke-linecap="round"/>
+  <path d="M117 98c-2-15-10-25-21-32m43 32c2-15 10-25 21-32" fill="none" stroke="#e8f1da" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="94" cy="65" r="4.5" fill="#e8f1da"/>
+  <circle cx="162" cy="65" r="4.5" fill="#e8f1da"/>
+  <path d="M128 98c-15 0-25 10-23 23l5 38c2 15 9 26 18 34 9-8 16-19 18-34l5-38c2-13-8-23-23-23Z" fill="#b9dec1" stroke="#1b5049" stroke-width="6"/>
+  <path d="M115 123h26m-23 20h20m-17 18h14" fill="none" stroke="#356e60" stroke-width="6" stroke-linecap="round"/>
+  <path d="M117 55a16 16 0 0 1 22 0m-33-14a32 32 0 0 1 44 0" fill="none" stroke="#a9d4b7" stroke-width="7" stroke-linecap="round"/>
+  <path d="M128 200c-4 7-8 11-8 16a8 8 0 0 0 16 0c0-5-4-9-8-16Z" fill="#a9d4b7"/>
 </svg>

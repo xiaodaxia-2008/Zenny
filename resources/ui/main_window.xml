@@ -9,8 +9,10 @@
         <Splitter Name="mainSplitter" Orientation="Horizontal" MinPaneSize="150" Slot.Fill="1" Slot.Padding="8,8,8,8">
           <Border Name="sidebarBorder" Padding="14,18,14,14" CornerRadius="8" Slot.Fill="210">
             <VBox Spacing="6">
-              <Label Text="@app.name" TextSize="20" Slot.Padding="6,0,6,0"/>
-              <Label Name="brandSub" Text="@app.subtitle" TextSize="12" Slot.Padding="6,0,6,10"/>
+              <HBox Spacing="8" Slot.Padding="4,0,4,10">
+                <Image Source="../branding/cicada.png" Width="28" Height="28" Slot.VAlign="Center"/>
+                <Label Text="@app.name" TextSize="19" Wrap="true" Slot.Fill="1" Slot.VAlign="Center"/>
+              </HBox>
               <Button Name="navChat" Style="Primary" OnClicked="nav.chat">
                 <HBox Spacing="8" Slot.HAlign="Fill">
                   <Label Text="🤖" TextSize="14" Width="22" TextAlign="Center" Slot.VAlign="Center"/>

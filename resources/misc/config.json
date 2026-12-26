@@ -15,6 +15,7 @@
     "assistantShellTool": false,
     "assistantShellApproval": "ask",
     "assistantReasoningEffort": "default",
+    "assistantMaxIterations": 50,
     "mcpServers": [],
     "activeMode": "asr_only",
     "triggerHotkey": "Ctrl+Alt+Space",

@@ -215,9 +215,23 @@ private:
         float fillA = 1.0f;
     };
 
+    struct VoiceWaveState
+    {
+        float phase = 0.0f;
+        float level = 0.0f;
+        int mode = 0; // 0=idle/listening, 1=hearing, 2=thinking/recognizing,
+                      // 3=speaking
+        float r = 0.2f;
+        float g = 0.45f;
+        float b = 0.85f;
+        float a = 1.0f;
+    };
+
     static void contextRingPaintEntry(Rid widget, RPainter *painter,
                                       float width, float height,
                                       void *userData);
+    static void voiceWavePaintEntry(Rid widget, RPainter *painter, float width,
+                                    float height, void *userData);
     static void voiceTaskEntry(void *data);
     void toggleVoiceInput();
     void updateVoiceButton();
@@ -275,9 +289,11 @@ private:
     Rid m_voiceCallIcon = R_INVALID_ID;
     Rid m_voiceCallBar = R_INVALID_ID;
     Rid m_voiceCallStatusLabel = R_INVALID_ID;
-    Rid m_voiceCallLevelBar = R_INVALID_ID;
+    Rid m_voiceCallWave = R_INVALID_ID;
     Rid m_voiceCallInterruptBtn = R_INVALID_ID;
     Rid m_voiceCallEndBtn = R_INVALID_ID;
+    Rid m_voiceCallEndIcon = R_INVALID_ID;
+    VoiceWaveState m_voiceWaveState;
     Rid m_modelCombo = R_INVALID_ID;
     Rid m_reasoningCombo = R_INVALID_ID;
     Rid m_contextRing = R_INVALID_ID;

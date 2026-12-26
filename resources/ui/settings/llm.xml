@@ -45,9 +45,12 @@
         <TextEditor Name="llmUserPromptEditor" Wrap="true" MinHeight="100"/>
         <TextEditor Name="mcpServersEditor" Wrap="true" MinHeight="100"/>
       </Switcher>
-      <SettingRow Label="@settings.llm.history_rounds">
+      <HBox Spacing="12">
+        <Label Text="@settings.llm.history_rounds" Width="110" Slot.VAlign="Center"/>
         <TextInput Name="llmHistoryRoundsInput" Placeholder="20 (0-100)" Slot.Fill="1"/>
-      </SettingRow>
+        <Label Text="@settings.llm.max_iterations" Width="100" Slot.VAlign="Center"/>
+        <TextInput Name="assistantMaxIterationsInput" Placeholder="50 (1-200)" Slot.Fill="1"/>
+      </HBox>
       <CheckBox Name="assistantZennyToolsCheck" Text="@settings.llm.assistant_zenny_tools" Style="Switch"/>
       <CheckBox Name="assistantShellToolCheck" Text="@settings.llm.assistant_shell_tool" Style="Switch"/>
       <CheckBox Name="assistantShellConfirmCheck" Text="@settings.llm.assistant_shell_confirm" Style="Switch"/>

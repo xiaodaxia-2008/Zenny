@@ -134,6 +134,7 @@ struct ChatOptions
     // Returning false rejects the command without executing it.
     std::function<bool(const std::string &command)> approveShellCommand;
     std::vector<McpServerConfig> mcpServers;
+    int maxIterations = 50;
 };
 
 using ChatProgressCallback = std::function<void(const ChatProgressEvent &)>;

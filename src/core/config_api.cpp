@@ -282,12 +282,20 @@ validateConfigPatch(const nlohmann::json &patch)
             }
         }
         else if (key == "assistantReasoningEffort") {
-            if (!value.is_string() ||
-                (value != "default" && value != "low" &&
-                 value != "medium" && value != "high"))
+            if (!value.is_string() || (value != "default" && value != "low" &&
+                                       value != "medium" && value != "high"))
             {
                 return fail("assistantReasoningEffort must be default, low, "
                             "medium, or high");
+            }
+        }
+        else if (key == "assistantMaxIterations") {
+            if (!value.is_number_integer()) {
+                return fail("assistantMaxIterations must be an integer");
+            }
+            const int rounds = value.get<int>();
+            if (rounds < 1 || rounds > 200) {
+                return fail("assistantMaxIterations must be between 1 and 200");
             }
         }
         else if (key == "mcpServers") {
@@ -302,8 +310,7 @@ validateConfigPatch(const nlohmann::json &patch)
                 }
                 const auto name = server.value("name", std::string{});
                 if (name.empty() || name.size() > 100) {
-                    return fail(
-                        "each MCP server needs a name of 1..100 bytes");
+                    return fail("each MCP server needs a name of 1..100 bytes");
                 }
                 if (!names.insert(name).second) {
                     return fail("duplicate MCP server name: " + name);
@@ -315,12 +322,12 @@ validateConfigPatch(const nlohmann::json &patch)
                 }
                 const auto transport =
                     server.value("transport", std::string{"stdio"});
-                const bool isHttp =
-                    transport == "http" || transport == "streamable_http" ||
-                    transport == "streamable-http";
-                const bool isSse =
-                    transport == "sse" || transport == "legacy_sse" ||
-                    transport == "legacy-sse";
+                const bool isHttp = transport == "http" ||
+                                    transport == "streamable_http" ||
+                                    transport == "streamable-http";
+                const bool isSse = transport == "sse" ||
+                                   transport == "legacy_sse" ||
+                                   transport == "legacy-sse";
                 if (transport != "stdio" && !isHttp && !isSse) {
                     return fail(
                         "MCP server transport must be stdio, http, or sse");
@@ -357,8 +364,7 @@ validateConfigPatch(const nlohmann::json &patch)
                             }
                         }
                     }
-                    if (server.contains("cwd") &&
-                        !server.at("cwd").is_string())
+                    if (server.contains("cwd") && !server.at("cwd").is_string())
                     {
                         return fail("MCP server cwd must be a string");
                     }
@@ -402,10 +408,8 @@ validateConfigPatch(const nlohmann::json &patch)
                         for (const auto &[headerKey, headerValue] :
                              server.at("headers").items())
                         {
-                            if (!headerValue.is_string() ||
-                                headerKey.empty() ||
-                                headerValue
-                                        .get_ref<const std::string &>()
+                            if (!headerValue.is_string() || headerKey.empty() ||
+                                headerValue.get_ref<const std::string &>()
                                         .size() > 8192)
                             {
                                 return fail(

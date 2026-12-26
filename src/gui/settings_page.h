@@ -164,6 +164,7 @@ private:
     Rid m_promptSwitcher = R_INVALID_ID;
     int m_promptTabIndex = 0;
     Rid m_llmHistoryRoundsInput = R_INVALID_ID;
+    Rid m_assistantMaxIterationsInput = R_INVALID_ID;
     Rid m_assistantZennyToolsCheck = R_INVALID_ID;
     Rid m_assistantShellToolCheck = R_INVALID_ID;
     Rid m_assistantShellConfirmCheck = R_INVALID_ID;

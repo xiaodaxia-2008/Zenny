@@ -209,6 +209,8 @@ settings.llm.prompt_reset,恢复默认提示词,Restore Default Prompts
 settings.llm.prompts_reset,已恢复默认提示词，点击保存以应用,Default prompts restored; click Save to apply
 settings.llm.history_rounds,复用的历史轮数,Reused History Rounds
 settings.llm.history_rounds_invalid,历史轮数必须是 0 到 100 的整数,History rounds must be an integer between 0 and 100
+settings.llm.max_iterations,工具调用轮数,Max Tool Rounds
+settings.llm.max_iterations_invalid,最大工具调用轮数必须是 1 到 200 的整数,Max tool rounds must be an integer between 1 and 200
 settings.llm.assistant_zenny_tools,挂载 Zenny 设置工具（get_app_state / search_history / update_config）,Mount Zenny settings tools (get_app_state / search_history / update_config)
 settings.llm.assistant_shell_tool,挂载 Shell 命令工具（run_shell）,Mount shell command tool (run_shell)
 settings.llm.assistant_shell_confirm,执行 Shell 命令前需确认,Confirm before running shell commands

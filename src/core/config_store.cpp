@@ -354,6 +354,7 @@ nlohmann::json ConfigStore::state() const
                             "assistantShellTool",
                             "assistantShellApproval",
                             "assistantReasoningEffort",
+                            "assistantMaxIterations",
                             "mcpServers"})
     {
         if (settings.contains(key)) {

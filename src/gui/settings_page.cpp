@@ -384,6 +384,8 @@ void SettingsPage::buildUi()
     m_promptSwitcher = Rwidget_find(m_root, "promptSwitcher");
     selectPromptTab(0);
     m_llmHistoryRoundsInput = Rwidget_find(m_root, "llmHistoryRoundsInput");
+    m_assistantMaxIterationsInput =
+        Rwidget_find(m_root, "assistantMaxIterationsInput");
     m_assistantZennyToolsCheck =
         Rwidget_find(m_root, "assistantZennyToolsCheck");
     m_assistantShellToolCheck = Rwidget_find(m_root, "assistantShellToolCheck");
@@ -761,6 +763,12 @@ void SettingsPage::loadFromStore()
         Rtext_input_set_text(
             m_llmHistoryRoundsInput,
             std::to_string(settings.value("llmHistoryRounds", 20)).c_str());
+    }
+    if (m_assistantMaxIterationsInput != R_INVALID_ID) {
+        Rtext_input_set_text(
+            m_assistantMaxIterationsInput,
+            std::to_string(settings.value("assistantMaxIterations", 50))
+                .c_str());
     }
     if (m_assistantZennyToolsCheck != R_INVALID_ID) {
         Rcheckbox_set_checked(
@@ -1614,6 +1622,32 @@ void SettingsPage::saveSettings()
     }
     else {
         patch["llmHistoryRounds"] = 0;
+    }
+
+    const char *rawMaxIterations =
+        m_assistantMaxIterationsInput != R_INVALID_ID
+            ? Rtext_input_get_text(m_assistantMaxIterationsInput)
+            : nullptr;
+    if (rawMaxIterations && *rawMaxIterations) {
+        try {
+            std::size_t parsedLen = 0;
+            const std::string iterStr(rawMaxIterations);
+            const int iterVal = std::stoi(iterStr, &parsedLen);
+            if (parsedLen != iterStr.size() || iterVal < 1 || iterVal > 200) {
+                Rlabel_set_text(m_statusLabel,
+                                Rtr("settings.llm.max_iterations_invalid"));
+                return;
+            }
+            patch["assistantMaxIterations"] = iterVal;
+        }
+        catch (...) {
+            Rlabel_set_text(m_statusLabel,
+                            Rtr("settings.llm.max_iterations_invalid"));
+            return;
+        }
+    }
+    else {
+        patch["assistantMaxIterations"] = 50;
     }
 
     nlohmann::json hotwordsArray = nlohmann::json::array();

@@ -1049,11 +1049,16 @@ void ChatPage::buildUi()
     m_voiceCallIcon = Rwidget_find(m_root, "voiceCallIcon");
     m_voiceCallBar = Rwidget_find(m_root, "voiceCallBar");
     m_voiceCallStatusLabel = Rwidget_find(m_root, "voiceCallStatusLabel");
-    m_voiceCallLevelBar = Rwidget_find(m_root, "voiceCallLevelBar");
+    m_voiceCallWave = Rwidget_find(m_root, "voiceCallWave");
     m_voiceCallInterruptBtn = Rwidget_find(m_root, "voiceCallInterruptBtn");
     m_voiceCallEndBtn = Rwidget_find(m_root, "voiceCallEndBtn");
+    m_voiceCallEndIcon = Rwidget_find(m_root, "voiceCallEndIcon");
     if (m_voiceCallBar != R_INVALID_ID) {
         Rwidget_set_visibility(m_voiceCallBar, R_COLLAPSED);
+    }
+    if (m_voiceCallWave != R_INVALID_ID) {
+        Rcustom_set_paint_callback(
+            m_voiceCallWave, &ChatPage::voiceWavePaintEntry, &m_voiceWaveState);
     }
     m_modelCombo = Rwidget_find(m_root, "modelCombo");
     m_reasoningCombo = Rwidget_find(m_root, "reasoningEffortCombo");
@@ -1075,6 +1080,9 @@ void ChatPage::buildUi()
     }
     if (m_voiceCallIcon != R_INVALID_ID && m_callTexture != R_INVALID_ID) {
         Rimage_set_texture(m_voiceCallIcon, m_callTexture);
+    }
+    if (m_voiceCallEndIcon != R_INVALID_ID && m_stopTexture != R_INVALID_ID) {
+        Rimage_set_texture(m_voiceCallEndIcon, m_stopTexture);
     }
     if (m_sendIcon != R_INVALID_ID && m_sendTexture != R_INVALID_ID) {
         Rimage_set_texture(m_sendIcon, m_sendTexture);
@@ -1920,7 +1928,27 @@ void ChatPage::styleChatInput()
         Rwidget_set_metric(m_voiceCallButton, R_METRIC_CORNER_RADIUS, 16.0f);
     }
     if (m_voiceCallBar != R_INVALID_ID) {
-        styleThemeCard(m_voiceCallBar);
+        float r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f;
+        Rtheme_get_color(R_COLOR_INPUT, &r, &g, &b, &a);
+        Rborder_set_material(m_voiceCallBar, R_MATERIAL_SOLID);
+        Rborder_set_background(m_voiceCallBar, r, g, b, 0.96f);
+        float br = 0.5f, bg = 0.5f, bb = 0.5f, ba = 1.0f;
+        Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+        Rborder_set_outline(m_voiceCallBar, 1.0f, br, bg, bb, ba * 0.8f);
+        Rborder_set_shadow(m_voiceCallBar, 18.0f, 0.0f, 6.0f);
+    }
+    if (m_voiceCallEndBtn != R_INVALID_ID) {
+        Rwidget_set_metric(m_voiceCallEndBtn, R_METRIC_PADDING_X, 11.0f);
+        Rwidget_set_metric(m_voiceCallEndBtn, R_METRIC_PADDING_Y, 11.0f);
+        Rwidget_set_metric(m_voiceCallEndBtn, R_METRIC_CORNER_RADIUS, 20.0f);
+        Rwidget_set_color(m_voiceCallEndBtn, R_COLOR_ACCENT, 0.90f, 0.25f,
+                          0.25f, 1.0f);
+        Rwidget_set_color(m_voiceCallEndBtn, R_COLOR_ACCENT_HOVERED, 0.82f,
+                          0.20f, 0.20f, 1.0f);
+        Rwidget_set_color(m_voiceCallEndBtn, R_COLOR_ACCENT_PRESSED, 0.72f,
+                          0.16f, 0.16f, 1.0f);
+        Rwidget_set_color(m_voiceCallEndBtn, R_COLOR_ACCENT_TEXT, 1.0f, 1.0f,
+                          1.0f, 1.0f);
     }
     if (m_sendButton != R_INVALID_ID) {
         Rwidget_set_metric(m_sendButton, R_METRIC_PADDING_X, 9.0f);
@@ -2500,7 +2528,7 @@ void ChatPage::startVoiceCall()
     m_voiceCallState.store(VoiceCallState::Listening);
     if (m_voiceCallTimer == R_INVALID_ID) {
         m_voiceCallTimer = Rtimer_create(
-            0.08, R_TRUE,
+            0.05, R_TRUE,
             [](Rid, void *userData) {
                 static_cast<ChatPage *>(userData)->pollVoiceCallTick();
             },
@@ -2784,15 +2812,101 @@ void ChatPage::pollVoiceCallTick()
         return;
     }
 
+    m_voiceWaveState.phase += 0.22f;
+    m_voiceWaveState.level = level;
     if (state == VoiceCallState::Listening) {
-        if (m_voiceCallLevelBar != R_INVALID_ID) {
-            Rprogress_bar_set_value(m_voiceCallLevelBar, level);
-        }
+        m_voiceWaveState.mode = userSpeaking ? 1 : 0;
         if (m_voiceCallStatusLabel != R_INVALID_ID) {
             Rlabel_set_text(m_voiceCallStatusLabel,
                             Rtr(userSpeaking ? "chat.voice_call.speaking_user"
                                              : "chat.voice_call.listening"));
         }
+    }
+    else if (state == VoiceCallState::Speaking ||
+             state == VoiceCallState::Cooldown)
+    {
+        m_voiceWaveState.mode = 3;
+    }
+    else {
+        m_voiceWaveState.mode = 2;
+    }
+    float ar = 0.2f, ag = 0.45f, ab = 0.85f, aa = 1.0f;
+    Rtheme_get_color(R_COLOR_ACCENT, &ar, &ag, &ab, &aa);
+    m_voiceWaveState.r = ar;
+    m_voiceWaveState.g = ag;
+    m_voiceWaveState.b = ab;
+    m_voiceWaveState.a = aa;
+    if (m_voiceCallWave != R_INVALID_ID) {
+        Rwidget_invalidate(m_voiceCallWave);
+    }
+}
+
+void ChatPage::voiceWavePaintEntry(Rid, RPainter *painter, float width,
+                                   float height, void *userData)
+{
+    auto *state = static_cast<VoiceWaveState *>(userData);
+    if (!state || !painter || width <= 8.0f || height <= 4.0f) {
+        return;
+    }
+    constexpr int kBars = 28;
+    constexpr float kBarWidth = 3.5f;
+    constexpr float kGap = 5.0f;
+    const float totalW = static_cast<float>(kBars) * kBarWidth +
+                         static_cast<float>(kBars - 1) * kGap;
+    const float startX = std::max(0.0f, (width - totalW) * 0.5f);
+    const float cy = height * 0.5f;
+    const float maxHalf = (height - 4.0f) * 0.5f;
+    for (int i = 0; i < kBars; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(kBars - 1);
+        const float env = std::sin(t * 3.14159265f);
+        float norm = 0.14f;
+        float alpha = state->a * 0.55f;
+        if (state->mode == 0) {
+            // Listening: gentle idle ripple boosted by live mic level.
+            const float idle =
+                0.14f + 0.10f * std::sin(state->phase * 0.7f + i * 0.45f);
+            const float mic =
+                state->level *
+                (0.55f + 0.45f * std::abs(std::sin(state->phase + i * 0.55f)));
+            norm =
+                std::clamp((idle + mic) * (0.35f + 0.65f * env), 0.12f, 1.0f);
+            alpha = state->a *
+                    std::clamp(0.45f + state->level * 0.55f, 0.45f, 1.0f);
+        }
+        else if (state->mode == 1) {
+            // Hearing user speak: lively accent waveform.
+            const float wave =
+                0.28f +
+                std::max(0.35f, state->level) *
+                    (0.45f + 0.55f * std::abs(std::sin(state->phase * 1.4f +
+                                                       i * 0.62f)));
+            norm = std::clamp(wave * (0.30f + 0.70f * env), 0.16f, 1.0f);
+            alpha = state->a;
+        }
+        else if (state->mode == 2) {
+            // Recognizing / Thinking: calm traveling pulse wave.
+            const float wave =
+                0.18f +
+                0.38f * std::pow(0.5f + 0.5f * std::sin(state->phase * 0.9f -
+                                                        i * 0.38f),
+                                 2.0f);
+            norm = std::clamp(wave * (0.4f + 0.6f * env), 0.14f, 0.85f);
+            alpha = state->a * 0.72f;
+        }
+        else {
+            // Speaking (TTS playback): energetic harmonic wave.
+            const float wave =
+                0.22f +
+                0.76f *
+                    (0.5f + 0.5f * std::sin(state->phase * 1.7f + i * 0.52f) *
+                                std::cos(state->phase * 0.9f - i * 0.27f));
+            norm = std::clamp(wave * (0.28f + 0.72f * env), 0.16f, 1.0f);
+            alpha = state->a;
+        }
+        const float halfH = std::max(2.0f, norm * maxHalf);
+        const float x = startX + static_cast<float>(i) * (kBarWidth + kGap);
+        Rdraw_rect(painter, x, cy - halfH, kBarWidth, halfH * 2.0f,
+                   kBarWidth * 0.5f, state->r, state->g, state->b, alpha);
     }
 }
 
@@ -2800,6 +2914,10 @@ void ChatPage::updateVoiceCallUi()
 {
     const auto state = m_voiceCallState.load();
     const bool active = (state != VoiceCallState::Idle);
+    // Swap the entire bottom composer for the ChatGPT/Gemini-style voice bar.
+    if (m_inputBorder != R_INVALID_ID) {
+        Rwidget_set_visibility(m_inputBorder, active ? R_COLLAPSED : R_VISIBLE);
+    }
     if (m_voiceCallBar != R_INVALID_ID) {
         Rwidget_set_visibility(m_voiceCallBar,
                                active ? R_VISIBLE : R_COLLAPSED);
@@ -2828,11 +2946,6 @@ void ChatPage::updateVoiceCallUi()
         Rwidget_set_visibility(m_voiceCallInterruptBtn,
                                state == VoiceCallState::Speaking ? R_VISIBLE
                                                                  : R_COLLAPSED);
-    }
-    if (m_voiceCallLevelBar != R_INVALID_ID) {
-        Rwidget_set_visibility(
-            m_voiceCallLevelBar,
-            state == VoiceCallState::Listening ? R_VISIBLE : R_COLLAPSED);
     }
     if (m_voiceCallStatusLabel != R_INVALID_ID) {
         const char *key = "chat.voice_call.listening";

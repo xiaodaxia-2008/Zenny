@@ -718,6 +718,8 @@ ChatOptions chatOptionsFromSettings(const nlohmann::json &settings)
         "always";
     options.mcpServers =
         parseMcpServers(settings.value("mcpServers", nlohmann::json::array()));
+    options.maxIterations =
+        std::clamp(settings.value("assistantMaxIterations", 50), 1, 200);
     return options;
 }
 
@@ -781,6 +783,7 @@ chat(HttpClient &http, const LlmConfig &config,
             useGemini ? geminiBaseUrl(config.endpoint) : config.endpoint;
         options.extra_headers = providerHeaders(config.endpoint);
         options.http.read_timeout = std::chrono::seconds(60);
+        options.max_iterations = std::clamp(chatOptions.maxIterations, 1, 200);
         if (!useGemini && config.managedLocalService) {
             options.extra_body["chat_template_kwargs"] = {
                 {"enable_thinking", false}};

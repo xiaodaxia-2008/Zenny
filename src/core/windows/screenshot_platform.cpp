@@ -101,7 +101,7 @@ std::filesystem::path screenshotDirectory()
         pictures)
     {
         std::filesystem::path directory =
-            std::filesystem::path(pictures) / "ZennyScreenshots";
+            std::filesystem::path(pictures) / "ZenVoxScreenshots";
         CoTaskMemFree(pictures);
         return directory;
     }
@@ -117,8 +117,8 @@ std::string screenshotBaseName()
     GetLocalTime(&time);
     char name[80]{};
     std::snprintf(name, sizeof(name),
-                  "zenny_screenshot_%04u%02u%02u_%02u%02u%02u_%03u", time.wYear,
-                  time.wMonth, time.wDay, time.wHour, time.wMinute,
+                  "zenvox_screenshot_%04u%02u%02u_%02u%02u%02u_%03u",
+                  time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute,
                   time.wSecond, time.wMilliseconds);
     return name;
 }
@@ -258,8 +258,8 @@ ScreenRect monitorWorkAreaAt(int x, int y)
         return {};
     }
     return ScreenRect{info.rcWork.left, info.rcWork.top,
-                       info.rcWork.right - info.rcWork.left,
-                       info.rcWork.bottom - info.rcWork.top};
+                      info.rcWork.right - info.rcWork.left,
+                      info.rcWork.bottom - info.rcWork.top};
 }
 
 ScreenMetrics cursorMonitorMetrics()

@@ -214,7 +214,7 @@ void RecordingEditor::buildUi()
     if (m_window == R_INVALID_ID) {
         return;
     }
-    Rwindow_set_title(m_window, tr("Zenny 视频剪辑", "Zenny Video Editor"));
+    Rwindow_set_title(m_window, Rtr("recording.editor.title"));
     Rwindow_set_close_callback(m_window, &RecordingEditor::closeEntry, this);
 
     m_windowSurface = Rwidget_find(m_window, "editorWindowSurface");

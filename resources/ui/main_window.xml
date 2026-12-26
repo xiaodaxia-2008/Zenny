@@ -1,4 +1,4 @@
-<Window Title="Zenny" Width="1040" Height="700" CustomHeader="true">
+<Window Title="ZenVox" Width="1040" Height="700" CustomHeader="true">
   <Border Name="windowSurface" Padding="0" CornerRadius="0" Clip="true">
     <VBox Spacing="0">
       <Border Name="headerBorder" Padding="0,0,0,0" CornerRadius="0">
@@ -7,7 +7,7 @@
       <Splitter Name="mainSplitter" Orientation="Horizontal" MinPaneSize="150" Slot.Fill="1" Slot.Padding="8,8,8,8">
         <Border Name="sidebarBorder" Padding="14,18,14,14" CornerRadius="8" Slot.Fill="210">
           <VBox Spacing="6">
-            <Label Text="Zenny" TextSize="20" Slot.Padding="6,0,6,0"/>
+            <Label Text="@app.name" TextSize="20" Slot.Padding="6,0,6,0"/>
             <Label Name="brandSub" Text="@app.subtitle" TextSize="12" Slot.Padding="6,0,6,10"/>
             <Button Name="navChat" Style="Primary" OnClicked="nav.chat">
               <HBox Spacing="8" Slot.HAlign="Fill">

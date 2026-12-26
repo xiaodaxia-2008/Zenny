@@ -180,7 +180,7 @@ private:
         }
 
         HWND hwnd =
-            CreateWindowExW(0, kTrayClassName, L"Zenny Tray", WS_POPUP, 0, 0,
+            CreateWindowExW(0, kTrayClassName, L"ZenVox Tray", WS_POPUP, 0, 0,
                             0, 0, nullptr, nullptr, instance, this);
         {
             std::lock_guard lock(m_mutex);

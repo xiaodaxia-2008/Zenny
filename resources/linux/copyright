@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: Zenny
+Upstream-Name: ZenVox
 Upstream-Contact: ZenShawn
-Source: https://github.com/xiaodaxia-2008/Zenny
+Source: https://github.com/xiaodaxia-2008/ZenVox
 
 Files: *
 Copyright: 2026 ZenShawn

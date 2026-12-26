@@ -1,0 +1,8 @@
+# ZenVox intentionally uses the project's vcpkg static dependency set so the
+# desktop application behaves consistently across supported Linux systems.
+zenvox: embedded-library bzip2 [usr/bin/ZenVox]
+zenvox: embedded-library curl [usr/bin/ZenVox]
+zenvox: embedded-library libjpeg [usr/bin/ZenVox]
+zenvox: embedded-library openjpeg [usr/bin/ZenVox]
+zenvox: embedded-library tiff [usr/bin/ZenVox]
+zenvox: embedded-library zlib [usr/bin/ZenVox]

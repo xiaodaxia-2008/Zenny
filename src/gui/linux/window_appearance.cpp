@@ -14,7 +14,7 @@ namespace zenny::gui
 {
 void configureAppIdentity()
 {
-    setenv("RAVEN_APP_ID", "com.myshawn.zenny", 1);
+    setenv("RAVEN_APP_ID", "com.myshawn.zenvox", 1);
 }
 
 void setNativeWindowIcon(Rid window, const unsigned char *pixels, int width,
@@ -43,8 +43,8 @@ void setNativeWindowIcon(Rid window, const unsigned char *pixels, int width,
                     reinterpret_cast<const unsigned char *>(icon.data()),
                     static_cast<int>(icon.size()));
     XClassHint hint{};
-    hint.res_name = const_cast<char *>("zenny");
-    hint.res_class = const_cast<char *>("Zenny");
+    hint.res_name = const_cast<char *>("zenvox");
+    hint.res_class = const_cast<char *>("ZenVox");
     XSetClassHint(display, handle, &hint);
     XFlush(display);
 }

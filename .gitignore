@@ -4,6 +4,7 @@ nul
 build-release/
 _CPack_Packages/
 Zenny-*.exe
+ZenVox-*.exe
 vcpkg_installed/
 *.bz2
 *.tar

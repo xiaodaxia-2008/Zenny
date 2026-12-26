@@ -1,4 +1,4 @@
-# Zenny — Agent Guide
+# ZenVox — Agent Guide
 
 ## Build & Run
 
@@ -6,12 +6,12 @@ Requires C++23, the **Raven** UI toolkit (fetched by `cmake/Raven.cmake`), libar
 
 The CMake module `cmake/SherpaOnnxRelease.cmake` downloads the matching Debug/Release archive into `third_parties/sherpa-onnx/` when it is missing (verified by SHA-256) and extracts it into `build/third_parties/sherpa-onnx/`. A pre-placed local archive is used as-is.
 
-kill the `build/bin/Zenny` process if it's locked before build.
+kill the `build/bin/ZenVox` process if it's locked before build.
 
 ```powershell
 pwsh msvc.ps1 cmake --preset win-release --fresh
 pwsh msvc.ps1 cmake --build build
-.\build\bin\Zenny.exe
+.\build\bin\ZenVox.exe
 ```
 
 ### translations
@@ -30,7 +30,7 @@ So adding or fixing a string means: add the row to `resources/i18n/strings.csv`,
 
 ## UI assets
 
-Icons are emoji glyphs written directly into the labels of `resources/ui/*.xml` (for example `<Label Text="🤖" TextSize="14"/>`); there is no SVG icon set and no resource compiler. The window/taskbar icon comes from `src/gui/icon.ico`, which `src/gui/CMakeLists.txt` converts into `generated/app_icon_png.h` (embedded PNG) and `generated/zenny_gui.rc`.
+Icons are emoji glyphs written directly into the labels of `resources/ui/*.xml` (for example `<Label Text="🤖" TextSize="14"/>`); there is no SVG icon set and no resource compiler. The window/taskbar icon comes from `src/gui/icon.ico`, which `src/gui/CMakeLists.txt` converts into `generated/app_icon_png.h` (embedded PNG) and `generated/zenvox_gui.rc`.
 
 ## Local HTTP / OpenAI-Compatible Service
 

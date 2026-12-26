@@ -1,4 +1,5 @@
 key,zh-CN,en
+app.name,禅声 ZenVox,ZenVox
 app.subtitle,桌面 AI 与语音工作台,Desktop AI & Voice Studio
 nav.chat,对话,Chat
 nav.history,听写记录,Dictation Log
@@ -81,7 +82,7 @@ chat.scroll_to_bottom,滚动到底部,Scroll to bottom
 chat.thinking,正在思考...,Thinking...
 chat.role.user,你,You
 chat.role.system,系统提示,System
-chat.role.assistant,Zenny,Zenny
+chat.role.assistant,禅声,ZenVox
 chat.model.unconfigured,未配置 LLM 模型,LLM model not configured
 chat.model.no_key,"模型: {0} (未填写 API Key)","Model: {0} (API Key missing)"
 chat.model.active,"模型: {0}","Model: {0}"
@@ -120,11 +121,11 @@ chat.voice_call.interrupt,打断,Interrupt
 chat.voice_call.end,结束,End
 chat.voice_call.restore_tip,打开主窗口,Open Main Window
 chat.voice_call.failed,"语音对话失败: {0}","Voice conversation failed: {0}"
-chat.welcome,"**Zenny 助手** 🤖 有什么可以帮你的？
+chat.welcome,"**禅声助手** 🤖 有什么可以帮你的？
 
-你可以直接提问，或让我使用当前挂载的工具（Zenny 设置、Shell 命令、MCP 工具）来完成任务。","**Zenny Assistant** 🤖 How can I help you?
+你可以直接提问，或让我使用当前挂载的工具（禅声设置、Shell 命令、MCP 工具）来完成任务。","**ZenVox Assistant** 🤖 How can I help you?
 
-Ask anything, or let me use the tools currently mounted (Zenny settings, shell commands, MCP tools) to get things done."
+Ask anything, or let me use the tools currently mounted (ZenVox settings, shell commands, MCP tools) to get things done."
 
 history.title,听写记录,Dictation Log
 history.search_placeholder,搜索历史...,Search history...
@@ -229,7 +230,7 @@ settings.llm.history_rounds,复用的历史轮数,Reused History Rounds
 settings.llm.history_rounds_invalid,历史轮数必须是 0 到 100 的整数,History rounds must be an integer between 0 and 100
 settings.llm.max_iterations,工具调用轮数,Max Tool Rounds
 settings.llm.max_iterations_invalid,最大工具调用轮数必须是 1 到 200 的整数,Max tool rounds must be an integer between 1 and 200
-settings.llm.assistant_zenny_tools,挂载 Zenny 设置工具（get_app_state / search_history / update_config）,Mount Zenny settings tools (get_app_state / search_history / update_config)
+settings.llm.assistant_zenny_tools,挂载禅声设置工具（get_app_state / search_history / update_config）,Mount ZenVox settings tools (get_app_state / search_history / update_config)
 settings.llm.assistant_shell_tool,挂载 Shell 命令工具（run_shell）,Mount shell command tool (run_shell)
 settings.llm.assistant_shell_confirm,执行 Shell 命令前需确认,Confirm before running shell commands
 settings.llm.mcp_servers,MCP 服务器,MCP Servers
@@ -265,7 +266,7 @@ settings.llm.token_reset,重置统计,Reset Stats
 settings.speech.section,语音引擎,Speech Engine
 settings.speech.asr_model,语音识别模型,ASR Model
 settings.speech.hotwords,热词列表（用空格分隔，提升专有名词识别率）,Hotwords (space-separated for ASR & LLM)
-settings.speech.hotwords_ph,例如: Zenny SherpaONNX,e.g. Zenny SherpaONNX
+settings.speech.hotwords_ph,例如: ZenVox SherpaONNX,e.g. ZenVox SherpaONNX
 settings.speech.tts_provider,语音合成引擎,TTS Engine
 settings.speech.tts_edge,Edge TTS (在线),Edge TTS (Online)
 settings.speech.tts_melo,MeloTTS (本地),MeloTTS (Local)
@@ -304,7 +305,7 @@ settings.capture.hint,提示：修改后点击右上角“保存”生效。截�
 
 settings.about.section,关于,About
 settings.about.name,软件名称,Application
-settings.about.name_val,Zenny — 语音输入法与智能助手,Zenny — Voice Input & AI Assistant
+settings.about.name_val,禅声 ZenVox — 桌面 AI 与语音工作台,ZenVox — Desktop AI & Voice Studio
 settings.about.version,当前版本,Version
 settings.about.author,作者,Author
 settings.about.homepage,项目主页,Homepage
@@ -313,9 +314,10 @@ settings.about.framework,界面框架,UI Framework
 tray.show,显示主窗口,Show Window
 tray.hide,隐藏到托盘,Hide to Tray
 tray.stop_voice_call,结束语音对话,End Voice Conversation
-tray.quit,退出 Zenny,Quit Zenny
+tray.quit,退出禅声,Quit ZenVox
+recording.editor.title,禅声视频剪辑,ZenVox Video Editor
 onboarding.title,首次设置,First-time Setup
-onboarding.heading,欢迎使用 Zenny,Welcome to Zenny
+onboarding.heading,欢迎使用禅声,Welcome to ZenVox
 onboarding.desc,首次启动需要完成以下设置：下载语音识别模型（必需），并可按需填写大语言模型 API Key。,Finish the setup below: download the speech recognition model (required) and optionally enter an LLM API key.
 onboarding.asr_title,语音识别模型（必需）,Speech recognition model (required)
 onboarding.asr_desc,默认模型为 SenseVoice（多语言、离线）。下载完成后才能继续。,The default model is SenseVoice (multilingual and offline). Download it to continue.

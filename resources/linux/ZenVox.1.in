@@ -1,12 +1,12 @@
-.TH ZENNY 1 "December 2026" "Zenny @PROJECT_VERSION@" "User Commands"
+.TH ZENVOX 1 "December 2026" "ZenVox @PROJECT_VERSION@" "User Commands"
 .SH NAME
-Zenny \- local speech recognition and voice input
+ZenVox \- desktop AI and voice studio
 .SH SYNOPSIS
-.B Zenny
+.B ZenVox
 .SH DESCRIPTION
-.B Zenny
-provides local speech recognition, global voice-input shortcuts, OCR, and
-optional AI-assisted text processing through a graphical desktop application.
+.B ZenVox
+combines a desktop AI assistant, voice conversation, offline speech
+recognition, global voice-input shortcuts, and OCR.
 .PP
 Downloaded models, configuration, history, and logs are stored below
 .IR ~/.local/share/ZenShawn/Zenny/ .
@@ -20,4 +20,4 @@ Downloaded speech, text-to-speech, and wake-word models.
 .SH SEE ALSO
 .BR ffmpeg (1)
 .SH HOMEPAGE
-https://zenny.myshawn.com
+https://github.com/xiaodaxia-2008/ZenVox

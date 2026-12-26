@@ -26,7 +26,7 @@ constexpr char kPortalName[] = "org.freedesktop.portal.Desktop";
 constexpr char kPortalPath[] = "/org/freedesktop/portal/desktop";
 constexpr char kShortcutsInterface[] = "org.freedesktop.portal.GlobalShortcuts";
 constexpr char kRegistryInterface[] = "org.freedesktop.host.portal.Registry";
-constexpr char kAppId[] = "com.myshawn.zenny";
+constexpr char kAppId[] = "com.myshawn.zenvox";
 
 void registerHostApplication(GDBusConnection *connection)
 {
@@ -407,7 +407,7 @@ private:
             g_variant_builder_add(
                 &properties, "{sv}", "description",
                 g_variant_new_string(entry.description.empty()
-                                         ? "Activate Zenny voice input"
+                                         ? "Activate ZenVox voice input"
                                          : entry.description.c_str()));
             g_variant_builder_add(
                 &properties, "{sv}", "preferred_trigger",

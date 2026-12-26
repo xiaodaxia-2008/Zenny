@@ -133,7 +133,7 @@ void VoiceCallOverlay::ensureCreated()
         return;
     }
     m_window = Rwindow_create(
-        "Zenny Voice Call Overlay", static_cast<int>(kWindowWidth),
+        "ZenVox Voice Call Overlay", static_cast<int>(kWindowWidth),
         static_cast<int>(kWindowHeight),
         R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN | R_WINDOW_TRANSPARENT |
             R_WINDOW_TOOL | R_WINDOW_NO_ACTIVATE | R_WINDOW_NO_RESIZE);

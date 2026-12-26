@@ -1,4 +1,4 @@
-zenny (@PROJECT_VERSION@) unstable; urgency=medium
+zenvox (@PROJECT_VERSION@) unstable; urgency=medium
 
   * Add a Wayland text-input backend based on wl-copy and ydotool,
   * falling back to AT-SPI when the daemon or tools are unavailable.

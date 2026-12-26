@@ -63,7 +63,7 @@
       "type": "StreamingParaformer",
       "languages": "zh,en",
       "modelDirName": "sherpa-onnx-streaming-paraformer-bilingual-zh-en-punct-int8",
-      "url": "https://github.com/xiaodaxia-2008/Zenny/releases/download/asr-models/streaming-paraformer-punct-int8/sherpa-onnx-streaming-paraformer-bilingual-zh-en-punct-int8.tar.bz2",
+      "url": "https://github.com/xiaodaxia-2008/ZenVox/releases/download/asr-models/streaming-paraformer-punct-int8/sherpa-onnx-streaming-paraformer-bilingual-zh-en-punct-int8.tar.bz2",
       "size": 289876673,
       "paramCount": 0,
       "streamingSupport": true,

@@ -774,9 +774,10 @@ private:
             Rtexture_set_filter(snapshotTexture, R_FILTER_NEAREST);
         }
 
-        window = Rwindow_create("Zenny Screenshot", desktopWidth, desktopHeight,
-                                R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN |
-                                    R_WINDOW_TOOL | R_WINDOW_PIXEL_EXACT);
+        window =
+            Rwindow_create("ZenVox Screenshot", desktopWidth, desktopHeight,
+                           R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN |
+                               R_WINDOW_TOOL | R_WINDOW_PIXEL_EXACT);
         if (window == R_INVALID_ID) {
             if (snapshotTexture != R_INVALID_ID) {
                 Rtexture_destroy(snapshotTexture);
@@ -2379,7 +2380,7 @@ private:
         };
 
         const Rid offscreenWindow = Rwindow_create(
-            "Zenny Screenshot Render", width, height,
+            "ZenVox Screenshot Render", width, height,
             R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN | R_WINDOW_PIXEL_EXACT);
         if (offscreenWindow == R_INVALID_ID) {
             Rtexture_destroy(texture);
@@ -2788,7 +2789,7 @@ private:
         longHoverCancel = false;
 
         longBorderWindow = Rwindow_create(
-            "Zenny Long Screenshot", width + 4, height + 4,
+            "ZenVox Long Screenshot", width + 4, height + 4,
             R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN | R_WINDOW_TRANSPARENT |
                 R_WINDOW_TOOL | R_WINDOW_CLICK_THROUGH | R_WINDOW_NO_ACTIVATE |
                 R_WINDOW_PIXEL_EXACT);
@@ -2828,7 +2829,7 @@ private:
             std::clamp(barY, screenY,
                        std::max(screenY, screenY + screenHeight - barHeight));
         longBarWindow = Rwindow_create(
-            "Zenny Long Screenshot Bar", barWidth, barHeight,
+            "ZenVox Long Screenshot Bar", barWidth, barHeight,
             R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN | R_WINDOW_TOOL |
                 R_WINDOW_NO_ACTIVATE | R_WINDOW_PIXEL_EXACT);
         if (longBarWindow != R_INVALID_ID) {

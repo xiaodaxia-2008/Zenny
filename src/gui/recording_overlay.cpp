@@ -771,7 +771,7 @@ private:
         dragging = false;
 
         borderWindow = Rwindow_create(
-            "Zenny Recording Border", width + 6, height + 6,
+            "ZenVox Recording Border", width + 6, height + 6,
             R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN | R_WINDOW_TRANSPARENT |
                 R_WINDOW_TOOL | R_WINDOW_CLICK_THROUGH | R_WINDOW_NO_ACTIVATE |
                 R_WINDOW_EXCLUDE_CAPTURE | R_WINDOW_PIXEL_EXACT);
@@ -804,7 +804,7 @@ private:
                        std::max(screenY, screenY + screenHeight - barHeight));
 
         barWindow =
-            Rwindow_create("Zenny Recording", barWidth, barHeight,
+            Rwindow_create("ZenVox Recording", barWidth, barHeight,
                            R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN |
                                R_WINDOW_TOOL | R_WINDOW_NO_ACTIVATE |
                                R_WINDOW_EXCLUDE_CAPTURE | R_WINDOW_PIXEL_EXACT);

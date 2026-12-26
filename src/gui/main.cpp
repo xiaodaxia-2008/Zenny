@@ -94,8 +94,8 @@ std::filesystem::path detectAppRoot()
         if (hasRootMarkers(dir)) {
             return dir;
         }
-        if (hasRootMarkers(dir.parent_path() / "share/zenny")) {
-            return dir.parent_path() / "share/zenny";
+        if (hasRootMarkers(dir.parent_path() / "share/zenvox")) {
+            return dir.parent_path() / "share/zenvox";
         }
     }
     return cwd;
@@ -271,11 +271,11 @@ int main()
         return 1;
     }
     zenny::gui::configureAppIdentity();
-    Rapp_set_id("com.myshawn.zenny");
+    Rapp_set_id("com.myshawn.zenvox");
     zenny::gui::prepareVulkanPreview();
     RInitDesc desc{};
     desc.backend = R_BACKEND_VULKAN;
-    desc.app_name = "Zenny";
+    desc.app_name = "ZenVox";
     if (!Rinit_ex(&desc)) {
         desc.backend = R_BACKEND_DEFAULT;
         if (!Rinit_ex(&desc)) {
@@ -299,7 +299,7 @@ int main()
 
     const auto root = detectAppRoot();
     auto logCapture = std::make_shared<zenny::gui::LogCapture>(
-        zenny::core::appDataDir() / "zenny-gui.log");
+        zenny::core::appDataDir() / "zenvox-gui.log");
     auto configStore = loadConfigStore(root);
     const auto historyPath = zenny::core::appDataDir() / "history.db";
     const auto settingsDoc =
@@ -348,6 +348,7 @@ int main()
         Rshutdown();
         return 1;
     }
+    Rwindow_set_title(window, Rtr("app.name"));
     Rwindow_set_min_size(window, 760, 520);
     zenny::gui::setAppWindowIcon(window);
     if (startMinimized) {
@@ -470,6 +471,7 @@ int main()
                 const char *lang = Rlocale_get_language();
                 activeLang = lang ? std::string(lang) : std::string{};
             }
+            Rwindow_set_title(window, Rtr("app.name"));
             chatPage->refreshLocale();
             historyPage->reload();
             tray.refreshLocale();

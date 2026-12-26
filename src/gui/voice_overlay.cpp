@@ -210,7 +210,7 @@ private:
         const bool needShow = !windowVisible;
         if (window == R_INVALID_ID) {
             window = Rwindow_create(
-                "Zenny Voice Overlay", static_cast<int>(kBaseWidth),
+                "ZenVox Voice Overlay", static_cast<int>(kBaseWidth),
                 static_cast<int>(kBaseHeight),
                 R_WINDOW_BORDERLESS | R_WINDOW_HIDDEN | R_WINDOW_TRANSPARENT |
                     R_WINDOW_TOOL | R_WINDOW_NO_ACTIVATE |

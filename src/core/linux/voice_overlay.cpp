@@ -133,19 +133,18 @@ private:
         g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
         g_variant_builder_add(&hints, "{sv}", "transient",
                               g_variant_new_boolean(TRUE));
-        g_variant_builder_add(
-            &hints, "{sv}", "desktop-entry",
-            g_variant_new_string("com.myshawn.zenny"));
+        g_variant_builder_add(&hints, "{sv}", "desktop-entry",
+                              g_variant_new_string("com.myshawn.zenvox"));
         g_variant_builder_add(&hints, "{sv}", "urgency",
                               g_variant_new_byte(m_content.busy ? 2 : 1));
         const std::string summary =
-            m_content.title.empty() ? "Zenny" : "Zenny " + m_content.title;
+            m_content.title.empty() ? "ZenVox" : "ZenVox " + m_content.title;
         GError *error = nullptr;
         GVariant *reply = g_dbus_connection_call_sync(
             m_connection, "org.freedesktop.Notifications",
             "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
             "Notify",
-            g_variant_new("(susss@as@a{sv}i)", "Zenny", m_id, "",
+            g_variant_new("(susss@as@a{sv}i)", "ZenVox", m_id, "",
                           summary.c_str(), m_content.detail.c_str(),
                           g_variant_builder_end(&actions),
                           g_variant_builder_end(&hints), timeout),

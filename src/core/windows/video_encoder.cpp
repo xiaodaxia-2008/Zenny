@@ -32,7 +32,7 @@ std::filesystem::path recordingDirectory()
         videos)
     {
         std::filesystem::path directory =
-            std::filesystem::path(videos) / "ZennyRecordings";
+            std::filesystem::path(videos) / "ZenVoxRecordings";
         CoTaskMemFree(videos);
         return directory;
     }
@@ -385,7 +385,7 @@ defaultRecordingPath(RecordingFormat format)
     GetLocalTime(&time);
     char name[80]{};
     std::snprintf(name, sizeof(name),
-                  "zenny_recording_%04u%02u%02u_%02u%02u%02u_%03u", time.wYear,
+                  "zenvox_recording_%04u%02u%02u_%02u%02u%02u_%03u", time.wYear,
                   time.wMonth, time.wDay, time.wHour, time.wMinute,
                   time.wSecond, time.wMilliseconds);
     const char *extension = format == RecordingFormat::Gif ? ".gif" : ".mp4";

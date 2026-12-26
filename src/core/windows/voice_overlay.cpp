@@ -146,7 +146,7 @@ private:
 
         HWND hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            kClassName, L"Zenny Overlay", WS_POPUP, 0, 0, kBaseWidth,
+            kClassName, L"ZenVox Overlay", WS_POPUP, 0, 0, kBaseWidth,
             kBaseHeight, nullptr, nullptr, instance, this);
         {
             std::lock_guard lock(m_mutex);

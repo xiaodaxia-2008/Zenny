@@ -129,7 +129,7 @@ LogCapture::LogCapture(std::filesystem::path logPath)
 
     m_previousLogger = spdlog::default_logger();
     m_logger =
-        std::make_shared<spdlog::logger>("zenny", sinks.begin(), sinks.end());
+        std::make_shared<spdlog::logger>("zenvox", sinks.begin(), sinks.end());
     m_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%l] %v");
     m_logger->set_level(spdlog::level::info);
     m_logger->flush_on(spdlog::level::info);

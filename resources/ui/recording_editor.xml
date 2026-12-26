@@ -1,4 +1,4 @@
-<Window Title="Zenny Video Editor" Width="920" Height="640" MinWidth="760" MinHeight="520" CustomHeader="true" Transparent="true" ClearColor="#00000000">
+<Window Title="ZenVox Video Editor" Width="920" Height="640" MinWidth="760" MinHeight="520" CustomHeader="true" Transparent="true" ClearColor="#00000000">
   <Border Name="editorWindowSurface" Padding="0" CornerRadius="0" Clip="true">
     <VBox Spacing="0">
       <Border Name="editorHeaderBorder" Padding="0,0,0,0" CornerRadius="0">

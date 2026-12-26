@@ -16,12 +16,12 @@ BEGIN
         BLOCK "080404B0"
         BEGIN
             VALUE "CompanyName", "ZenShawn"
-            VALUE "FileDescription", "Zenny Desktop Application"
+            VALUE "FileDescription", "ZenVox Desktop Application"
             VALUE "FileVersion", "@PROJECT_VERSION@.0"
-            VALUE "InternalName", "Zenny"
+            VALUE "InternalName", "ZenVox"
             VALUE "LegalCopyright", "Copyright (C) 2026 ZenShawn"
-            VALUE "OriginalFilename", "Zenny.exe"
-            VALUE "ProductName", "Zenny"
+            VALUE "OriginalFilename", "ZenVox.exe"
+            VALUE "ProductName", "ZenVox"
             VALUE "ProductVersion", "@PROJECT_VERSION@.0"
         END
     END

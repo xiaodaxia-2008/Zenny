@@ -141,7 +141,7 @@ GVariant *actionParameters(std::string_view component, std::string_view id,
     g_variant_builder_init(&action, G_VARIANT_TYPE("as"));
     g_variant_builder_add(&action, "s", std::string(component).c_str());
     g_variant_builder_add(&action, "s", std::string(id).c_str());
-    g_variant_builder_add(&action, "s", "Zenny");
+    g_variant_builder_add(&action, "s", "ZenVox");
     g_variant_builder_add(&action, "s", std::string(description).c_str());
     return g_variant_new("(@as)", g_variant_builder_end(&action));
 }
@@ -172,7 +172,7 @@ bool setShortcutActive(GDBusConnection *connection,
     g_variant_builder_init(&action, G_VARIANT_TYPE("as"));
     g_variant_builder_add(&action, "s", std::string(component).c_str());
     g_variant_builder_add(&action, "s", std::string(id).c_str());
-    g_variant_builder_add(&action, "s", "Zenny");
+    g_variant_builder_add(&action, "s", "ZenVox");
     g_variant_builder_add(&action, "s", std::string(description).c_str());
     reply = g_dbus_connection_call_sync(
         connection, kKWinService, kManagerPath, kManagerInterface,

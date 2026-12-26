@@ -1539,7 +1539,7 @@ int zenny::core::runService(const ServiceOptions &options,
             }
         };
         // GNOME keeps its own copy of global shortcut bindings in the same
-        // store that GNOME Settings reads. A hotkey saved in Zenny is pushed
+        // store that GNOME Settings reads. A hotkey saved in ZenVox is pushed
         // there once, when it changes: no background polling of the desktop
         // state, the app side is simply mirrored into the desktop.
         const std::array<std::pair<const char *, const char *>, 3>
@@ -2125,14 +2125,14 @@ int zenny::core::runService(const ServiceOptions &options,
                               : zenny::core::createSystemTray();
         if (systemTray) {
             const std::string serviceUrl = "http://" + allowedHost;
-            systemTray->start("Zenny", serviceUrl,
+            systemTray->start("ZenVox", serviceUrl,
                               {[&] { trayExitRequested = true; },
                                configPath.parent_path(), std::string{}});
         }
         if (options.onListening) {
             options.onListening(actualPort);
         }
-        spdlog::info("Zenny listening on http://{} (config: {})", allowedHost,
+        spdlog::info("ZenVox listening on http://{} (config: {})", allowedHost,
                      configPath.string());
         if (!options.noHotkey) {
             const auto state = store.state();
@@ -3888,7 +3888,7 @@ int zenny::core::runService(const ServiceOptions &options,
         if (hostStreamActive && options.streamingRecognizer) {
             options.streamingRecognizer->cancel();
         }
-        spdlog::info("Zenny stopped");
+        spdlog::info("ZenVox stopped");
         return 0;
     }
     catch (const std::exception &e) {

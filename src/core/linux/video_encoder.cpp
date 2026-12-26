@@ -160,7 +160,7 @@ defaultRecordingPath(RecordingFormat format)
     const char *home = std::getenv("HOME");
     std::filesystem::path directory =
         (home && *home)
-            ? std::filesystem::path(home) / "Videos" / "ZennyRecordings"
+            ? std::filesystem::path(home) / "Videos" / "ZenVoxRecordings"
             : appDataDir() / "recordings";
     std::error_code ec;
     std::filesystem::create_directories(directory, ec);
@@ -172,7 +172,7 @@ defaultRecordingPath(RecordingFormat format)
     std::tm local{};
     localtime_r(&now, &local);
     char name[64]{};
-    std::strftime(name, sizeof(name), "zenny_recording_%Y%m%d_%H%M%S", &local);
+    std::strftime(name, sizeof(name), "zenvox_recording_%Y%m%d_%H%M%S", &local);
     const char *extension = format == RecordingFormat::Gif ? ".gif" : ".mp4";
     std::filesystem::path path = directory / (std::string(name) + extension);
     int suffix = 1;

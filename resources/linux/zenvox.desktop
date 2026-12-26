@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=ZenVox
+Name[zh_CN]=禅声
+GenericName=Desktop AI and Voice Studio
+GenericName[zh_CN]=桌面 AI 与语音工作台
+Comment=AI assistant, voice conversation, and local speech recognition
+Comment[zh_CN]=智能助手、语音通话和本地语音识别
+Exec=ZenVox
+Icon=com.myshawn.zenvox
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupNotify=true
+StartupWMClass=ZenVox

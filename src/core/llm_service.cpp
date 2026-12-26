@@ -659,7 +659,7 @@ const std::string &clientSessionId()
 std::map<std::string, std::string> providerHeaders(const std::string &endpoint)
 {
     std::map<std::string, std::string> headers;
-    headers["User-Agent"] = "Zenny/" ZENNY_CORE_VERSION;
+    headers["User-Agent"] = "ZenVox/" ZENNY_CORE_VERSION;
     if (endpoint.find("opencode.ai") != std::string::npos) {
         headers["x-opencode-session"] = clientSessionId();
     }
@@ -832,7 +832,7 @@ chat(HttpClient &http, const LlmConfig &config,
         if (api && chatOptions.zennyTools) {
             addTool(agent_sdk::makeTool(
                 "get_app_state",
-                "Read Zenny's current settings and application state.",
+                "Read ZenVox's current settings and application state.",
                 agent_sdk::make_schema({}, {}),
                 [api](const nlohmann::json &) -> nlohmann::json {
                     auto res =
@@ -852,7 +852,7 @@ chat(HttpClient &http, const LlmConfig &config,
                 {"additionalProperties", false}};
             addTool(agent_sdk::makeTool(
                 "search_history",
-                "Search or browse Zenny's voice recognition history (newest "
+                "Search or browse ZenVox's voice recognition history (newest "
                 "first). Omit or pass an empty query to list recent entries.",
                 historySchema,
                 [api](const nlohmann::json &args) -> nlohmann::json {
@@ -908,7 +908,7 @@ chat(HttpClient &http, const LlmConfig &config,
                 {"additionalProperties", false}};
             addTool(agent_sdk::makeTool(
                 "update_config",
-                "Update one or more Zenny settings. Only change settings "
+                "Update one or more ZenVox settings. Only change settings "
                 "explicitly requested by the user.",
                 configSchema,
                 [api,

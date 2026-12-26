@@ -73,7 +73,7 @@ ${ZENNY_EMBEDDED_ENTRIES}}};
 } // namespace zenny::gui
 ")
 
-add_executable(Zenny
+add_executable(ZenVox
     main.cpp
     clipboard.cpp
     chat_page.cpp
@@ -103,43 +103,43 @@ find_path(ZENNY_VULKAN_INCLUDE_DIR vulkan/vulkan.hpp
 if(NOT ZENNY_VULKAN_INCLUDE_DIR)
     message(FATAL_ERROR "Vulkan headers (vulkan.hpp) were not found")
 endif()
-target_include_directories(Zenny PRIVATE "${ZENNY_VULKAN_INCLUDE_DIR}" "${MINIAUDIO_INCLUDE_DIRS}")
+target_include_directories(ZenVox PRIVATE "${ZENNY_VULKAN_INCLUDE_DIR}" "${MINIAUDIO_INCLUDE_DIRS}")
 if(WIN32)
-    target_sources(Zenny PRIVATE windows/clipboard.cpp windows/window_appearance.cpp windows/session_alive.cpp windows/window_activation.cpp)
+    target_sources(ZenVox PRIVATE windows/clipboard.cpp windows/window_appearance.cpp windows/session_alive.cpp windows/window_activation.cpp)
 elseif(APPLE)
-    target_sources(Zenny PRIVATE macos/clipboard.cpp macos/window_appearance.cpp macos/session_alive.cpp macos/window_activation.cpp)
+    target_sources(ZenVox PRIVATE macos/clipboard.cpp macos/window_appearance.cpp macos/session_alive.cpp macos/window_activation.cpp)
 elseif(UNIX)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
-    target_sources(Zenny PRIVATE
+    target_sources(ZenVox PRIVATE
         linux/clipboard.cpp
         linux/window_appearance.cpp
         linux/session_alive.cpp
         linux/window_activation.cpp
         linux/xdg-activation-v1-protocol.c
     )
-    target_link_libraries(Zenny PRIVATE PkgConfig::WaylandClient)
+    target_link_libraries(ZenVox PRIVATE PkgConfig::WaylandClient)
 endif()
 if(WIN32)
-    target_link_libraries(Zenny PRIVATE dwmapi)
-    set_target_properties(Zenny PROPERTIES WIN32_EXECUTABLE TRUE)
+    target_link_libraries(ZenVox PRIVATE dwmapi)
+    set_target_properties(ZenVox PROPERTIES WIN32_EXECUTABLE TRUE)
     if(MSVC)
-        target_link_options(Zenny PRIVATE /ENTRY:mainCRTStartup)
+        target_link_options(ZenVox PRIVATE /ENTRY:mainCRTStartup)
     endif()
-    configure_file(zenny_gui.rc.in "${CMAKE_CURRENT_BINARY_DIR}/zenny_gui.rc" @ONLY)
-    target_sources(Zenny PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/zenny_gui.rc")
+    configure_file(zenvox_gui.rc.in "${CMAKE_CURRENT_BINARY_DIR}/zenvox_gui.rc" @ONLY)
+    target_sources(ZenVox PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/zenvox_gui.rc")
 endif()
-target_include_directories(Zenny PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(Zenny PRIVATE zenny_core raven::raven ${CMAKE_DL_LIBS})
-target_compile_definitions(Zenny PRIVATE
+target_include_directories(ZenVox PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(ZenVox PRIVATE zenny_core raven::raven ${CMAKE_DL_LIBS})
+target_compile_definitions(ZenVox PRIVATE
     ZENNY_GUI_VERSION="${PROJECT_VERSION}")
-install(TARGETS Zenny
+install(TARGETS ZenVox
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 if(UNIX AND NOT APPLE)
-    install(FILES "${PROJECT_SOURCE_DIR}/resources/linux/zenny.desktop"
+    install(FILES "${PROJECT_SOURCE_DIR}/resources/linux/zenvox.desktop"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
-        RENAME com.myshawn.zenny.desktop COMPONENT Runtime)
-    install(FILES "${PROJECT_SOURCE_DIR}/resources/linux/com.myshawn.zenny.png"
+        RENAME com.myshawn.zenvox.desktop COMPONENT Runtime)
+    install(FILES "${PROJECT_SOURCE_DIR}/resources/linux/com.myshawn.zenvox.png"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
         COMPONENT Runtime)
 endif()

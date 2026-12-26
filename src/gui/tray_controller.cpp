@@ -65,7 +65,7 @@ TrayController::TrayController(Rid mainWindow) : m_mainWindow(mainWindow)
         const auto icon = makeTrayIconRgba();
         Rtray_set_icon(m_tray, icon.data(), 32, 32);
     }
-    Rtray_set_tooltip(m_tray, "Zenny");
+    Rtray_set_tooltip(m_tray, Rtr("app.name"));
 
     rebuildMenu();
     Rtray_set_clicked_callback(
@@ -187,6 +187,9 @@ void TrayController::hideMainWindow()
 
 void TrayController::refreshLocale()
 {
+    if (m_tray != R_INVALID_ID) {
+        Rtray_set_tooltip(m_tray, Rtr("app.name"));
+    }
     if (m_showItem != R_INVALID_ID) {
         Rmenu_item_set_text(m_showItem, Rtr("tray.show"));
     }

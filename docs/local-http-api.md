@@ -1,6 +1,6 @@
 # Local HTTP API
 
-Zenny embeds an HTTP host for the Qt-independent core. Open
+ZenVox embeds an HTTP host for the Qt-independent core. Open
 `http://127.0.0.1:8767/ui` to chat, configure the selected LLM provider and
 common settings, or control recording. The page is served by the application;
 it sends LLM requests through the service, and the configured API key is never
@@ -14,7 +14,7 @@ The configured host must be a loopback IP address; older settings such as
 `0.0.0.0` must be changed to `127.0.0.1` or `::1`. Browser-origin requests are
 rejected by default.
 
-User configuration is stored in the per-user AppData directory (`%APPDATA%\ZenShawn\Zenny\config.json` on Windows, `~/.local/share/ZenShawn/Zenny/config.json` on Linux, `~/Library/Application Support/Zenny/config.json` on macOS, or `$ZENNY_DATA_DIR/config.json`). The application locates the data root from the current directory, the executable directory, and the installed `share/zenny` directory next to `bin`. The user configuration file is created on the first successful update.
+User configuration is stored in the per-user AppData directory (`%APPDATA%\ZenShawn\Zenny\config.json` on Windows, `~/.local/share/ZenShawn/Zenny/config.json` on Linux, `~/Library/Application Support/Zenny/config.json` on macOS, or `$ZENNY_DATA_DIR/config.json`). The application locates the data root from the current directory, the executable directory, and the installed `share/zenvox` directory next to `bin`. The user configuration file is created on the first successful update.
 
 History is stored in `history.db` next to the selected configuration file.
 Successful non-empty file, streaming, and microphone transcriptions are saved.

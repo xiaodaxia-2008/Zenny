@@ -20,7 +20,7 @@
         <Label Text="ZenShawn (xiaodaxia)" Slot.VAlign="Center" Slot.Fill="1"/>
       </SettingRow>
       <SettingRow Label="@settings.about.homepage">
-        <Label Text="[https://github.com/xiaodaxia-2008/Zenny](https://github.com/xiaodaxia-2008/Zenny)" Markdown="true" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
+        <Label Text="[https://github.com/xiaodaxia-2008/ZenVox](https://github.com/xiaodaxia-2008/ZenVox)" Markdown="true" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
       </SettingRow>
       <SettingRow Label="@settings.about.framework">
         <Label Name="aboutFrameworkLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>

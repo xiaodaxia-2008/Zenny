@@ -88,10 +88,18 @@ private:
     std::deque<PolishTurn> m_turns;
 };
 
+struct ChatUsage
+{
+    std::uint64_t inputTokens = 0;
+    std::uint64_t outputTokens = 0;
+    std::uint64_t cachedTokens = 0;
+};
+
 struct ChatResult
 {
     std::string text;
     bool configUpdated = false;
+    ChatUsage usage;
 };
 
 struct ChatProgressEvent

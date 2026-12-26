@@ -14,6 +14,7 @@ struct ChatStoredMessage
     bool isError = false;
     std::string outline;
     int toolCount = 0;
+    std::string modelPrefix;
 };
 
 struct ChatSessionRecord
@@ -22,6 +23,9 @@ struct ChatSessionRecord
     std::string title;
     std::int64_t createdAt = 0;
     std::int64_t updatedAt = 0;
+    std::uint64_t inputTokens = 0;
+    std::uint64_t outputTokens = 0;
+    std::uint64_t cachedTokens = 0;
     std::vector<ChatStoredMessage> messages;
 };
 

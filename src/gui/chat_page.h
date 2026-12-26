@@ -66,6 +66,9 @@ private:
         std::string outline;
         int toolCount = 0;
         std::vector<std::string> imagesBase64;
+        // Hidden prefix prepended only when sending history to the model
+        // (keeps UI clean and preserves prefix caching across turns).
+        std::string modelPrefix;
     };
 
     struct ChatTab
@@ -74,6 +77,9 @@ private:
         std::string title;
         std::int64_t createdAt = 0;
         std::int64_t updatedAt = 0;
+        std::uint64_t inputTokens = 0;
+        std::uint64_t outputTokens = 0;
+        std::uint64_t cachedTokens = 0;
         bool titleRequested = false;
         bool busy = false;
         bool pendingVoiceCallEndedPrompt = false;
@@ -96,6 +102,7 @@ private:
         bool configUpdated = false;
         std::string text;
         std::string error;
+        core::ChatUsage usage;
     };
 
     struct PendingTitle
@@ -335,6 +342,7 @@ private:
         bool ok = false;
         std::string text;
         std::string error;
+        core::ChatUsage usage;
     };
 
     struct VoiceCallTtsResult

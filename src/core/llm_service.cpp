@@ -116,7 +116,8 @@ std::string formatJsonForLog(std::string_view raw)
 void logLlmExchangeAndAccumulate(std::string_view tag,
                                  std::string_view requestJson, int status,
                                  std::string_view responseBody,
-                                 std::string_view error)
+                                 std::string_view error,
+                                 ChatUsage *callUsage = nullptr)
 {
     spdlog::info("[llm][{}] Request JSON:\n{}", tag,
                  formatJsonForLog(requestJson));
@@ -140,6 +141,14 @@ void logLlmExchangeAndAccumulate(std::string_view tag,
             hasUsage = true;
             cacheHit = static_cast<std::uint64_t>(
                 it->value("prompt_cache_hit_tokens", 0.0));
+            if (cacheHit == 0) {
+                if (const auto dit = it->find("prompt_tokens_details");
+                    dit != it->end() && dit->is_object())
+                {
+                    cacheHit = static_cast<std::uint64_t>(
+                        dit->value("cached_tokens", 0.0));
+                }
+            }
             const auto cacheMiss = static_cast<std::uint64_t>(
                 it->value("prompt_cache_miss_tokens", 0.0));
             prompt =
@@ -171,6 +180,11 @@ void logLlmExchangeAndAccumulate(std::string_view tag,
             }
         }
         if (hasUsage) {
+            if (callUsage) {
+                callUsage->inputTokens += prompt;
+                callUsage->outputTokens += completion;
+                callUsage->cachedTokens += cacheHit;
+            }
             LlmTokenStats snapshot;
             {
                 std::lock_guard lock(g_llmStatsMutex);
@@ -325,8 +339,10 @@ std::string sanitizeGeminiRequestBody(const std::string &body)
 class AgentTransport final : public agent_sdk::HttpTransport
 {
 public:
-    explicit AgentTransport(HttpClient &client, bool isGemini = false)
-        : m_client(client), m_isGemini(isGemini)
+    explicit AgentTransport(HttpClient &client, bool isGemini = false,
+                            std::shared_ptr<ChatUsage> callUsage = {})
+        : m_client(client), m_isGemini(isGemini),
+          m_callUsage(std::move(callUsage))
     {
     }
 
@@ -338,9 +354,9 @@ public:
         HttpRequest outgoing{request.url, request.headers, body,
                              options.read_timeout};
         auto response = m_client.post(outgoing);
-        logLlmExchangeAndAccumulate("chat", outgoing.body,
-                                    static_cast<int>(response.status),
-                                    response.body, response.error);
+        logLlmExchangeAndAccumulate(
+            "chat", outgoing.body, static_cast<int>(response.status),
+            response.body, response.error, m_callUsage.get());
         agent_sdk::HttpResponse result;
         result.status = static_cast<int>(response.status);
         result.body = std::move(response.body);
@@ -420,6 +436,7 @@ public:
 private:
     HttpClient &m_client;
     bool m_isGemini = false;
+    std::shared_ptr<ChatUsage> m_callUsage;
 };
 
 void trimWhitespace(std::string &text)
@@ -1071,11 +1088,13 @@ chat(HttpClient &http, const LlmConfig &config,
                              server.name, error.what());
             }
         }
+        auto callUsage = std::make_shared<ChatUsage>();
         agent_sdk::Agent agent(
             useGemini ? agent_sdk::LlmProvider::GEMINI
                       : agent_sdk::LlmProvider::OPENAI_COMPATIBLE,
             config.model, systemPrompt, std::move(tools), options,
-            config.apiKey, std::make_unique<AgentTransport>(http, useGemini));
+            config.apiKey,
+            std::make_unique<AgentTransport>(http, useGemini, callUsage));
         agent.setHistory("request", history);
         const auto &lastMessage = messages.back();
         std::vector<agent_sdk::ContentPart> lastParts;
@@ -1141,7 +1160,7 @@ chat(HttpClient &http, const LlmConfig &config,
         if (text.empty() && configUpdated) {
             text = "已更新配置。";
         }
-        return ChatResult{std::move(text), configUpdated};
+        return ChatResult{std::move(text), configUpdated, *callUsage};
     }
 
     catch (const std::exception &error) {

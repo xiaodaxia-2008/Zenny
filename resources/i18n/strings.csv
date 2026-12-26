@@ -97,6 +97,9 @@ chat.reasoning.low,低,Low
 chat.reasoning.medium,中,Medium
 chat.reasoning.high,高,High
 chat.context_tooltip,"上下文 {0}%：{1} / {2} 字节","Context {0}%: {1} / {2} bytes"
+chat.context_tokens_in,"输入：{0} tokens","Input: {0} tokens"
+chat.context_tokens_out,"输出：{0} tokens","Output: {0} tokens"
+chat.context_tokens_cached,"缓存：{0} tokens（命中率 {1}%）","Cached: {0} tokens ({1}% hit)"
 chat.voice,语音输入,Voice input
 chat.voice_tip,语音输入,Voice input
 chat.voice_recording,⏹,⏹

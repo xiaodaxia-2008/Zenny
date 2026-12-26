@@ -19,11 +19,15 @@ std::atomic<std::uint64_t> g_sessionCounter{0};
 
 nlohmann::json serializeMessage(const ChatStoredMessage &message)
 {
-    return {
+    nlohmann::json json = {
         {"role", message.role},           {"content", message.content},
         {"isError", message.isError},     {"outline", message.outline},
         {"toolCount", message.toolCount},
     };
+    if (!message.modelPrefix.empty()) {
+        json["modelPrefix"] = message.modelPrefix;
+    }
+    return json;
 }
 
 ChatStoredMessage parseMessage(const nlohmann::json &json)
@@ -37,6 +41,7 @@ ChatStoredMessage parseMessage(const nlohmann::json &json)
     message.isError = json.value("isError", false);
     message.outline = json.value("outline", std::string{});
     message.toolCount = json.value("toolCount", 0);
+    message.modelPrefix = json.value("modelPrefix", std::string{});
     return message;
 }
 } // namespace
@@ -89,6 +94,12 @@ ChatSessionsSnapshot loadChatSessions(const std::filesystem::path &path)
                 record.title = item.value("title", std::string{});
                 record.createdAt = item.value("createdAt", std::int64_t{0});
                 record.updatedAt = item.value("updatedAt", std::int64_t{0});
+                record.inputTokens =
+                    item.value("inputTokens", std::uint64_t{0});
+                record.outputTokens =
+                    item.value("outputTokens", std::uint64_t{0});
+                record.cachedTokens =
+                    item.value("cachedTokens", std::uint64_t{0});
                 if (const auto mit = item.find("messages");
                     mit != item.end() && mit->is_array())
                 {
@@ -144,6 +155,9 @@ bool saveChatSessions(const std::filesystem::path &path,
             {"title", record.title},
             {"createdAt", record.createdAt},
             {"updatedAt", record.updatedAt},
+            {"inputTokens", record.inputTokens},
+            {"outputTokens", record.outputTokens},
+            {"cachedTokens", record.cachedTokens},
             {"messages", std::move(messagesJson)},
         });
     }

@@ -36,23 +36,16 @@ constexpr std::array<const char *, 4> kReasoningLabelKeys = {
     "chat.reasoning.default", "chat.reasoning.low", "chat.reasoning.medium",
     "chat.reasoning.high"};
 
-constexpr const char *kVoiceCallSystemPrompt =
-    "当前处于双向语音对话模式。你的回复会直接通过语音合成（TTS）朗读给用户听。"
-    "请务必遵守以下要求："
-    "1. 回复尽量简短、口语化、自然直接，通常控制在 1 到 3 句话内；"
-    "2. 严禁输出任何 Markdown 格式（不要使用 # 标题、**加粗**、*斜体*、"
-    "列表符号 -/*、代码块、表格、引用 > 或链接语法）；"
-    "3. 仅使用纯文本，必要时用自然停顿和标点表达层次。";
 constexpr const char *kVoiceCallStartTurnHint =
     "[系统提示：已开启双向语音对话模式。"
-    "本轮及后续语音回复请尽量简短、口语化，仅输出纯文本，"
-    "不要使用 Markdown 格式。]\n\n";
-constexpr const char *kVoiceCallEndSystemPrompt =
-    "双向语音对话模式已结束。当前已恢复普通文字对话模式，"
-    "请按照正常格式进行回复（可以正常使用 Markdown、标题、列表、代码块等），"
-    "不必再刻意简短或限制为纯文本。";
+    "你的回复会直接通过语音合成（TTS）朗读给用户听。"
+    "请务必简短、口语化、自然直接（通常 1 到 3 句话），"
+    "严禁输出任何 Markdown 格式（不要使用 # 标题、**加粗**、列表符号、"
+    "代码块、表格或引用），仅输出纯文本。]\n\n";
 constexpr const char *kVoiceCallEndTurnHint =
-    "[系统提示：双向语音对话模式已结束，请恢复正常格式进行输出。]\n\n";
+    "[系统提示：双向语音对话模式已结束。"
+    "已恢复普通文字对话模式，请按照正常格式进行输出"
+    "（可正常使用 Markdown、标题、列表、代码块等）。]\n\n";
 
 constexpr const char *kMicSvg =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>)";
@@ -335,6 +328,9 @@ void ChatPage::loadSessionsOnStartup()
             tab.title = saved->title;
             tab.createdAt = saved->createdAt;
             tab.updatedAt = saved->updatedAt;
+            tab.inputTokens = saved->inputTokens;
+            tab.outputTokens = saved->outputTokens;
+            tab.cachedTokens = saved->cachedTokens;
             tab.titleRequested = !saved->messages.empty();
             for (const auto &msg : saved->messages) {
                 tab.messages.push_back(RuntimeMessage{msg.role,
@@ -342,7 +338,8 @@ void ChatPage::loadSessionsOnStartup()
                                                       msg.isError,
                                                       msg.outline,
                                                       msg.toolCount,
-                                                      {}});
+                                                      {},
+                                                      msg.modelPrefix});
             }
             m_tabs.push_back(std::move(tab));
         }
@@ -380,9 +377,13 @@ void ChatPage::syncTabToSavedSessions(const ChatTab &tab)
     record.title = tab.title;
     record.createdAt = tab.createdAt;
     record.updatedAt = tab.updatedAt;
+    record.inputTokens = tab.inputTokens;
+    record.outputTokens = tab.outputTokens;
+    record.cachedTokens = tab.cachedTokens;
     for (const auto &msg : tab.messages) {
         record.messages.push_back(core::ChatStoredMessage{
-            msg.role, msg.content, msg.isError, msg.outline, msg.toolCount});
+            msg.role, msg.content, msg.isError, msg.outline, msg.toolCount,
+            msg.modelPrefix});
     }
     if (auto *existing = findSavedSession(tab.id)) {
         *existing = std::move(record);
@@ -585,6 +586,9 @@ void ChatPage::openOrFocusSession(const std::string &id)
     tab.title = saved->title;
     tab.createdAt = saved->createdAt;
     tab.updatedAt = saved->updatedAt;
+    tab.inputTokens = saved->inputTokens;
+    tab.outputTokens = saved->outputTokens;
+    tab.cachedTokens = saved->cachedTokens;
     tab.titleRequested = true;
     for (const auto &msg : saved->messages) {
         tab.messages.push_back(RuntimeMessage{msg.role,
@@ -592,7 +596,8 @@ void ChatPage::openOrFocusSession(const std::string &id)
                                               msg.isError,
                                               msg.outline,
                                               msg.toolCount,
-                                              {}});
+                                              {},
+                                              msg.modelPrefix});
     }
     m_tabs.push_back(std::move(tab));
     m_activeTabIndex = m_tabs.size() - 1;
@@ -1490,13 +1495,33 @@ void ChatPage::updateContextIndicator()
     m_contextRingState.fillA = fa;
     m_contextRingState.value = static_cast<float>(percent) / 100.0f;
     if (m_contextRing != R_INVALID_ID) {
+        const auto &tab = activeTab();
         const std::string percentStr = std::to_string(percent);
         const std::string bytesStr = std::to_string(bytes);
         const std::string capacityStr = std::to_string(kContextCapacityBytes);
         const char *args[3] = {percentStr.c_str(), bytesStr.c_str(),
                                capacityStr.c_str()};
-        Rwidget_set_tooltip(m_contextRing,
-                            Rtr_format("chat.context_tooltip", args, 3));
+        std::string tooltip = Rtr_format("chat.context_tooltip", args, 3);
+        const std::string inStr = std::to_string(tab.inputTokens);
+        const std::string outStr = std::to_string(tab.outputTokens);
+        const std::string cachedStr = std::to_string(tab.cachedTokens);
+        const int hitRate =
+            tab.inputTokens > 0
+                ? static_cast<int>(std::min<std::uint64_t>(
+                      100, (tab.cachedTokens * 100 + tab.inputTokens / 2) /
+                               tab.inputTokens))
+                : 0;
+        const std::string hitRateStr = std::to_string(hitRate);
+        const char *inArgs[1] = {inStr.c_str()};
+        const char *outArgs[1] = {outStr.c_str()};
+        const char *cachedArgs[2] = {cachedStr.c_str(), hitRateStr.c_str()};
+        tooltip += "\n";
+        tooltip += Rtr_format("chat.context_tokens_in", inArgs, 1);
+        tooltip += "\n";
+        tooltip += Rtr_format("chat.context_tokens_out", outArgs, 1);
+        tooltip += "\n";
+        tooltip += Rtr_format("chat.context_tokens_cached", cachedArgs, 2);
+        Rwidget_set_tooltip(m_contextRing, tooltip.c_str());
         Rwidget_invalidate(m_contextRing);
     }
 }
@@ -2183,6 +2208,49 @@ void ChatPage::startChatRequestForActiveTab()
     const std::string tabId = tab.id;
 
     const auto config = loadLlmConfig();
+    if (config.endpoint.empty() || config.model.empty()) {
+        const std::string err = Rtr("chat.error.no_config");
+        tab.messages.push_back(RuntimeMessage{"system", err, true, {}, 0, {}});
+        appendMessageBubble("system", err, true);
+        saveSessions();
+        return;
+    }
+
+    // Keep systemPrompt untouched for prefix-cache stability. Inject voice
+    // mode transition hints once as a hidden prefix stored directly on that
+    // user message so subsequent turns keep an identical history prefix.
+    const bool inVoiceCallForTab =
+        isVoiceCallActive() && (tab.id == m_voiceCallTabId);
+    const bool injectVoiceStartHint =
+        inVoiceCallForTab && !m_voiceCallStartPromptInjected;
+    const bool injectVoiceEndHint =
+        !inVoiceCallForTab && tab.pendingVoiceCallEndedPrompt;
+    if (injectVoiceStartHint || injectVoiceEndHint) {
+        for (auto it = tab.messages.rbegin(); it != tab.messages.rend(); ++it) {
+            if (!it->isError && it->role == "user") {
+                if (injectVoiceStartHint && it->modelPrefix.empty()) {
+                    it->modelPrefix = kVoiceCallStartTurnHint;
+                    spdlog::info(
+                        "[voice-chat] Attached voice-start prefix to turn");
+                }
+                else if (injectVoiceEndHint && it->modelPrefix.empty()) {
+                    it->modelPrefix = kVoiceCallEndTurnHint;
+                    spdlog::info(
+                        "[voice-chat] Attached voice-end prefix to turn");
+                }
+                break;
+            }
+        }
+        saveSessions();
+    }
+    if (inVoiceCallForTab) {
+        m_voiceCallHadTurn = true;
+        m_voiceCallStartPromptInjected = true;
+    }
+    else if (injectVoiceEndHint) {
+        tab.pendingVoiceCallEndedPrompt = false;
+    }
+
     bool hasImages = false;
     std::vector<core::ChatMessage> historyCopy;
     for (const auto &message : tab.messages) {
@@ -2194,8 +2262,11 @@ void ChatPage::startChatRequestForActiveTab()
         if (!message.imagesBase64.empty()) {
             hasImages = true;
         }
-        historyCopy.push_back(core::ChatMessage{message.role, message.content,
-                                                message.imagesBase64});
+        std::string content = message.modelPrefix.empty()
+                                  ? message.content
+                                  : (message.modelPrefix + message.content);
+        historyCopy.push_back(core::ChatMessage{
+            message.role, std::move(content), message.imagesBase64});
     }
     core::LlmConfig chatConfig = config;
     if (hasImages && chatConfig.systemPrompt.empty()) {
@@ -2206,54 +2277,7 @@ void ChatPage::startChatRequestForActiveTab()
             "translation, extracting key information, or code analysis. If "
             "the image does not contain enough information, say so clearly.";
     }
-    const bool inVoiceCallForTab =
-        isVoiceCallActive() && (tab.id == m_voiceCallTabId);
-    const bool injectVoiceStartHint =
-        inVoiceCallForTab && !m_voiceCallStartPromptInjected;
-    const bool injectVoiceEndHint =
-        !inVoiceCallForTab && tab.pendingVoiceCallEndedPrompt;
-    if (inVoiceCallForTab) {
-        if (chatConfig.systemPrompt.empty()) {
-            chatConfig.systemPrompt = "You are a helpful assistant.";
-        }
-        chatConfig.systemPrompt += "\n\n";
-        chatConfig.systemPrompt += kVoiceCallSystemPrompt;
-        if (injectVoiceStartHint && !historyCopy.empty() &&
-            historyCopy.back().role == "user")
-        {
-            historyCopy.back().content.insert(0, kVoiceCallStartTurnHint);
-        }
-    }
-    else if (injectVoiceEndHint) {
-        if (chatConfig.systemPrompt.empty()) {
-            chatConfig.systemPrompt = "You are a helpful assistant.";
-        }
-        chatConfig.systemPrompt += "\n\n";
-        chatConfig.systemPrompt += kVoiceCallEndSystemPrompt;
-        if (!historyCopy.empty() && historyCopy.back().role == "user") {
-            historyCopy.back().content.insert(0, kVoiceCallEndTurnHint);
-        }
-    }
     const core::LlmConfig &requestConfig = chatConfig;
-    if (config.endpoint.empty() || config.model.empty()) {
-        const std::string err = Rtr("chat.error.no_config");
-        tab.messages.push_back(RuntimeMessage{"system", err, true, {}, 0, {}});
-        appendMessageBubble("system", err, true);
-        saveSessions();
-        return;
-    }
-    if (inVoiceCallForTab) {
-        m_voiceCallHadTurn = true;
-        m_voiceCallStartPromptInjected = true;
-        spdlog::info(
-            "[voice-chat] Injected voice mode prompt into request (first={})",
-            injectVoiceStartHint);
-    }
-    else if (injectVoiceEndHint) {
-        tab.pendingVoiceCallEndedPrompt = false;
-        spdlog::info(
-            "[voice-chat] Injected voice-mode-ended prompt into request");
-    }
 
     if (auto it = m_workers.find(tabId); it != m_workers.end()) {
         if (it->second.joinable()) {
@@ -2344,6 +2368,7 @@ void ChatPage::startChatRequestForActiveTab()
                 reply.ok = true;
                 reply.configUpdated = result->configUpdated;
                 reply.text = std::move(result->text);
+                reply.usage = result->usage;
             }
             else {
                 reply.ok = false;
@@ -2443,6 +2468,9 @@ void ChatPage::pollPendingReplies()
         if (tab) {
             tab->busy = false;
             tab->updatedAt = core::currentUnixSeconds();
+            tab->inputTokens += reply.usage.inputTokens;
+            tab->outputTokens += reply.usage.outputTokens;
+            tab->cachedTokens += reply.usage.cachedTokens;
             if (reply.ok) {
                 tab->messages.push_back(RuntimeMessage{"assistant",
                                                        reply.text,
@@ -2487,6 +2515,7 @@ void ChatPage::pollPendingReplies()
                                                        finalToolCount,
                                                        {}});
                 if (isActive) {
+                    updateContextIndicator();
                     appendMessageBubble("system", formatted, true, finalOutline,
                                         finalToolCount);
                 }
@@ -2508,6 +2537,9 @@ void ChatPage::pollPendingReplies()
         }
         else if (auto *saved = findSavedSession(reply.tabId)) {
             saved->updatedAt = core::currentUnixSeconds();
+            saved->inputTokens += reply.usage.inputTokens;
+            saved->outputTokens += reply.usage.outputTokens;
+            saved->cachedTokens += reply.usage.cachedTokens;
             if (reply.ok) {
                 saved->messages.push_back(
                     core::ChatStoredMessage{"assistant", reply.text, false,

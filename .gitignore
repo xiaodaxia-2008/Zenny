@@ -10,6 +10,7 @@ vcpkg_installed/
 *.tar.gz
 *.deb
 *.lib
+*.obj
 third_parties/opencv/
 third_parties/onnxruntime/
 out/

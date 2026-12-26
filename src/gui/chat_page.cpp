@@ -1709,8 +1709,16 @@ void ChatPage::appendMessageBubble(const std::string &role,
 
     const bool isUser = (role == "user");
     if (isError) {
-        Rborder_set_background(card, 0.35f, 0.14f, 0.16f, 0.90f);
-        Rborder_set_outline(card, 1.0f, 0.72f, 0.28f, 0.30f, 0.85f);
+        // Use a subtle theme-adaptive red tint so text always stays legible
+        // on both light and dark themes.
+        float tr = 0.0f, tg = 0.0f, tb = 0.0f, ta = 1.0f;
+        Rtheme_get_color(R_COLOR_TEXT, &tr, &tg, &tb, &ta);
+        const bool darkTheme = (0.299f * tr + 0.587f * tg + 0.114f * tb) > 0.5f;
+        Rborder_set_material(card, R_MATERIAL_SOLID);
+        Rborder_set_background(card, 0.86f, 0.24f, 0.24f,
+                               darkTheme ? 0.22f : 0.10f);
+        Rborder_set_outline(card, 1.0f, 0.86f, 0.24f, 0.24f,
+                            darkTheme ? 0.55f : 0.40f);
     }
     else if (isUser) {
         float ar = 0.20f, ag = 0.45f, ab = 0.85f, aa = 1.0f;

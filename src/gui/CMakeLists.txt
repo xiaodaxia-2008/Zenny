@@ -130,6 +130,8 @@ if(WIN32)
         target_link_options(ZenVox PRIVATE /ENTRY:mainCRTStartup)
     endif()
     configure_file(zenvox_gui.rc.in "${CMAKE_CURRENT_BINARY_DIR}/zenvox_gui.rc" @ONLY)
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/zenvox_gui.rc" PROPERTIES
+        OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/src/gui/icon.ico")
     target_sources(ZenVox PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/zenvox_gui.rc")
 endif()
 target_include_directories(ZenVox PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

@@ -261,7 +261,7 @@ settings.llm.mcp_servers_invalid,MCP 配置必须是合法的 JSON 数组,MCP se
 settings.llm.token_stats,"Token 累计统计：请求 {0} 次 | 输入 {1} | 输出 {2} | 总计 {3}（缓存 {4}）","Token Usage: {0} reqs | Input {1} | Output {2} | Total {3} (Cached {4})"
 settings.llm.token_reset,重置统计,Reset Stats
 
-settings.speech.section,语音识别与合成 (ASR / TTS),Speech Recognition & Synthesis (ASR / TTS)
+settings.speech.section,语音引擎,Speech Engine
 settings.speech.asr_model,语音识别模型,ASR Model
 settings.speech.hotwords,热词列表（用空格分隔，提升专有名词识别率）,Hotwords (space-separated for ASR & LLM)
 settings.speech.hotwords_ph,例如: Zenny SherpaONNX,e.g. Zenny SherpaONNX

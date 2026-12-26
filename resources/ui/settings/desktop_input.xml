@@ -66,7 +66,12 @@
         </VBox>
 
         <VBox Spacing="8" Slot.Fill="1">
-          <CheckBox Name="keywordsEnabledCheck" Text="@settings.keywords.enable" Style="Switch"/>
+          <HBox Spacing="12">
+            <CheckBox Name="keywordsEnabledCheck" Text="@settings.keywords.enable" Style="Switch" Slot.VAlign="Center"/>
+            <Spacer Slot.Fill="1"/>
+            <Label Text="@settings.llm.history_rounds" Slot.VAlign="Center"/>
+            <TextInput Name="llmHistoryRoundsInput" Placeholder="20 (0-100)" Width="96" Slot.VAlign="Center"/>
+          </HBox>
           <HBox Spacing="12">
             <Label Text="@settings.keywords.asr" Width="136" Slot.VAlign="Center"/>
             <TextInput Name="stopAsrKeywordInput" Placeholder="结束录音" Slot.Fill="1"/>

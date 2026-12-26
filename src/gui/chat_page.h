@@ -76,6 +76,7 @@ private:
         std::int64_t updatedAt = 0;
         bool titleRequested = false;
         bool busy = false;
+        bool pendingVoiceCallEndedPrompt = false;
         std::string draftText;
         std::string pendingImageBase64;
         std::vector<RuntimeMessage> messages;
@@ -347,6 +348,8 @@ private:
     std::atomic<VoiceCallState> m_voiceCallState{VoiceCallState::Idle};
     std::atomic<std::uint64_t> m_voiceCallSessionId{0};
     std::string m_voiceCallTabId;
+    bool m_voiceCallHadTurn = false;
+    bool m_voiceCallStartPromptInjected = false;
     std::unique_ptr<core::MiniaudioCapture> m_voiceCallCapture;
     std::unique_ptr<core::VoiceActivityDetector> m_voiceCallVad;
     std::unique_ptr<VoicePcmPlayer> m_voiceCallPlayer;

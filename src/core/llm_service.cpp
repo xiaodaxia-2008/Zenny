@@ -832,7 +832,8 @@ chat(HttpClient &http, const LlmConfig &config,
         if (api && chatOptions.zennyTools) {
             addTool(agent_sdk::makeTool(
                 "get_app_state",
-                "Read ZenVox's current settings and application state.",
+                "Read ZenVox's general settings, such as the current mode, "
+                "hotkeys, and speech options.",
                 agent_sdk::make_schema({}, {}),
                 [api](const nlohmann::json &) -> nlohmann::json {
                     auto res =
@@ -840,7 +841,8 @@ chat(HttpClient &http, const LlmConfig &config,
                     if (!res) {
                         return {{"ok", false}, {"error", res.error()}};
                     }
-                    return {{"ok", true}, {"state", res->data}};
+                    return {{"ok", true},
+                            {"state", assistantConfigState(res->data)}};
                 }));
             const nlohmann::json historySchema = {
                 {"type", "object"},
@@ -920,7 +922,7 @@ chat(HttpClient &http, const LlmConfig &config,
                     configUpdated = true;
                     return {{"ok", true},
                             {"message", res->message},
-                            {"state", res->data}};
+                            {"state", assistantConfigState(res->data)}};
                 }));
         }
         if (chatOptions.shellTool) {

@@ -1,3 +1,4 @@
+#include "core/application_api.h"
 #include "core/config_api.h"
 #include "core/llm_service.h"
 #include "core/shell_tool.h"
@@ -69,8 +70,34 @@ int main()
             "http headers expected");
     require(options.mcpServers[2].transport == "sse",
             "sse transport expected");
-    require(!options.mcpServers[2].enabled,
-            "disabled flag should be parsed");
+    require(!options.mcpServers[2].enabled, "disabled flag should be parsed");
+
+    auto rawState = settings;
+    rawState.update({{"language", "zh"},
+                     {"activeMode", "asr_only"},
+                     {"triggerHotkey", "RightCtrl"},
+                     {"restoreClipboard", true},
+                     {"pasteDelayMs", 200},
+                     {"overlayOpacity", 1},
+                     {"apiKey", "secret"},
+                     {"llmPresets", {{"provider", {{"apiKey", "secret"}}}}},
+                     {"llmProviderId", "private-provider"},
+                     {"llmSystemPrompt", "internal prompt"},
+                     {"hotwords", {"private term"}},
+                     {"wakeWordModelUrl", "https://example.test/private"},
+                     {"futureSetting", "unknown field"},
+                     {"ttsEdgeVoice", {{"token", "secret"}}}});
+    const nlohmann::json expectedState = {{"language", "zh"},
+                                          {"activeMode", "asr_only"},
+                                          {"triggerHotkey", "RightCtrl"},
+                                          {"restoreClipboard", true},
+                                          {"pasteDelayMs", 200},
+                                          {"overlayOpacity", 1}};
+    require(assistantConfigState(rawState) == expectedState,
+            "Assistant state must expose only allowlisted settings of the "
+            "expected type");
+    require(assistantConfigState(nullptr) == nlohmann::json::object(),
+            "Unknown state shape must disclose nothing");
 
     // Configuration validation.
     require(validateConfigPatch({{"assistantZennyTools", true}}).has_value(),

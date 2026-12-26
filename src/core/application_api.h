@@ -10,6 +10,7 @@ namespace zenny::core
 {
 bool isJsonContentType(std::string_view contentType);
 bool authorizeBearer(std::string_view authorization, std::string_view apiKey);
+nlohmann::json assistantConfigState(const nlohmann::json &state);
 
 struct ApiResponse
 {

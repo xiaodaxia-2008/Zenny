@@ -7,6 +7,60 @@
 
 namespace zenny::core
 {
+nlohmann::json assistantConfigState(const nlohmann::json &state)
+{
+    using ValueType = nlohmann::json::value_t;
+    const auto expectedFields = {
+        std::pair{"language", ValueType::string},
+        std::pair{"theme", ValueType::string},
+        std::pair{"activeMode", ValueType::string},
+        std::pair{"triggerHotkey", ValueType::string},
+        std::pair{"revisionHotkey", ValueType::string},
+        std::pair{"screenshotHotkey", ValueType::string},
+        std::pair{"screenshotFormat", ValueType::string},
+        std::pair{"recordingQuality", ValueType::string},
+        std::pair{"recordingCodec", ValueType::string},
+        std::pair{"recordingAudioSource", ValueType::string},
+        std::pair{"recordingMouseHighlight", ValueType::boolean},
+        std::pair{"recordingKeyboardDisplay", ValueType::boolean},
+        std::pair{"voiceControlKeywordsEnabled", ValueType::boolean},
+        std::pair{"wakeWordEnabled", ValueType::boolean},
+        std::pair{"wakeWordLanguage", ValueType::string},
+        std::pair{"useClipboard", ValueType::boolean},
+        std::pair{"copyToClipboard", ValueType::boolean},
+        std::pair{"restoreClipboard", ValueType::boolean},
+        std::pair{"startMinimized", ValueType::boolean},
+        std::pair{"ttsProvider", ValueType::string},
+        std::pair{"ttsEdgeVoice", ValueType::string},
+        std::pair{"preferAccessibilityOverOcr", ValueType::boolean},
+        std::pair{"ocrEnglishWordsOnly", ValueType::boolean},
+    };
+
+    auto result = nlohmann::json::object();
+    for (const auto &[key, type] : expectedFields) {
+        if (const auto it = state.find(key);
+            it != state.end() && it->type() == type)
+        {
+            result[key] = *it;
+        }
+    }
+    for (const auto *key :
+         {"pasteDelayMs", "llmHistoryRounds", "assistantMaxIterations"})
+    {
+        if (const auto it = state.find(key);
+            it != state.end() && it->is_number_integer())
+        {
+            result[key] = *it;
+        }
+    }
+    if (const auto it = state.find("overlayOpacity");
+        it != state.end() && it->is_number())
+    {
+        result["overlayOpacity"] = *it;
+    }
+    return result;
+}
+
 bool authorizeBearer(std::string_view authorization, std::string_view apiKey)
 {
     if (apiKey.empty()) {

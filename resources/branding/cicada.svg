@@ -1,20 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <title>ZenVox · 禅声</title>
   <defs>
-    <linearGradient id="jade" x2="0" y2="1">
-      <stop stop-color="#215c54"/>
-      <stop offset="1" stop-color="#0d302f"/>
+    <linearGradient id="wing" x2="0" y2="1">
+      <stop stop-color="#d7ebcd"/>
+      <stop offset="1" stop-color="#89bca2"/>
     </linearGradient>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="55" fill="url(#jade)"/>
-  <path d="M116 108C91 103 68 86 41 87c-5 30 8 69 56 111 12-17 23-48 19-90Zm24 0c25-5 48-22 75-21 5 30-8 69-56 111-12-17-23-48-19-90Z" fill="#9ed5be" fill-opacity=".38" stroke="#b1dcc6" stroke-width="7" stroke-linejoin="round"/>
-  <path d="M113 116c-20 11-30 38-17 68m-7-31-29-23m34 11-12-34m61 9c20 11 30 38 17 68m7-31 29-23m-34 11 12-34" fill="none" stroke="#b1dcc6" stroke-opacity=".8" stroke-width="4" stroke-linecap="round"/>
-  <path d="M115 81c-1-10-7-17-13-21m39 21c1-10 7-17 13-21" fill="none" stroke="#e9f2dc" stroke-width="7.5" stroke-linecap="round"/>
-  <path d="M128 78c-19 0-29 9-29 20 0 9 8 14 12 19-4 38 2 66 17 87 15-21 21-49 17-87 4-5 12-10 12-19 0-11-10-20-29-20Z" fill="#e9f2dc" stroke="#1b5049" stroke-width="5"/>
-  <path d="M111 112c9 6 25 6 34 0m-17 15v55" fill="none" stroke="#578e77" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="101" cy="92" r="9" fill="#e9f2dc"/>
-  <circle cx="155" cy="92" r="9" fill="#e9f2dc"/>
-  <circle cx="101" cy="91" r="4.5" fill="#215c54"/>
-  <circle cx="155" cy="91" r="4.5" fill="#215c54"/>
-  <path d="M112 46a26 26 0 0 1 32 0m-44-12a44 44 0 0 1 56 0" fill="none" stroke="#a9d4b7" stroke-width="5.5" stroke-linecap="round"/>
+  <g stroke="#163d35" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M107 64C104 51 96 40 87 32m62 32c3-13 11-24 20-32" fill="none" stroke="#b2d8ba" stroke-width="12"/>
+    <path d="M107 64C104 51 96 40 87 32m62 32c3-13 11-24 20-32" fill="none" stroke-width="6"/>
+    <path d="M101 66c10-9 44-9 54 0 11 9 12 29 5 46 5 32-3 78-32 103-29-25-37-71-32-103-7-17-6-37 5-46Z" fill="#397666" stroke-width="6"/>
+    <path d="M115 96c-11-6-25 0-27 15-6 39 8 90 27 113 3 4 8 4 10-1 5-16 3-36 2-58l-2-49c0-9-4-16-10-20Z" fill="url(#wing)" stroke-width="6"/>
+    <path d="M141 96c11-6 25 0 27 15 6 39-8 90-27 113-3 4-8 4-10-1-5-16-3-36-2-58l2-49c0-9 4-16 10-20Z" fill="url(#wing)" stroke-width="6"/>
+  </g>
+  <path d="M103 113c-4 28 1 63 15 93m-13-54-9-13m53-26c4 28-1 63-15 93m13-54 9-13" fill="none" stroke="#508b77" stroke-width="5" stroke-linecap="round"/>
+  <path d="M96 73c14-12 50-12 64 0 3 13-7 23-32 23S93 86 96 73Z" fill="#6fa58a"/>
+  <g fill="#163d35" stroke="#b2d8ba" stroke-width="4">
+    <ellipse cx="87" cy="74" rx="11" ry="13" transform="rotate(-18 87 74)"/>
+    <ellipse cx="169" cy="74" rx="11" ry="13" transform="rotate(18 169 74)"/>
+  </g>
 </svg>

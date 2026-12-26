@@ -7,13 +7,14 @@
     </linearGradient>
   </defs>
   <rect x="8" y="8" width="240" height="240" rx="55" fill="url(#jade)"/>
-  <path d="M111 107C92 82 65 61 36 58c2 47 24 78 65 89-18 0-34-5-48-13 11 26 34 40 58 35Zm34 0c19-25 46-46 75-49-2 47-24 78-65 89 18 0 34-5 48-13-11 26-34 40-58 35Z" fill="#e8f1da"/>
-  <path d="M56 79c22 10 43 33 56 53m88-53c-22 10-43 33-56 53" fill="none" stroke="#497d6e" stroke-width="7" stroke-linecap="round"/>
-  <path d="M117 98c-2-15-10-25-21-32m43 32c2-15 10-25 21-32" fill="none" stroke="#e8f1da" stroke-width="8" stroke-linecap="round"/>
-  <circle cx="94" cy="65" r="4.5" fill="#e8f1da"/>
-  <circle cx="162" cy="65" r="4.5" fill="#e8f1da"/>
-  <path d="M128 98c-15 0-25 10-23 23l5 38c2 15 9 26 18 34 9-8 16-19 18-34l5-38c2-13-8-23-23-23Z" fill="#b9dec1" stroke="#1b5049" stroke-width="6"/>
-  <path d="M115 123h26m-23 20h20m-17 18h14" fill="none" stroke="#356e60" stroke-width="6" stroke-linecap="round"/>
-  <path d="M117 55a16 16 0 0 1 22 0m-33-14a32 32 0 0 1 44 0" fill="none" stroke="#a9d4b7" stroke-width="7" stroke-linecap="round"/>
-  <path d="M128 200c-4 7-8 11-8 16a8 8 0 0 0 16 0c0-5-4-9-8-16Z" fill="#a9d4b7"/>
+  <path d="M116 108C91 103 68 86 41 87c-5 30 8 69 56 111 12-17 23-48 19-90Zm24 0c25-5 48-22 75-21 5 30-8 69-56 111-12-17-23-48-19-90Z" fill="#9ed5be" fill-opacity=".38" stroke="#b1dcc6" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M113 116c-20 11-30 38-17 68m-7-31-29-23m34 11-12-34m61 9c20 11 30 38 17 68m7-31 29-23m-34 11 12-34" fill="none" stroke="#b1dcc6" stroke-opacity=".8" stroke-width="4" stroke-linecap="round"/>
+  <path d="M115 81c-1-10-7-17-13-21m39 21c1-10 7-17 13-21" fill="none" stroke="#e9f2dc" stroke-width="7.5" stroke-linecap="round"/>
+  <path d="M128 78c-19 0-29 9-29 20 0 9 8 14 12 19-4 38 2 66 17 87 15-21 21-49 17-87 4-5 12-10 12-19 0-11-10-20-29-20Z" fill="#e9f2dc" stroke="#1b5049" stroke-width="5"/>
+  <path d="M111 112c9 6 25 6 34 0m-17 15v55" fill="none" stroke="#578e77" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="101" cy="92" r="9" fill="#e9f2dc"/>
+  <circle cx="155" cy="92" r="9" fill="#e9f2dc"/>
+  <circle cx="101" cy="91" r="4.5" fill="#215c54"/>
+  <circle cx="155" cy="91" r="4.5" fill="#215c54"/>
+  <path d="M112 46a26 26 0 0 1 32 0m-44-12a44 44 0 0 1 56 0" fill="none" stroke="#a9d4b7" stroke-width="5.5" stroke-linecap="round"/>
 </svg>

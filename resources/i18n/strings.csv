@@ -306,6 +306,10 @@ settings.capture.hint,提示：修改后点击右上角“保存”生效。截�
 settings.about.section,关于,About
 settings.about.name,软件名称,Application
 settings.about.name_val,禅声 ZenVox — 桌面 AI 与语音工作台,ZenVox — Desktop AI & Voice Studio
+settings.about.poem_title,蝉,Cicada · 蝉
+settings.about.poem_author,唐 · 虞世南,Yu Shinan · Tang dynasty
+settings.about.poem_opening,垂緌饮清露，流响出疏桐。,垂緌饮清露，流响出疏桐。
+settings.about.poem_closing,居高声自远，非是藉秋风。,居高声自远，非是藉秋风。
 settings.about.version,当前版本,Version
 settings.about.author,作者,Author
 settings.about.homepage,项目主页,Homepage

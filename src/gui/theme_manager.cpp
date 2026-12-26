@@ -157,7 +157,7 @@ void applyTheme(int index, Rid sidebarBorder, Rid headerBorder,
     }
 }
 
-void styleThemeCard(Rid border)
+void styleThemeCard(Rid border, float solidOpacity)
 {
     if (border == R_INVALID_ID) {
         return;
@@ -167,7 +167,7 @@ void styleThemeCard(Rid border)
     const RMaterial mat = Rtheme_get_material();
     Rborder_set_material(border, mat);
     Rborder_set_background(border, pr, pg, pb,
-                           mat == R_MATERIAL_GLASS ? 0.65f : 0.95f);
+                           mat == R_MATERIAL_GLASS ? 0.65f : solidOpacity);
 
     float br = 0.0f, bg = 0.0f, bb = 0.0f, ba = 1.0f;
     Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);

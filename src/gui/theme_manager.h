@@ -30,6 +30,6 @@ void applyTheme(int index, Rid sidebarBorder = R_INVALID_ID,
                 Rid headerBorder = R_INVALID_ID,
                 Rid windowSurface = R_INVALID_ID);
 
-void styleThemeCard(Rid border);
+void styleThemeCard(Rid border, float solidOpacity = 0.95f);
 void styleMutedLabel(Rid label);
 } // namespace zenny::gui

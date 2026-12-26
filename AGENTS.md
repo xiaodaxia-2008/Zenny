@@ -30,7 +30,7 @@ So adding or fixing a string means: add the row to `resources/i18n/strings.csv`,
 
 ## UI assets
 
-Icons are emoji glyphs written directly into the labels of `resources/ui/*.xml` (for example `<Label Text="🤖" TextSize="14"/>`); there is no SVG icon set and no resource compiler. The window/taskbar icon comes from `src/gui/icon.ico`, which `src/gui/CMakeLists.txt` converts into `generated/app_icon_png.h` (embedded PNG) and `generated/zenvox_gui.rc`.
+The brand artwork lives in `resources/branding/`. The SVG files are the editable masters. The app embeds the PNG exports, and the Windows executable uses `src/gui/icon.ico`, generated from the same cicada artwork.
 
 ## Local HTTP / OpenAI-Compatible Service
 

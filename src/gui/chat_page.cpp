@@ -1053,7 +1053,7 @@ ChatPage::~ChatPage()
 void ChatPage::refreshTheme()
 {
     styleThemeCard(m_headerBorder);
-    styleThemeCard(m_contentBorder);
+    styleThemeCard(m_contentBorder, 0.72f);
     styleChatInput();
     rebuildTabBar();
     styleHistoryPopup();
@@ -1181,7 +1181,7 @@ void ChatPage::buildUi()
     }
 
     styleThemeCard(m_headerBorder);
-    styleThemeCard(m_contentBorder);
+    styleThemeCard(m_contentBorder, 0.72f);
     styleChatInput();
 
     Raction_bind(

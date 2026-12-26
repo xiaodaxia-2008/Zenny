@@ -1,33 +1,45 @@
-<VBox Spacing="8" Slot.Padding="0,0,0,0">
-  <Widget Name="SettingRow" Label="">
-    <HBox Spacing="12">
-      <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
-      <Children/>
-    </HBox>
-  </Widget>
-
-  <Border Name="aboutCard" Padding="18,16,18,16" CornerRadius="10">
-    <VBox Spacing="10">
-      <Label Text="@settings.about.section" TextSize="15"/>
-      <Separator/>
-      <SettingRow Label="@settings.about.name">
-        <Label Text="@settings.about.name_val" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
-      </SettingRow>
-      <SettingRow Label="@settings.about.version">
-        <Label Name="aboutVersionLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>
-      </SettingRow>
-      <SettingRow Label="@settings.about.author">
-        <Label Text="ZenShawn (xiaodaxia)" Slot.VAlign="Center" Slot.Fill="1"/>
-      </SettingRow>
-      <SettingRow Label="@settings.about.homepage">
-        <Label Text="[https://github.com/xiaodaxia-2008/ZenVox](https://github.com/xiaodaxia-2008/ZenVox)" Markdown="true" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
-      </SettingRow>
-      <SettingRow Label="@settings.about.framework">
-        <Label Name="aboutFrameworkLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>
-      </SettingRow>
-      <HBox Slot.HAlign="Right">
-        <Button Text="@tray.quit" OnClicked="app.quit"/>
+<ScrollBox Orientation="Vertical">
+  <VBox Spacing="8" Slot.Padding="0,0,0,0">
+    <Widget Name="SettingRow" Label="">
+      <HBox Spacing="12">
+        <Label Text="{Label}" Width="165" Slot.VAlign="Center"/>
+        <Children/>
       </HBox>
-    </VBox>
-  </Border>
-</VBox>
+    </Widget>
+
+    <Border Name="aboutCard" Padding="18,16,18,16" CornerRadius="10">
+      <VBox Spacing="10">
+        <HBox Spacing="10">
+          <Image Source="../../branding/cicada.png" Width="36" Height="36" Slot.VAlign="Center"/>
+          <Label Text="@settings.about.section" TextSize="15" Slot.VAlign="Center"/>
+        </HBox>
+        <Separator/>
+        <SettingRow Label="@settings.about.name">
+          <Label Text="@settings.about.name_val" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
+        </SettingRow>
+        <SettingRow Label="@settings.about.version">
+          <Label Name="aboutVersionLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>
+        </SettingRow>
+        <SettingRow Label="@settings.about.author">
+          <Label Text="ZenShawn (xiaodaxia)" Slot.VAlign="Center" Slot.Fill="1"/>
+        </SettingRow>
+        <SettingRow Label="@settings.about.homepage">
+          <Label Text="[https://github.com/xiaodaxia-2008/ZenVox](https://github.com/xiaodaxia-2008/ZenVox)" Markdown="true" Slot.VAlign="Center" Wrap="true" Slot.Fill="1"/>
+        </SettingRow>
+        <SettingRow Label="@settings.about.framework">
+          <Label Name="aboutFrameworkLabel" Text="" Slot.VAlign="Center" Slot.Fill="1"/>
+        </SettingRow>
+        <Separator/>
+        <VBox Spacing="6" Slot.Padding="0,8,0,10">
+          <Label Text="@settings.about.poem_title" TextSize="21" TextAlign="Center"/>
+          <Label Text="@settings.about.poem_author" TextSize="12" TextAlign="Center"/>
+          <Label Text="@settings.about.poem_opening" TextSize="17" TextAlign="Center" Wrap="true" Slot.Padding="0,4,0,0"/>
+          <Label Text="@settings.about.poem_closing" TextSize="17" TextAlign="Center" Wrap="true"/>
+        </VBox>
+        <HBox Slot.HAlign="Right">
+          <Button Text="@tray.quit" OnClicked="app.quit"/>
+        </HBox>
+      </VBox>
+    </Border>
+  </VBox>
+</ScrollBox>

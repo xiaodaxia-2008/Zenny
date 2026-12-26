@@ -1,6 +1,7 @@
-set(ZENNY_ICON_ICO "${PROJECT_SOURCE_DIR}/src/gui/icon.ico")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ZENNY_ICON_ICO}")
-file(READ "${ZENNY_ICON_ICO}" ZENNY_ICON_PNG_HEX OFFSET 724 LIMIT 1563 HEX)
+set(ZENNY_ICON_PNG "${PROJECT_SOURCE_DIR}/resources/branding/cicada.png")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ZENNY_ICON_PNG}")
+file(SIZE "${ZENNY_ICON_PNG}" ZENNY_ICON_PNG_SIZE)
+file(READ "${ZENNY_ICON_PNG}" ZENNY_ICON_PNG_HEX HEX)
 string(REGEX REPLACE "([0-9a-fA-F][0-9a-fA-F])" "0x\\1, " ZENNY_ICON_PNG_BYTES "${ZENNY_ICON_PNG_HEX}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/app_icon_png.h"
 "#pragma once
@@ -9,7 +10,7 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/app_icon_png.h"
 
 namespace zenny::gui
 {
-inline constexpr std::array<uint8_t, 1563> kAppIconPng = {
+inline constexpr std::array<uint8_t, ${ZENNY_ICON_PNG_SIZE}> kAppIconPng = {
     ${ZENNY_ICON_PNG_BYTES}
 };
 } // namespace zenny::gui
@@ -30,6 +31,8 @@ set(ZENNY_EMBEDDED_ASSETS
     "ui/settings/general.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/general.xml"
     "ui/settings/about.xml|${PROJECT_SOURCE_DIR}/resources/ui/settings/about.xml"
     "ui/onboarding.xml|${PROJECT_SOURCE_DIR}/resources/ui/onboarding.xml"
+    "branding/paulownia.png|${PROJECT_SOURCE_DIR}/resources/branding/paulownia.png"
+    "branding/cicada.png|${ZENNY_ICON_PNG}"
     "i18n/strings.csv|${PROJECT_SOURCE_DIR}/resources/i18n/strings.csv"
     "misc/config.json|${PROJECT_SOURCE_DIR}/resources/misc/config.json"
 )
@@ -139,7 +142,7 @@ if(UNIX AND NOT APPLE)
     install(FILES "${PROJECT_SOURCE_DIR}/resources/linux/zenvox.desktop"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
         RENAME com.myshawn.zenvox.desktop COMPONENT Runtime)
-    install(FILES "${PROJECT_SOURCE_DIR}/resources/linux/com.myshawn.zenvox.png"
+    install(FILES "${ZENNY_ICON_PNG}"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
-        COMPONENT Runtime)
+        RENAME com.myshawn.zenvox.png COMPONENT Runtime)
 endif()

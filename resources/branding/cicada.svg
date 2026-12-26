@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>ZenVox · 禅声</title>
+  <defs>
+    <linearGradient id="jade" x2="0" y2="1">
+      <stop stop-color="#215c54"/>
+      <stop offset="1" stop-color="#0d302f"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="55" fill="url(#jade)"/>
+  <path d="M128 81c-26-18-55-10-59 12-4 23 13 55 49 87l10-26 10 26c36-32 53-64 49-87-4-22-33-30-59-12Z" fill="#e8f1da"/>
+  <path d="M82 91c13 0 30 7 46 22 16-15 33-22 46-22M128 112v43M91 118l18 19m56-19-18 19" fill="none" stroke="#215c54" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M116 65a17 17 0 0 1 24 0M100 52a39 39 0 0 1 56 0" fill="none" stroke="#a9d4b7" stroke-width="8" stroke-linecap="round"/>
+  <path d="M128 191c-4 6-8 11-8 16a8 8 0 1 0 16 0c0-5-4-10-8-16Z" fill="#a9d4b7"/>
+</svg>

@@ -112,6 +112,7 @@ chat.voice_call.thinking,正在思考…,Thinking…
 chat.voice_call.speaking,正在播报…,Speaking…
 chat.voice_call.interrupt,打断,Interrupt
 chat.voice_call.end,结束,End
+chat.voice_call.restore_tip,打开主窗口,Open Main Window
 chat.voice_call.failed,"语音对话失败: {0}","Voice conversation failed: {0}"
 chat.welcome,"**Zenny 助手** 🤖 有什么可以帮你的？
 
@@ -294,6 +295,7 @@ settings.about.framework,界面框架,UI Framework
 
 tray.show,显示主窗口,Show Window
 tray.hide,隐藏到托盘,Hide to Tray
+tray.stop_voice_call,结束语音对话,End Voice Conversation
 tray.quit,退出 Zenny,Quit Zenny
 onboarding.title,首次设置,First-time Setup
 onboarding.heading,欢迎使用 Zenny,Welcome to Zenny

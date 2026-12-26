@@ -337,13 +337,24 @@ int main()
     }
 
     zenny::gui::TrayController tray(window);
+    zenny::gui::ChatPage *chatPageRef = nullptr;
+    auto notifyMainWindowHidden = [&chatPageRef](bool hidden) {
+        if (chatPageRef) {
+            chatPageRef->setMainWindowHidden(hidden);
+        }
+    };
     Rwindow_set_close_callback(
         window,
-        [](Rid w, void *) -> int {
+        [](Rid w, void *userData) -> int {
             Rwindow_hide(w);
+            auto *cb =
+                static_cast<decltype(notifyMainWindowHidden) *>(userData);
+            if (cb) {
+                (*cb)(true);
+            }
             return R_FALSE;
         },
-        nullptr);
+        &notifyMainWindowHidden);
 
     Rid sidebarBorder = Rwidget_find(window, "sidebarBorder");
     Rid headerBorder = Rwidget_find(window, "headerBorder");
@@ -395,6 +406,20 @@ int main()
             }
         },
         window, chatVoiceContext);
+    chatPageRef = chatPage.get();
+    chatPage->setMainWindowHidden(startMinimized);
+    chatPage->setVoiceCallStateCallback(
+        [&tray](bool active) { tray.setVoiceCallActive(active); });
+    chatPage->setRestoreWindowCallback([&] {
+        nav.selectPage(0);
+        Rwindow_focus(window);
+        zenny::gui::activateWindow(window, {});
+        chatPage->setMainWindowHidden(false);
+    });
+    tray.setVisibilityCallbacks(
+        [&chatPage] { chatPage->setMainWindowHidden(false); },
+        [&chatPage] { chatPage->setMainWindowHidden(true); });
+    tray.setStopVoiceCallCallback([&chatPage] { chatPage->stopVoiceCall(); });
     auto historyPage = std::make_unique<zenny::gui::HistoryPage>(historyPath);
     logPage = std::make_unique<zenny::gui::LogPage>(logCapture);
     settingsPage = std::make_unique<zenny::gui::SettingsPage>(
@@ -646,6 +671,7 @@ int main()
         std::string activationToken;
         if (instance.takeActivation(activationToken)) {
             zenny::gui::activateWindow(window, activationToken);
+            chatPage->setMainWindowHidden(false);
         }
         chatPage->pollPendingReplies();
         logPage->refreshIfDirty();
@@ -665,6 +691,7 @@ int main()
             nav.selectPage(0);
             Rwindow_show(window);
             zenny::gui::activateWindow(window, {});
+            chatPage->setMainWindowHidden(false);
             chatPage->attachScreenshot(std::move(base64));
         }
     }
@@ -674,6 +701,7 @@ int main()
     settingsPage.reset();
     logPage.reset();
     historyPage.reset();
+    chatPageRef = nullptr;
     chatPage.reset();
     Rshutdown();
     return 0;

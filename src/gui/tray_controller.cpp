@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <utility>
 
 namespace zenny::gui
 {
@@ -66,30 +67,7 @@ TrayController::TrayController(Rid mainWindow) : m_mainWindow(mainWindow)
     }
     Rtray_set_tooltip(m_tray, "Zenny");
 
-    m_menu = Rwidget_create(R_WIDGET_MENU);
-    m_showItem = Rmenu_add_item(m_menu, Rtr("tray.show"));
-    Rmenu_item_set_clicked_callback(
-        m_showItem,
-        [](Rid, void *userData) {
-            static_cast<TrayController *>(userData)->showMainWindow();
-        },
-        this);
-
-    m_hideItem = Rmenu_add_item(m_menu, Rtr("tray.hide"));
-    Rmenu_item_set_clicked_callback(
-        m_hideItem,
-        [](Rid, void *userData) {
-            static_cast<TrayController *>(userData)->hideMainWindow();
-        },
-        this);
-
-    Rmenu_add_separator(m_menu);
-
-    m_quitItem = Rmenu_add_item(m_menu, Rtr("tray.quit"));
-    Rmenu_item_set_clicked_callback(
-        m_quitItem, [](Rid, void *) { Rquit(0); }, nullptr);
-
-    Rtray_set_menu(m_tray, m_menu);
+    rebuildMenu();
     Rtray_set_clicked_callback(
         m_tray,
         [](Rid, RMouseButton, void *userData) {
@@ -110,10 +88,90 @@ TrayController::~TrayController()
     }
 }
 
+void TrayController::rebuildMenu()
+{
+    if (m_tray == R_INVALID_ID) {
+        return;
+    }
+    if (m_menu != R_INVALID_ID) {
+        Rwidget_destroy(m_menu);
+        m_menu = R_INVALID_ID;
+        m_showItem = R_INVALID_ID;
+        m_hideItem = R_INVALID_ID;
+        m_stopVoiceCallItem = R_INVALID_ID;
+        m_quitItem = R_INVALID_ID;
+    }
+
+    m_menu = Rwidget_create(R_WIDGET_MENU);
+    m_showItem = Rmenu_add_item(m_menu, Rtr("tray.show"));
+    Rmenu_item_set_clicked_callback(
+        m_showItem,
+        [](Rid, void *userData) {
+            static_cast<TrayController *>(userData)->showMainWindow();
+        },
+        this);
+
+    m_hideItem = Rmenu_add_item(m_menu, Rtr("tray.hide"));
+    Rmenu_item_set_clicked_callback(
+        m_hideItem,
+        [](Rid, void *userData) {
+            static_cast<TrayController *>(userData)->hideMainWindow();
+        },
+        this);
+
+    if (m_voiceCallActive) {
+        Rmenu_add_separator(m_menu);
+        m_stopVoiceCallItem =
+            Rmenu_add_item(m_menu, Rtr("tray.stop_voice_call"));
+        Rmenu_item_set_clicked_callback(
+            m_stopVoiceCallItem,
+            [](Rid, void *userData) {
+                auto *self = static_cast<TrayController *>(userData);
+                if (self && self->m_onStopVoiceCall) {
+                    self->m_onStopVoiceCall();
+                }
+            },
+            this);
+    }
+
+    Rmenu_add_separator(m_menu);
+
+    m_quitItem = Rmenu_add_item(m_menu, Rtr("tray.quit"));
+    Rmenu_item_set_clicked_callback(
+        m_quitItem, [](Rid, void *) { Rquit(0); }, nullptr);
+
+    Rtray_set_menu(m_tray, m_menu);
+}
+
+void TrayController::setVisibilityCallbacks(std::function<void()> onShow,
+                                            std::function<void()> onHide)
+{
+    m_onShow = std::move(onShow);
+    m_onHide = std::move(onHide);
+}
+
+void TrayController::setStopVoiceCallCallback(
+    std::function<void()> onStopVoiceCall)
+{
+    m_onStopVoiceCall = std::move(onStopVoiceCall);
+}
+
+void TrayController::setVoiceCallActive(bool active)
+{
+    if (m_voiceCallActive == active) {
+        return;
+    }
+    m_voiceCallActive = active;
+    rebuildMenu();
+}
+
 void TrayController::showMainWindow()
 {
     if (m_mainWindow != R_INVALID_ID) {
         Rwindow_focus(m_mainWindow);
+    }
+    if (m_onShow) {
+        m_onShow();
     }
 }
 
@@ -121,6 +179,9 @@ void TrayController::hideMainWindow()
 {
     if (m_mainWindow != R_INVALID_ID) {
         Rwindow_hide(m_mainWindow);
+    }
+    if (m_onHide) {
+        m_onHide();
     }
 }
 
@@ -131,6 +192,9 @@ void TrayController::refreshLocale()
     }
     if (m_hideItem != R_INVALID_ID) {
         Rmenu_item_set_text(m_hideItem, Rtr("tray.hide"));
+    }
+    if (m_stopVoiceCallItem != R_INVALID_ID) {
+        Rmenu_item_set_text(m_stopVoiceCallItem, Rtr("tray.stop_voice_call"));
     }
     if (m_quitItem != R_INVALID_ID) {
         Rmenu_item_set_text(m_quitItem, Rtr("tray.quit"));

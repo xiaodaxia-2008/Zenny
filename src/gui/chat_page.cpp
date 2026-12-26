@@ -950,6 +950,13 @@ void ChatPage::refreshLocale()
     populateReasoningCombo();
     updateVoiceButton();
     updateContextIndicator();
+    if (m_voiceCallOverlay) {
+        m_voiceCallOverlay->refreshLocale();
+        m_voiceCallOverlay->update(Rtr(m_voiceCallStatusKey.c_str()),
+                                   m_voiceCallState.load() ==
+                                       VoiceCallState::Speaking,
+                                   m_voiceWaveState);
+    }
     if (activeTab().messages.empty()) {
         renderActiveTabMessages();
     }
@@ -964,6 +971,7 @@ ChatPage::~ChatPage()
         m_alive->store(false);
     }
     stopVoiceCall();
+    m_voiceCallOverlay.reset();
     Raction_unbind("chat.clear");
     Raction_unbind("chat.history");
     Raction_unbind("chat.send");
@@ -1021,6 +1029,9 @@ void ChatPage::refreshTheme()
     styleHistoryPopup();
     updateContextIndicator();
     renderActiveTabMessages();
+    if (m_voiceCallOverlay) {
+        m_voiceCallOverlay->refreshTheme();
+    }
 }
 
 void ChatPage::buildUi()
@@ -1060,6 +1071,14 @@ void ChatPage::buildUi()
         Rcustom_set_paint_callback(
             m_voiceCallWave, &ChatPage::voiceWavePaintEntry, &m_voiceWaveState);
     }
+    m_voiceCallOverlay = std::make_unique<VoiceCallOverlay>();
+    m_voiceCallOverlay->setCallbacks([this] { stopVoiceCall(); },
+                                     [this] { interruptVoiceCallPlayback(); },
+                                     [this] {
+                                         if (m_onRestoreWindow) {
+                                             m_onRestoreWindow();
+                                         }
+                                     });
     m_modelCombo = Rwidget_find(m_root, "modelCombo");
     m_reasoningCombo = Rwidget_find(m_root, "reasoningEffortCombo");
     m_contextRing = Rwidget_find(m_root, "contextIndicator");
@@ -1969,6 +1988,9 @@ void ChatPage::shellApprovalTaskEntry(void *data)
     std::unique_ptr<ShellApprovalTask> task(
         static_cast<ShellApprovalTask *>(data));
     int decision = 0;
+    if (task && task->onRestoreWindow) {
+        task->onRestoreWindow();
+    }
     if (task && task->window != R_INVALID_ID) {
         Rid content = Rwidget_create(R_WIDGET_BORDER);
         Rborder_set_padding(content, 18.0f, 16.0f, 18.0f, 16.0f);
@@ -2075,7 +2097,10 @@ int ChatPage::approveShellCommand(const std::string &command)
         m_window != R_INVALID_ID ? m_window : Rwidget_get_window(m_root);
     spdlog::info("[chat] Requesting shell approval for '{}' (window={})",
                  command, window);
-    auto *task = new ShellApprovalTask{window, command, state};
+    auto *task = new ShellApprovalTask{window, command, state,
+                                       m_mainWindowHidden.load()
+                                           ? m_onRestoreWindow
+                                           : std::function<void()>{}};
     Rtask_post(&ChatPage::shellApprovalTaskEntry, task);
     std::unique_lock lock(state->mutex);
     if (!state->cv.wait_for(lock, std::chrono::minutes(5),
@@ -2816,10 +2841,11 @@ void ChatPage::pollVoiceCallTick()
     m_voiceWaveState.level = level;
     if (state == VoiceCallState::Listening) {
         m_voiceWaveState.mode = userSpeaking ? 1 : 0;
+        m_voiceCallStatusKey = userSpeaking ? "chat.voice_call.speaking_user"
+                                            : "chat.voice_call.listening";
         if (m_voiceCallStatusLabel != R_INVALID_ID) {
             Rlabel_set_text(m_voiceCallStatusLabel,
-                            Rtr(userSpeaking ? "chat.voice_call.speaking_user"
-                                             : "chat.voice_call.listening"));
+                            Rtr(m_voiceCallStatusKey.c_str()));
         }
     }
     else if (state == VoiceCallState::Speaking ||
@@ -2839,74 +2865,63 @@ void ChatPage::pollVoiceCallTick()
     if (m_voiceCallWave != R_INVALID_ID) {
         Rwidget_invalidate(m_voiceCallWave);
     }
+    if (m_voiceCallOverlay && m_voiceCallOverlay->isVisible()) {
+        m_voiceCallOverlay->update(Rtr(m_voiceCallStatusKey.c_str()),
+                                   state == VoiceCallState::Speaking,
+                                   m_voiceWaveState);
+    }
 }
 
 void ChatPage::voiceWavePaintEntry(Rid, RPainter *painter, float width,
                                    float height, void *userData)
 {
     auto *state = static_cast<VoiceWaveState *>(userData);
-    if (!state || !painter || width <= 8.0f || height <= 4.0f) {
+    if (!state) {
         return;
     }
-    constexpr int kBars = 28;
-    constexpr float kBarWidth = 3.5f;
-    constexpr float kGap = 5.0f;
-    const float totalW = static_cast<float>(kBars) * kBarWidth +
-                         static_cast<float>(kBars - 1) * kGap;
-    const float startX = std::max(0.0f, (width - totalW) * 0.5f);
-    const float cy = height * 0.5f;
-    const float maxHalf = (height - 4.0f) * 0.5f;
-    for (int i = 0; i < kBars; ++i) {
-        const float t = static_cast<float>(i) / static_cast<float>(kBars - 1);
-        const float env = std::sin(t * 3.14159265f);
-        float norm = 0.14f;
-        float alpha = state->a * 0.55f;
-        if (state->mode == 0) {
-            // Listening: gentle idle ripple boosted by live mic level.
-            const float idle =
-                0.14f + 0.10f * std::sin(state->phase * 0.7f + i * 0.45f);
-            const float mic =
-                state->level *
-                (0.55f + 0.45f * std::abs(std::sin(state->phase + i * 0.55f)));
-            norm =
-                std::clamp((idle + mic) * (0.35f + 0.65f * env), 0.12f, 1.0f);
-            alpha = state->a *
-                    std::clamp(0.45f + state->level * 0.55f, 0.45f, 1.0f);
-        }
-        else if (state->mode == 1) {
-            // Hearing user speak: lively accent waveform.
-            const float wave =
-                0.28f +
-                std::max(0.35f, state->level) *
-                    (0.45f + 0.55f * std::abs(std::sin(state->phase * 1.4f +
-                                                       i * 0.62f)));
-            norm = std::clamp(wave * (0.30f + 0.70f * env), 0.16f, 1.0f);
-            alpha = state->a;
-        }
-        else if (state->mode == 2) {
-            // Recognizing / Thinking: calm traveling pulse wave.
-            const float wave =
-                0.18f +
-                0.38f * std::pow(0.5f + 0.5f * std::sin(state->phase * 0.9f -
-                                                        i * 0.38f),
-                                 2.0f);
-            norm = std::clamp(wave * (0.4f + 0.6f * env), 0.14f, 0.85f);
-            alpha = state->a * 0.72f;
-        }
-        else {
-            // Speaking (TTS playback): energetic harmonic wave.
-            const float wave =
-                0.22f +
-                0.76f *
-                    (0.5f + 0.5f * std::sin(state->phase * 1.7f + i * 0.52f) *
-                                std::cos(state->phase * 0.9f - i * 0.27f));
-            norm = std::clamp(wave * (0.28f + 0.72f * env), 0.16f, 1.0f);
-            alpha = state->a;
-        }
-        const float halfH = std::max(2.0f, norm * maxHalf);
-        const float x = startX + static_cast<float>(i) * (kBarWidth + kGap);
-        Rdraw_rect(painter, x, cy - halfH, kBarWidth, halfH * 2.0f,
-                   kBarWidth * 0.5f, state->r, state->g, state->b, alpha);
+    paintVoiceWave(painter, width, height, *state, 28);
+}
+
+bool ChatPage::isVoiceCallActive() const
+{
+    return m_voiceCallState.load() != VoiceCallState::Idle;
+}
+
+void ChatPage::setMainWindowHidden(bool hidden)
+{
+    if (m_mainWindowHidden.exchange(hidden) == hidden) {
+        return;
+    }
+    syncVoiceCallOverlayVisibility();
+}
+
+void ChatPage::setVoiceCallStateCallback(
+    std::function<void(bool active)> callback)
+{
+    m_onVoiceCallStateChanged = std::move(callback);
+}
+
+void ChatPage::setRestoreWindowCallback(std::function<void()> callback)
+{
+    m_onRestoreWindow = std::move(callback);
+}
+
+void ChatPage::syncVoiceCallOverlayVisibility()
+{
+    if (!m_voiceCallOverlay) {
+        return;
+    }
+    const auto state = m_voiceCallState.load();
+    const bool showOverlay =
+        m_mainWindowHidden.load() && (state != VoiceCallState::Idle);
+    if (showOverlay) {
+        m_voiceCallOverlay->show();
+        m_voiceCallOverlay->update(Rtr(m_voiceCallStatusKey.c_str()),
+                                   state == VoiceCallState::Speaking,
+                                   m_voiceWaveState);
+    }
+    else {
+        m_voiceCallOverlay->hide();
     }
 }
 
@@ -2914,6 +2929,12 @@ void ChatPage::updateVoiceCallUi()
 {
     const auto state = m_voiceCallState.load();
     const bool active = (state != VoiceCallState::Idle);
+    if (m_lastNotifiedVoiceCallActive != active) {
+        m_lastNotifiedVoiceCallActive = active;
+        if (m_onVoiceCallStateChanged) {
+            m_onVoiceCallStateChanged(active);
+        }
+    }
     // Swap the entire bottom composer for the ChatGPT/Gemini-style voice bar.
     if (m_inputBorder != R_INVALID_ID) {
         Rwidget_set_visibility(m_inputBorder, active ? R_COLLAPSED : R_VISIBLE);
@@ -2947,23 +2968,25 @@ void ChatPage::updateVoiceCallUi()
                                state == VoiceCallState::Speaking ? R_VISIBLE
                                                                  : R_COLLAPSED);
     }
+    const char *key = "chat.voice_call.listening";
+    switch (state) {
+    case VoiceCallState::Recognizing:
+        key = "chat.voice_call.recognizing";
+        break;
+    case VoiceCallState::Thinking:
+        key = "chat.voice_call.thinking";
+        break;
+    case VoiceCallState::Speaking:
+    case VoiceCallState::Cooldown:
+        key = "chat.voice_call.speaking";
+        break;
+    default:
+        break;
+    }
+    m_voiceCallStatusKey = key;
     if (m_voiceCallStatusLabel != R_INVALID_ID) {
-        const char *key = "chat.voice_call.listening";
-        switch (state) {
-        case VoiceCallState::Recognizing:
-            key = "chat.voice_call.recognizing";
-            break;
-        case VoiceCallState::Thinking:
-            key = "chat.voice_call.thinking";
-            break;
-        case VoiceCallState::Speaking:
-        case VoiceCallState::Cooldown:
-            key = "chat.voice_call.speaking";
-            break;
-        default:
-            break;
-        }
         Rlabel_set_text(m_voiceCallStatusLabel, Rtr(key));
     }
+    syncVoiceCallOverlayVisibility();
 }
 } // namespace zenny::gui

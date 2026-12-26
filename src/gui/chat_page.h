@@ -7,6 +7,7 @@
 #include "../core/miniaudio_capture.h"
 #include "../core/service_runtime.h"
 #include "../core/voice_activity_detector.h"
+#include "voice_call_overlay.h"
 #include "voice_player.h"
 
 #include <Raven.h>
@@ -50,6 +51,11 @@ public:
     void refreshTheme();
     // Attaches a base64 PNG screenshot to the next user message.
     void attachScreenshot(std::string base64Png);
+    bool isVoiceCallActive() const;
+    void stopVoiceCall();
+    void setMainWindowHidden(bool hidden);
+    void setVoiceCallStateCallback(std::function<void(bool active)> callback);
+    void setRestoreWindowCallback(std::function<void()> callback);
 
 private:
     struct RuntimeMessage
@@ -188,6 +194,7 @@ private:
         Rid window = R_INVALID_ID;
         std::string command;
         std::shared_ptr<ShellApprovalState> state;
+        std::function<void()> onRestoreWindow;
     };
 
     static void shellApprovalTaskEntry(void *data);
@@ -215,18 +222,6 @@ private:
         float fillA = 1.0f;
     };
 
-    struct VoiceWaveState
-    {
-        float phase = 0.0f;
-        float level = 0.0f;
-        int mode = 0; // 0=idle/listening, 1=hearing, 2=thinking/recognizing,
-                      // 3=speaking
-        float r = 0.2f;
-        float g = 0.45f;
-        float b = 0.85f;
-        float a = 1.0f;
-    };
-
     static void contextRingPaintEntry(Rid widget, RPainter *painter,
                                       float width, float height,
                                       void *userData);
@@ -237,10 +232,10 @@ private:
     void updateVoiceButton();
     void toggleVoiceCall();
     void startVoiceCall();
-    void stopVoiceCall();
     void interruptVoiceCallPlayback();
     void pollVoiceCallTick();
     void updateVoiceCallUi();
+    void syncVoiceCallOverlayVisibility();
     void handleVoiceCallUtterance(std::uint64_t sessionId,
                                   std::vector<std::int16_t> pcm);
     void startVoiceCallTts(std::uint64_t sessionId, const std::string &text);
@@ -363,6 +358,12 @@ private:
     std::optional<VoiceCallTtsResult> m_pendingVoiceCallTts;
     std::jthread m_voiceCallAsrWorker;
     std::jthread m_voiceCallTtsWorker;
+    std::unique_ptr<VoiceCallOverlay> m_voiceCallOverlay;
+    std::atomic_bool m_mainWindowHidden{false};
+    bool m_lastNotifiedVoiceCallActive = false;
+    std::string m_voiceCallStatusKey = "chat.voice_call.listening";
+    std::function<void(bool)> m_onVoiceCallStateChanged;
+    std::function<void()> m_onRestoreWindow;
 
     std::mutex m_replyMutex;
     std::unordered_map<std::string, TabLiveProgress> m_liveProgress;

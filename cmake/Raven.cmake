@@ -11,13 +11,8 @@ set(RAVEN_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(RAVEN_BUILD_WEB OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(raven
-    URL https://github.com/xiaodaxia-2008/Raven/archive/ef52d61985484652369c904a3471fc47c6904163.tar.gz
-    URL_HASH SHA256=dff85d3e7b207dfcfe8abcc64d5665db712722f1d36ee6c67a6306f06efa2133
+    URL https://github.com/xiaodaxia-2008/Raven/archive/34f092b08d93fb186332505f33ef8b43b39696e2.tar.gz
+    URL_HASH SHA256=473a41dc0c998d67c0789795dd2c9a7094bf450307224e6383ded78d70a4a234
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(raven)
-execute_process(
-    COMMAND "${CMAKE_COMMAND}"
-        "-DRAVEN_SRC_DIR=${raven_SOURCE_DIR}"
-        -P "${CMAKE_CURRENT_LIST_DIR}/patch_raven_markdown.cmake"
-)

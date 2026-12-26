@@ -185,6 +185,7 @@ private:
                              std::size_t messageIndex = std::string::npos);
     void appendThinkingCard(const std::string &outline);
     void setBusy(bool busy);
+    void updateScrollBottomButton();
     int chatInputEvent(const REvent *event);
     void styleChatInput();
 
@@ -281,6 +282,11 @@ private:
     Rid m_messageMenu = R_INVALID_ID;
     Rid m_scrollBox = R_INVALID_ID;
     Rid m_messagesBox = R_INVALID_ID;
+    Rid m_scrollBottomWrap = R_INVALID_ID;
+    Rid m_scrollBottomBtn = R_INVALID_ID;
+    Rid m_scrollBottomIcon = R_INVALID_ID;
+    Rid m_scrollBottomTexture = R_INVALID_ID;
+    bool m_scrollBottomVisible = false;
     Rid m_thinkingCard = R_INVALID_ID;
     Rid m_thinkingOutlineLabel = R_INVALID_ID;
     Rid m_input = R_INVALID_ID;

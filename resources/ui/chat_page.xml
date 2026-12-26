@@ -14,9 +14,16 @@
   </Border>
   <Border Name="chatContentBorder" Padding="1,8,1,0" CornerRadius="8" Clip="true" Slot.Fill="1">
     <VBox Spacing="0">
-      <ScrollBox Name="chatScroll" Slot.Fill="1">
-        <VBox Name="messagesBox" Spacing="12" Slot.Padding="19,8,19,16"/>
-      </ScrollBox>
+      <Overlay Slot.Fill="1">
+        <ScrollBox Name="chatScroll">
+          <VBox Name="messagesBox" Spacing="12" Slot.Padding="19,8,19,16"/>
+        </ScrollBox>
+        <Border Name="scrollBottomWrap" Padding="0,0,0,0" CornerRadius="17" Slot.HAlign="Center" Slot.VAlign="Bottom" Slot.Padding="0,0,0,8">
+          <Button Name="scrollBottomBtn" Tooltip="@chat.scroll_to_bottom" Style="Flat" Width="34" Height="34" OnClicked="chat.scroll_to_bottom">
+            <Image Name="scrollBottomIcon" Width="16" Height="16" TintText="true"/>
+          </Button>
+        </Border>
+      </Overlay>
       <Border Name="attachmentBar" Padding="20,8,20,0">
         <HBox Spacing="8">
           <Label Name="attachmentLabel" Text="@chat.attachment.screenshot" Slot.VAlign="Center"/>

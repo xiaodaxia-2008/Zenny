@@ -53,6 +53,8 @@ constexpr const char *kStopSvg =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>)";
 constexpr const char *kSendSvg =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>)";
+constexpr const char *kArrowDownSvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>)";
 constexpr const char *kBusySvg =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>)";
 constexpr const char *kCallSvg =
@@ -973,6 +975,9 @@ void ChatPage::refreshLocale()
     populateReasoningCombo();
     updateVoiceButton();
     updateContextIndicator();
+    if (m_scrollBottomBtn != R_INVALID_ID) {
+        Rwidget_set_tooltip(m_scrollBottomBtn, Rtr("chat.scroll_to_bottom"));
+    }
     if (m_voiceCallOverlay) {
         m_voiceCallOverlay->refreshLocale();
         m_voiceCallOverlay->update(Rtr(m_voiceCallStatusKey.c_str()),
@@ -1002,6 +1007,7 @@ ChatPage::~ChatPage()
     Raction_unbind("chat.voice");
     Raction_unbind("chat.voice_call_toggle");
     Raction_unbind("chat.voice_call_interrupt");
+    Raction_unbind("chat.scroll_to_bottom");
     for (auto &[id, worker] : m_workers) {
         (void)id;
         if (worker.joinable()) {
@@ -1033,8 +1039,9 @@ ChatPage::~ChatPage()
         Rwidget_destroy(m_messageMenu);
         m_messageMenu = R_INVALID_ID;
     }
-    for (Rid *texture : {&m_micTexture, &m_stopTexture, &m_callTexture,
-                         &m_hangupTexture, &m_sendTexture, &m_busyTexture})
+    for (Rid *texture :
+         {&m_micTexture, &m_stopTexture, &m_callTexture, &m_hangupTexture,
+          &m_sendTexture, &m_busyTexture, &m_scrollBottomTexture})
     {
         if (*texture != R_INVALID_ID) {
             Rtexture_destroy(*texture);
@@ -1074,6 +1081,12 @@ void ChatPage::buildUi()
     m_historyButton = Rwidget_find(m_root, "historyButton");
     m_scrollBox = Rwidget_find(m_root, "chatScroll");
     m_messagesBox = Rwidget_find(m_root, "messagesBox");
+    m_scrollBottomWrap = Rwidget_find(m_root, "scrollBottomWrap");
+    m_scrollBottomBtn = Rwidget_find(m_root, "scrollBottomBtn");
+    m_scrollBottomIcon = Rwidget_find(m_root, "scrollBottomIcon");
+    if (m_scrollBottomWrap != R_INVALID_ID) {
+        Rwidget_set_visibility(m_scrollBottomWrap, R_COLLAPSED);
+    }
     m_input = Rwidget_find(m_root, "chatInput");
     m_sendButton = Rwidget_find(m_root, "sendButton");
     m_sendIcon = Rwidget_find(m_root, "sendButtonIcon");
@@ -1117,6 +1130,7 @@ void ChatPage::buildUi()
     m_hangupTexture = createSvgTexture(kHangupSvg);
     m_sendTexture = createSvgTexture(kSendSvg);
     m_busyTexture = createSvgTexture(kBusySvg);
+    m_scrollBottomTexture = createSvgTexture(kArrowDownSvg);
     if (m_voiceIcon != R_INVALID_ID && m_micTexture != R_INVALID_ID) {
         Rimage_set_texture(m_voiceIcon, m_micTexture);
     }
@@ -1128,6 +1142,11 @@ void ChatPage::buildUi()
     }
     if (m_sendIcon != R_INVALID_ID && m_sendTexture != R_INVALID_ID) {
         Rimage_set_texture(m_sendIcon, m_sendTexture);
+    }
+    if (m_scrollBottomIcon != R_INVALID_ID &&
+        m_scrollBottomTexture != R_INVALID_ID)
+    {
+        Rimage_set_texture(m_scrollBottomIcon, m_scrollBottomTexture);
     }
     if (m_contextRing != R_INVALID_ID) {
         Rcustom_set_paint_callback(m_contextRing,
@@ -1205,6 +1224,19 @@ void ChatPage::buildUi()
         "chat.voice_call_interrupt",
         [](Rid, const char *, void *userData) {
             static_cast<ChatPage *>(userData)->interruptVoiceCallPlayback();
+        },
+        this);
+    Raction_bind(
+        "chat.scroll_to_bottom",
+        [](Rid, const char *, void *userData) {
+            auto *page = static_cast<ChatPage *>(userData);
+            if (page->m_scrollBox != R_INVALID_ID) {
+                Rscroll_box_scroll_to_end(page->m_scrollBox);
+            }
+            page->m_scrollBottomVisible = false;
+            if (page->m_scrollBottomWrap != R_INVALID_ID) {
+                Rwidget_set_visibility(page->m_scrollBottomWrap, R_COLLAPSED);
+            }
         },
         this);
 }
@@ -2017,6 +2049,46 @@ void ChatPage::styleChatInput()
         Rwidget_set_metric(m_sendButton, R_METRIC_PADDING_Y, 6.0f);
         Rwidget_set_metric(m_sendButton, R_METRIC_CORNER_RADIUS, 10.0f);
     }
+    if (m_scrollBottomWrap != R_INVALID_ID) {
+        float ir = 1.0f, ig = 1.0f, ib = 1.0f, ia = 1.0f;
+        Rtheme_get_color(R_COLOR_INPUT, &ir, &ig, &ib, &ia);
+        Rborder_set_material(m_scrollBottomWrap, R_MATERIAL_SOLID);
+        Rborder_set_background(m_scrollBottomWrap, ir, ig, ib, 0.96f);
+        float br = 0.5f, bg = 0.5f, bb = 0.5f, ba = 1.0f;
+        Rtheme_get_color(R_COLOR_BORDER, &br, &bg, &bb, &ba);
+        Rborder_set_outline(m_scrollBottomWrap, 1.0f, br, bg, bb, ba * 0.85f);
+        Rborder_set_shadow(m_scrollBottomWrap, 10.0f, 0.0f, 3.0f);
+    }
+    if (m_scrollBottomBtn != R_INVALID_ID) {
+        Rwidget_set_metric(m_scrollBottomBtn, R_METRIC_PADDING_X, 9.0f);
+        Rwidget_set_metric(m_scrollBottomBtn, R_METRIC_PADDING_Y, 9.0f);
+        Rwidget_set_metric(m_scrollBottomBtn, R_METRIC_CORNER_RADIUS, 17.0f);
+        Rwidget_set_metric(m_scrollBottomBtn, R_METRIC_BORDER_WIDTH, 0.0f);
+    }
+}
+
+void ChatPage::updateScrollBottomButton()
+{
+    if (m_scrollBottomWrap == R_INVALID_ID || m_scrollBox == R_INVALID_ID ||
+        m_messagesBox == R_INVALID_ID)
+    {
+        return;
+    }
+    float sx = 0.0f, sy = 0.0f, sw = 0.0f, sh = 0.0f;
+    float mx = 0.0f, my = 0.0f, mw = 0.0f, mh = 0.0f;
+    Rwidget_get_rect(m_scrollBox, &sx, &sy, &sw, &sh);
+    Rwidget_get_rect(m_messagesBox, &mx, &my, &mw, &mh);
+    float offsetX = 0.0f, offsetY = 0.0f;
+    Rscroll_box_get_offset(m_scrollBox, &offsetX, &offsetY);
+    const float contentH = mh + 24.0f; // Slot.Padding top (8) + bottom (16)
+    const bool canScroll = (contentH > sh + 1.0f);
+    const float distFromBottom = (contentH - sh) - offsetY;
+    const bool show = canScroll && (distFromBottom > 36.0f);
+    if (show != m_scrollBottomVisible) {
+        m_scrollBottomVisible = show;
+        Rwidget_set_visibility(m_scrollBottomWrap,
+                               show ? R_VISIBLE : R_COLLAPSED);
+    }
 }
 
 void ChatPage::shellApprovalButtonEntry(Rid button, void *userData)
@@ -2385,6 +2457,7 @@ void ChatPage::startChatRequestForActiveTab()
 
 void ChatPage::pollPendingReplies()
 {
+    updateScrollBottomButton();
     std::string activeLiveOutline;
     bool updateLiveOutline = false;
     std::vector<PendingReply> replies;

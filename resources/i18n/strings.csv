@@ -77,6 +77,7 @@ chat.message.retry,重试,Retry
 chat.placeholder,"输入消息，Enter 发送","Type a message, Enter to send"
 chat.send,发送,Send
 chat.sending,发送中...,Sending...
+chat.scroll_to_bottom,滚动到底部,Scroll to bottom
 chat.thinking,正在思考...,Thinking...
 chat.role.user,你,You
 chat.role.system,系统提示,System
